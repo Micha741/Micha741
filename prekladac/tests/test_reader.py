@@ -666,3 +666,22 @@ def test_editor_arrange_merge_split_chapters(qapp, monkeypatch):
     assert [c["text"].strip() for c in proj["chapters"]] == before
     ed.dirty = False
     ed.close()
+
+
+def test_my_dictionary_dialog_edit_add(qapp, monkeypatch):
+    import qt_reader as qr
+
+    qr.save_vocab([{"word": "smial", "translation": "smial", "sentence": "", "book": "B", "to": "čeština", "at": 1}])
+    d = qr.VocabDialog(None, "čeština")
+    assert d.table.rowCount() == 1 and d.table.item(0, 2).checkState() == QtCore.Qt.Unchecked
+    d.table.item(0, 1).setText("nora")                     # vlastní překlad → používat při překladu
+    v = qr.load_vocab()[0]
+    assert v["translation"] == "nora" and v["use"] and v["own"]
+    assert qr.own_translation("Smial", "čeština") == "nora" and qr.own_translation("smial", "němčina") is None
+    d.table.item(0, 2).setCheckState(QtCore.Qt.Unchecked)
+    assert not qr.load_vocab()[0]["use"]
+    answers = iter([("hobit", True), ("půlčík", True)])
+    monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *a, **k: next(answers))
+    d.add()
+    assert d.table.rowCount() == 2 and qr.load_vocab()[0]["word"] == "hobit" and qr.load_vocab()[0]["use"]
+    d.close()

@@ -60,6 +60,7 @@
 # Historie verzí
 
 **Nová verze**
+- 📒 Můj slovník (čtečka → Slovníček, nebo Nastavení → Obecné): překlad slova jde upravit dvojklikem, přidat vlastní slovo, a zaškrtnutá slova „Při překladu“ se přeloží vždy takto v každé překládané knize (glosář knihy má přednost). Když překladač slovo ve čtečce nezná, program nabídne zadat vlastní překlad; příště se použije hned, bez internetu.
 
 **1.0.145 (29. 11. 2026)**
 - 📚 Kapitoly podle vás: v knihách bez nadpisů (fotky, skeny, PDF) už nemusí být každá stránka kapitolou – Nastavení → Obecné → „Stránek na jednu kapitolu“ (1, 10, 20… nebo celý text jako jedna kapitola). V okně knihy → Kniha → Kapitoly: 📚 Uspořádat kapitoly (zadaný počet kapitol, spojit po N stránkách, sloučit rozsah od–do, přečíslovat), 🔗 Sloučit s následující a ✂️ Rozdělit u kurzoru – vše jde vrátit ↩️.

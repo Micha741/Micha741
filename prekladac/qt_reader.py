@@ -19,7 +19,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from i18n import tr
-from qt_common import bridge, emoji_icon, run_bg, text_icon
+from qt_common import bridge, emoji_icon, label, run_bg, text_icon
 
 Qt = QtCore.Qt
 
@@ -123,6 +123,15 @@ def add_vocab(item: dict) -> list[dict]:
     items = items[:2000]
     save_vocab(items)
     return items
+
+
+def own_translation(word: str, lang: str) -> str | None:
+    """Vlastní (upravený nebo zadaný) překlad slova z Mého slovníku, nebo None."""
+    w = fold(word)
+    for v in load_vocab():
+        if v.get("own") and fold(v.get("word", "")) == w and (not v.get("to") or fold(v["to"]) == fold(lang)):
+            return v.get("translation") or None
+    return None
 
 
 def vocab_text(items: list[dict]) -> str:
@@ -776,25 +785,34 @@ class SidePanel(QtWidgets.QTabWidget):
 
 # ------------------------------------------------------------------ slovníček
 class VocabDialog(QtWidgets.QDialog):
-    def __init__(self, parent=None):
+    """📒 Můj slovník: slova přeložená ve čtečce i vlastní; překlad jde upravit a zaškrtnutá slova se
+    použijí při překladu knih (vždy stejně, i když je překladač neumí)."""
+    COLS = ("word", "translation", "use", "sentence", "book")
+
+    def __init__(self, parent=None, lang: str = ""):
         super().__init__(parent)
-        self.setWindowTitle(tr("📒 Slovníček"))
-        self.resize(760, 520)
+        self.lang = lang
+        self.setWindowTitle(tr("📒 Můj slovník"))
+        self.resize(820, 540)
         lay = QtWidgets.QVBoxLayout(self)
-        lay.addWidget(QtWidgets.QLabel(tr("Slova přeložená ve čtečce (dvojklik na slovo) i s větou, ve které byla.")))
+        lay.addWidget(label(tr("Slova přeložená ve čtečce (dvojklik na slovo) a vaše vlastní. Překlad upravíte "
+                               "dvojklikem do sloupce Překlad. Zaškrtnutá slova „Při překladu“ se při překladu "
+                               "knih přeloží vždy takto – hodí se pro slova, která překladač nezná nebo překládá "
+                               "špatně (jména, odborné výrazy, nářečí)."), "Hint"))
         self.filter = QtWidgets.QLineEdit()
         self.filter.setPlaceholderText(tr("Hledat ve slovníčku"))
         self.filter.textChanged.connect(self.fill)
         lay.addWidget(self.filter)
-        self.table = QtWidgets.QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels([tr("Slovo"), tr("Překlad"), tr("Věta"), tr("Kniha")])
+        self.table = QtWidgets.QTableWidget(0, len(self.COLS))
+        self.table.setHorizontalHeaderLabels([tr("Slovo"), tr("Překlad"), tr("Při překladu"), tr("Věta"), tr("Kniha")])
         self.table.horizontalHeader().setStretchLastSection(True)
-        self.table.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
+        self.table.setEditTriggers(QtWidgets.QAbstractItemView.DoubleClicked | QtWidgets.QAbstractItemView.EditKeyPressed)
         self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
+        self.table.itemChanged.connect(self.edited)
         lay.addWidget(self.table, 1)
         row = QtWidgets.QHBoxLayout()
-        for text, fn in ((tr("✖ Smazat vybrané"), self.delete), (tr("📋 Kopírovat vše"), self.copy),
-                         (tr("📤 Uložit jako text…"), self.export)):
+        for text, fn in ((tr("➕ Přidat slovo"), self.add), (tr("✖ Smazat vybrané"), self.delete),
+                         (tr("📋 Kopírovat vše"), self.copy), (tr("📤 Uložit jako text…"), self.export)):
             b = QtWidgets.QPushButton(text)
             b.clicked.connect(fn)
             row.addWidget(b)
@@ -812,13 +830,54 @@ class VocabDialog(QtWidgets.QDialog):
 
     def fill(self):
         rows = self.shown()
+        self.table.blockSignals(True)
         self.table.setRowCount(len(rows))
         for r, v in enumerate(rows):
-            for c, k in enumerate(("word", "translation", "sentence", "book")):
-                it = QtWidgets.QTableWidgetItem(str(v.get(k, "")))
+            for c, k in enumerate(self.COLS):
+                if k == "use":
+                    it = QtWidgets.QTableWidgetItem()
+                    it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsUserCheckable)
+                    it.setCheckState(Qt.Checked if v.get("use") else Qt.Unchecked)
+                else:
+                    it = QtWidgets.QTableWidgetItem(str(v.get(k, "")))
+                    if k not in ("word", "translation"):
+                        it.setFlags(it.flags() & ~Qt.ItemIsEditable)
                 it.setData(Qt.UserRole, v.get("at"))
                 self.table.setItem(r, c, it)
+        self.table.blockSignals(False)
         self.table.resizeColumnsToContents()
+
+    def _item(self, at) -> dict | None:
+        return next((v for v in self.items if v.get("at") == at), None)
+
+    def edited(self, it: QtWidgets.QTableWidgetItem):
+        v = self._item(it.data(Qt.UserRole))
+        if v is None:
+            return
+        key = self.COLS[it.column()]
+        if key == "use":
+            v["use"] = it.checkState() == Qt.Checked
+        else:
+            text = it.text().strip()
+            if not text:
+                return
+            if key == "translation" and text != v.get("translation"):
+                v["use"] = True  # vlastní překlad = používat při překladu knih
+                v["own"] = True
+            v[key] = text
+        save_vocab(self.items)
+        self.fill()
+
+    def add(self):
+        word, ok = QtWidgets.QInputDialog.getText(self, tr("Přidat slovo"), tr("Slovo nebo výraz v originále:"))
+        if not ok or not word.strip():
+            return
+        tr_, ok = QtWidgets.QInputDialog.getText(self, tr("Přidat slovo"), tr("Překlad „{}“:").format(word.strip()))
+        if not ok or not tr_.strip():
+            return
+        self.items = add_vocab({"word": word.strip(), "translation": tr_.strip(), "sentence": "", "book": "",
+                                "from": "", "to": self.lang, "at": time.time(), "use": True, "own": True})
+        self.fill()
 
     def delete(self):
         ats = {self.table.item(i.row(), 0).data(Qt.UserRole) for i in self.table.selectionModel().selectedRows()}
@@ -1309,6 +1368,12 @@ class Reader(QtWidgets.QWidget):
     def translate_text(self, text: str, gpos: QtCore.QPoint, word: str | None = None, sentence: str = ""):
         self.info.setText(tr("Překládám…"))
 
+        own = own_translation(word, self.app_cfg.get("lang", "čeština")) if word else None
+        if own:  # vlastní překlad z Mého slovníku – bez internetu a vždy stejně
+            QtWidgets.QToolTip.showText(gpos, f"<b>{word}</b> → {own}<br><small>📒 {tr('z vašeho slovníku')}</small>",
+                                        self)
+            return
+
         def work():
             return self._translator().translate_segments([word or text], False)[0]
 
@@ -1323,6 +1388,17 @@ class Reader(QtWidgets.QWidget):
                 add_vocab({"word": word, "translation": res, "sentence": sentence[:240],
                            "book": self.project.get("outline", {}).get("title", ""),
                            "from": "", "to": self.app_cfg.get("lang", "čeština"), "at": time.time()})
+                if fold(res) == fold(word):  # překladač slovo nezná – nabídnout vlastní překlad
+                    mine, ok = QtWidgets.QInputDialog.getText(
+                        self, tr("Slovo se nepřeložilo"),
+                        tr("Překladač slovo „{}“ nezná.\nZadejte vlastní překlad – uloží se do Mého slovníku a "
+                           "použije se i při překladu knih:").format(word))
+                    if ok and mine.strip():
+                        add_vocab({"word": word, "translation": mine.strip(), "sentence": sentence[:240],
+                                   "book": self.project.get("outline", {}).get("title", ""), "from": "",
+                                   "to": self.app_cfg.get("lang", "čeština"), "at": time.time(), "use": True,
+                                   "own": True})
+                    return
                 QtWidgets.QToolTip.showText(gpos, f"<b>{word}</b> → {res}<br><small>📒 {tr('uloženo do slovníčku')}</small>", self)
             else:
                 box = QtWidgets.QMessageBox(self)
@@ -1350,7 +1426,7 @@ class Reader(QtWidgets.QWidget):
         self.translate_text(t, gpos, word=word, sentence=t[a:e].strip())
 
     def open_vocab(self):
-        VocabDialog(self).exec()
+        VocabDialog(self, self.app_cfg.get("lang", "čeština")).exec()
 
     # ---- čtení nahlas
     def click_text(self, pos: int):
