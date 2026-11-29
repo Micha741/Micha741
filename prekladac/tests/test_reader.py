@@ -666,3 +666,55 @@ def test_editor_arrange_merge_split_chapters(qapp, monkeypatch):
     assert [c["text"].strip() for c in proj["chapters"]] == before
     ed.dirty = False
     ed.close()
+
+
+def test_my_dictionary_dialog_edit_add(qapp, monkeypatch):
+    import qt_reader as qr
+
+    qr.save_vocab([{"word": "smial", "translation": "smial", "sentence": "", "book": "B", "to": "čeština", "at": 1}])
+    d = qr.VocabDialog(None, "čeština")
+    assert d.table.rowCount() == 1 and d.table.item(0, 2).checkState() == QtCore.Qt.Unchecked
+    d.table.item(0, 1).setText("nora")                     # vlastní překlad → používat při překladu
+    v = qr.load_vocab()[0]
+    assert v["translation"] == "nora" and v["use"] and v["own"]
+    assert qr.own_translation("Smial", "čeština") == "nora" and qr.own_translation("smial", "němčina") is None
+    d.table.item(0, 2).setCheckState(QtCore.Qt.Unchecked)
+    assert not qr.load_vocab()[0]["use"]
+    answers = iter([("hobit", True), ("půlčík", True)])
+    monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *a, **k: next(answers))
+    d.add()
+    assert d.table.rowCount() == 2 and qr.load_vocab()[0]["word"] == "hobit" and qr.load_vocab()[0]["use"]
+    d.close()
+
+
+def test_editor_a4_page_marks_match_print(qapp, tmp_path):
+    """Stránky A4 v editoru: hranice stran jako při tisku (počet stran kapitoly ≈ tisk do PDF)."""
+    from pypdf import PdfReader
+    from qt_editor import BookEditor
+
+    proj = project(1, 40)
+    opts = {}
+    ed = BookEditor(proj, Path("x.kniha.json"), None, text_assist=opts, save_options=lambda: None, app_cfg={})
+    ed.show()
+    assert not ed.b_a4.isChecked() and ed.text.page_marks == []
+    ed.set_a4(True)
+    assert opts["a4_pages"] is True and ed.a4_pages >= 3 and len(ed.text.page_marks) == ed.a4_pages - 1
+    assert "stran A4" in ed.stats.text()
+    ed.text.grab()  # vykreslení s čárami nespadne
+    pdf = tmp_path / "k.pdf"
+    ed.print_to_pdf(pdf, whole=False)
+    printed = len(PdfReader(str(pdf)).pages)
+    assert abs(printed - ed.a4_pages) <= 1, (printed, ed.a4_pages)
+    # ruční zalomení stránky přidá stranu
+    before = ed.a4_pages
+    c = ed.text.textCursor()
+    c.movePosition(QtGui.QTextCursor.Start)
+    c.movePosition(QtGui.QTextCursor.NextBlock)
+    ed.text.setTextCursor(c)
+    ed._page_break()
+    ed.update_a4()
+    assert ed.a4_pages == before + 1
+    ed.set_a4(False)
+    assert ed.text.page_marks == [] and "stran A4" not in ed.stats.text()
+    ed.dirty = False
+    ed.close()

@@ -134,11 +134,28 @@ class GlossaryTranslator:
         return [restore(s, self.terms) for s in out]
 
 
+def user_terms(lang: str) -> list[dict]:
+    """Můj slovník (📒 Slovníček): slova se zaškrtnutým „Při překladu“ pro tento cílový jazyk – platí pro všechny knihy."""
+    try:
+        items = json.loads((components.app_dir() / "slovnicek.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    want = _fold(lang)
+    out = []
+    for v in items if isinstance(items, list) else []:
+        if not v.get("use") or not str(v.get("translation", "")).strip():
+            continue
+        if v.get("to") and want and _fold(v["to"]) != want:
+            continue
+        out.append({"src": str(v.get("word", "")), "dst": str(v["translation"]), "note": "můj slovník"})
+    return clean_terms(out)
+
+
 def wrap(tr, source: str | Path, lang: str):
-    """Překladač pro tento soubor: s glosářem, když ho kniha má (jinak beze změny)."""
+    """Překladač pro tento soubor: s glosářem knihy a s Mým slovníkem (glosář knihy má přednost)."""
     if tr is None:
         return tr
-    terms = load(source, lang)
+    terms = clean_terms(load(source, lang) + user_terms(lang))
     return GlossaryTranslator(tr, terms) if terms else tr
 
 

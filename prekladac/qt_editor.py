@@ -31,6 +31,52 @@ TEXT_COLORS = ["#000000", "#c00000", "#e36c09", "#2e7d32", "#1565c0", "#6a1b9a",
 HIGHLIGHTS = ["#ffff00", "#00ff00", "#00ffff", "#ff66ff", "#ffc000", "#d9d9d9", None]
 
 
+# ------------------------------------------------------------------ hranice stránek A4 (jako při tisku)
+A4_DPI = 96.0  # QTextDocument.print_ lays out at the default 96 dpi: A4 = 793.7 × 1122.5, okraje 2 cm
+
+
+def a4_breaks(doc: QtGui.QTextDocument, family: str, size: float) -> tuple[list[int], int]:
+    """Kde v textu kapitoly začínají další strany A4 při tisku (písmo knihy, okraje 2 cm). Vrací pozice znaků
+    začátků stran 2, 3, … a počet stran."""
+    mm = A4_DPI / 25.4
+    w, h, margin = 210 * mm, 297 * mm, 20 * mm
+    clone = doc.clone()
+    clone.setDefaultFont(QtGui.QFont(family, int(size)))
+    b = doc.begin()
+    while b.isValid():  # obrázky z původního dokumentu (načítá je editor), ať mají správnou výšku
+        it = b.begin()
+        while not it.atEnd():
+            f = it.fragment()
+            if f.isValid() and f.charFormat().isImageFormat():
+                name = f.charFormat().toImageFormat().name()
+                res = doc.resource(QtGui.QTextDocument.ImageResource, QtCore.QUrl(name))
+                if res is not None:
+                    clone.addResource(QtGui.QTextDocument.ImageResource, QtCore.QUrl(name), res)
+            it += 1
+        b = b.next()
+    b = clone.begin()
+    while b.isValid():  # ručně vložená zalomení stránky
+        if b.text().strip() == PAGE_BREAK and b.next().isValid():
+            c = QtGui.QTextCursor(b.next())
+            bf = c.blockFormat()
+            bf.setPageBreakPolicy(QtGui.QTextFormat.PageBreak_AlwaysBefore)
+            c.setBlockFormat(bf)
+        b = b.next()
+    root = clone.rootFrame().frameFormat()
+    root.setMargin(margin)
+    clone.rootFrame().setFrameFormat(root)
+    clone.setPageSize(QtCore.QSizeF(w, h))
+    lay = clone.documentLayout()
+    pages = max(1, clone.pageCount())
+    out, last = [], 0
+    for n in range(1, pages):
+        pos = lay.hitTest(QtCore.QPointF(margin + 2, n * h + margin + 2), Qt.FuzzyHit)
+        if pos > last:
+            out.append(pos)
+            last = pos
+    return out, pages
+
+
 class BookTextEdit(QtWidgets.QTextEdit):
     """Text kapitoly: obrázky se načítají z knihy; obrázek jde vložit ze schránky i přetažením myší."""
 
@@ -39,6 +85,31 @@ class BookTextEdit(QtWidgets.QTextEdit):
     def __init__(self, editor: "BookEditor"):
         super().__init__()
         self.editor = editor
+
+    page_marks: list[int] = []
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        if not self.page_marks:
+            return
+        p = QtGui.QPainter(self.viewport())
+        pen = QtGui.QPen(QtGui.QColor(90, 130, 200, 200), 1, Qt.DashLine)
+        f = p.font()
+        f.setPointSizeF(max(7.0, f.pointSizeF() - 1))
+        p.setFont(f)
+        w = self.viewport().width()
+        for n, pos in enumerate(self.page_marks, start=2):
+            c = QtGui.QTextCursor(self.document())
+            c.setPosition(min(pos, self.document().characterCount() - 1))
+            y = self.cursorRect(c).top() - 3
+            if y < -20 or y > self.viewport().height() + 20:
+                continue
+            p.setPen(pen)
+            p.drawLine(0, y, w, y)
+            p.setPen(QtGui.QColor(90, 130, 200))
+            p.drawText(QtCore.QRect(w - 160, y - 15, 152, 14), Qt.AlignRight | Qt.AlignVCenter,
+                       tr("— strana {} (A4) —").format(n))
+        p.end()
 
     def loadResource(self, rtype, url):
         if rtype == QtGui.QTextDocument.ImageResource:
@@ -1421,13 +1492,39 @@ class BookEditor(QtWidgets.QMainWindow):
         self.b_wide.setCheckable(True)
         self.b_wide.setToolTip("Stránka přes celou šířku okna – bez šedých okrajů kolem stránky")
         show.grid.addWidget(self.b_wide, 0, 2)
+        self.b_a4 = self._big(emoji_icon("📄"), "Stránky A4", lambda: self.set_a4(self.b_a4.isChecked()))
+        self.b_a4.setCheckable(True)
+        self.b_a4.setToolTip("Čárkované hranice stran A4 přímo v textu – kde skončí strana při tisku (písmo knihy, "
+                             "okraje 2 cm). Nová strana ručně: Ctrl+Enter.")
+        show.grid.addWidget(self.b_a4, 0, 3)
         wide = bool(self.view_opts.get("editor_full_width", False))
         self.b_wide.setChecked(wide)
         self.set_full_width(wide, save=False)
         on = bool(self.view_opts.get("ruler", True))
         self.b_ruler.setChecked(on)
         self.set_ruler(on, save=False)
+        self.b_a4.setChecked(bool(self.view_opts.get("a4_pages", False)))
         return self._row(show)
+
+    def set_a4(self, on: bool, save: bool = True):
+        self.b_a4.setChecked(on)
+        if save:
+            self.view_opts["a4_pages"] = on
+            self._save_view()
+        self.update_a4()
+
+    def update_a4(self):
+        """Hranice stran A4 v otevřené kapitole (počítá se po chvilce klidu, ne při každé klávese)."""
+        on = bool(self.view_opts.get("a4_pages", False)) and self.project["chapters"] and not self.loading
+        if not on:
+            self.text.page_marks = []
+            self.a4_pages = 0
+        else:
+            self.text.page_marks, self.a4_pages = a4_breaks(self.text.document(), self.fmt["font"],
+                                                             float(self.fmt["size"]))
+        self.text.viewport().update()
+        if hasattr(self, "stats"):
+            self.update_stats()
 
     def set_full_width(self, on: bool, save: bool = True):
         """Stránka uprostřed s šedými okraji (jako ve Wordu), nebo přes celou šířku okna."""
@@ -1682,6 +1779,10 @@ class BookEditor(QtWidgets.QMainWindow):
         if getattr(self, "search_tab", None) is not None and self.search_tab.go.count() > i:
             self.search_tab.go.setCurrentIndex(i)
         self.text.moveCursor(QtGui.QTextCursor.Start)
+        if hasattr(self, "b_a4"):
+            self.text.page_marks = []
+            if self.view_opts.get("a4_pages"):
+                self._a4_timer.start() if hasattr(self, "_a4_timer") else self.update_a4()
         self.update_stats()
 
     def _title_edited(self, t):
@@ -2117,6 +2218,10 @@ class BookEditor(QtWidgets.QMainWindow):
         self._stats_timer.setSingleShot(True)
         self._stats_timer.setInterval(400)
         self._stats_timer.timeout.connect(self.update_stats)
+        self._a4_timer = QtCore.QTimer(self)
+        self._a4_timer.setSingleShot(True)
+        self._a4_timer.setInterval(700)
+        self._a4_timer.timeout.connect(self.update_a4)
         sb = self.statusBar()
         self.sb_panel = QtWidgets.QToolButton()
         self.sb_panel.setIcon(panel_icon())
@@ -2167,6 +2272,8 @@ class BookEditor(QtWidgets.QMainWindow):
             return
         self.dirty = True
         self._stats_timer.start()  # statistiky až po chvilce, ne při každém stisku klávesy
+        if self.view_opts.get("a4_pages") and hasattr(self, "_a4_timer"):
+            self._a4_timer.start()
 
     def update_stats(self):
         if self.project["chapters"]:
@@ -2180,6 +2287,8 @@ class BookEditor(QtWidgets.QMainWindow):
         if self.project["chapters"]:
             cw, cp = bw.text_stats(self.project["chapters"][self.cur]["text"])
             cur = f"Kapitola {self.cur + 1}: {num(cw)} slov, {num(cp)} odstavců     "
+        if self.view_opts.get("a4_pages") and getattr(self, "a4_pages", 0):
+            cur += tr("{} stran A4     ").format(self.a4_pages)
         self.stats.setText(tr(cur) + tr(f"Kniha: {n} kapitol · {num(words)} slov · {num(paras)} odstavců · "
                                         f"asi {num(max(1, words // 300))} stran"))
         self.saved.setText("● neuloženo" if self.dirty else "✓ uloženo")

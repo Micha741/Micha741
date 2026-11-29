@@ -202,3 +202,23 @@ def test_pages_per_chapter():
     # s nadpisy se dělí podle nadpisů bez ohledu na nastavení
     h = ["<h1>Jedna</h1>", "<p>a</p>", "<hr/>", "<p>b</p>", "<h1>Dvě</h1>", "<p>c</p>"]
     assert [c.title for c in ebook.split_chapters(h, "X", 0)] == ["Jedna", "Dvě"]
+
+
+def test_my_dictionary_used_in_translation(tmp_path, monkeypatch):
+    import json
+
+    import components
+    import glossary
+
+    monkeypatch.setattr(components, "app_dir", lambda: tmp_path)
+    (tmp_path / "slovnicek.json").write_text(json.dumps([
+        {"word": "Grimbold", "translation": "Grimbold", "use": True, "to": "čeština", "at": 1},
+        {"word": "smial", "translation": "nora", "use": True, "to": "čeština", "at": 2},
+        {"word": "cat", "translation": "kočka", "use": False, "to": "čeština", "at": 3},   # jen vyhledané
+        {"word": "dog", "translation": "Hund", "use": True, "to": "němčina", "at": 4},     # jiný jazyk
+    ]), encoding="utf-8")
+    assert [t["src"] for t in glossary.user_terms("čeština")] == ["Grimbold", "smial"]
+    glossary.save(tmp_path / "kniha.epub", "čeština", [{"src": "smial", "dst": "pelech"}])
+    tr = glossary.wrap(FakeTr(), tmp_path / "kniha.epub", "čeština")
+    assert {t["src"]: t["dst"] for t in tr.terms} == {"smial": "pelech", "Grimbold": "Grimbold"}  # kniha má přednost
+    assert glossary.wrap(FakeTr(), tmp_path / "jina.epub", "angličtina").__class__.__name__ == "FakeTr"
