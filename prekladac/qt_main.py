@@ -2151,17 +2151,21 @@ class SettingsPage(QtWidgets.QWidget):
         self.ta_complete.setChecked(ta.get("complete", True))
         self.ta_caps = QtWidgets.QCheckBox("Velké písmeno na začátku věty (po tečce, otazníku, vykřičníku)")
         self.ta_caps.setChecked(ta.get("capitalize", True))
+        self.ta_a4 = QtWidgets.QCheckBox("Stránky A4 v editoru knihy – čárkované hranice stran, jak se kniha vytiskne")
+        self.ta_a4.setToolTip("Jde zapnout i v okně knihy → Zobrazení → 📄 Stránky A4. Nová strana ručně: Ctrl+Enter.")
+        self.ta_a4.setChecked(ta.get("a4_pages", False))
         self.dict_status = label("", "Hint")
         self.dict_btn = QtWidgets.QPushButton("⬇ Stáhnout český slovník")
         self.dict_btn.clicked.connect(self.download_dictionary)
         tg.addWidget(self.ta_spell, 0, 0, 1, 2)
         tg.addWidget(self.ta_complete, 1, 0, 1, 2)
         tg.addWidget(self.ta_caps, 2, 0, 1, 2)
-        tg.addWidget(self.dict_status, 3, 0)
-        tg.addWidget(self.dict_btn, 3, 1)
+        tg.addWidget(self.ta_a4, 3, 0, 1, 2)
+        tg.addWidget(self.dict_status, 4, 0)
+        tg.addWidget(self.dict_btn, 4, 1)
         tg.addWidget(label("Pravým tlačítkem na podtržené slovo nabídne opravy, „Přidat do slovníku“ si slovo "
                            "zapamatuje (jména postav apod.). Kontrola se zapíná jen u knih v češtině.", "Hint"),
-                     4, 0, 1, 2)
+                     5, 0, 1, 2)
         tg.setColumnStretch(0, 1)
         g.addWidget(tbox, 4, 0, 1, 3)
 
@@ -2442,6 +2446,9 @@ class SettingsPage(QtWidgets.QWidget):
         ta["spell"] = self.ta_spell.isChecked()
         ta["complete"] = self.ta_complete.isChecked()
         ta["capitalize"] = self.ta_caps.isChecked()
+        ta["a4_pages"] = self.ta_a4.isChecked()
+        if ed is not None and hasattr(ed, "b_a4") and ed.b_a4.isChecked() != ta["a4_pages"]:
+            ed.set_a4(ta["a4_pages"], save=False)
         cfg["my_notes"] = self.my_notes.toPlainText()
         for a in (self.win.book.desc_assist, self.win.book.outline_assist):
             a.on_dictionary_ready() if ta["spell"] else a.rehighlight()
