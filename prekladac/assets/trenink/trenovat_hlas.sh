@@ -44,6 +44,15 @@ while [[ $# -gt 0 ]]; do
 done
 
 HOME_T="$HOME/piper-trenink"          # rychlý disk Linuxu: instalace, data, průběh
+# trénink smí běžet jen jednou (ruční spuštění + automatická úloha po restartu by se pobily o grafiku)
+if [[ "$MODE" != "export" ]]; then
+  mkdir -p "$HOME_T"
+  exec 9> "$HOME_T/.zamek"
+  if ! flock -n 9; then
+    echo "ℹ Trénink už běží v jiném okně – druhý se nespouští. Ukázka: přidejte --export."
+    exit 0
+  fi
+fi
 VENV="$HOME_T/venv"
 REPO="$HOME_T/piper1-gpl"
 mkdir -p "$HOME_T" "$SLOZKA/hotovo"
