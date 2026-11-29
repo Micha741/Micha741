@@ -182,3 +182,23 @@ def test_settings_transfer_roundtrip_and_errors():
     case = json.loads((Path(__file__).parent / "fixtures" / "transfer_case.json").read_text(encoding="utf-8"))
     d = t.decode(case["link"])
     assert d["w"]["h"] == "heslo ěščř" and d["p"] == "webdav"
+
+
+def test_pages_per_chapter():
+    import ebook
+
+    blocks = ["<p>a</p>", "<hr/>", "<p>b</p>", "<hr/>", "<p>c</p>", "<hr/>", "<p>d</p>", "<hr/>", "<p>e</p>"]
+    assert len(ebook.split_chapters(list(blocks), "X", 1)) == 5
+    two = ebook.split_chapters(list(blocks), "X", 2)
+    assert len(two) == 3 and "<p>a</p><hr/><p>b</p>" == two[0].html
+    one = ebook.split_chapters(list(blocks), "X", 0)
+    assert len(one) == 1 and one[0].title == "X"
+    old = ebook.PAGES_PER_CHAPTER
+    try:
+        ebook.PAGES_PER_CHAPTER = 5
+        assert len(ebook.split_chapters(list(blocks), "X")) == 1
+    finally:
+        ebook.PAGES_PER_CHAPTER = old
+    # s nadpisy se dělí podle nadpisů bez ohledu na nastavení
+    h = ["<h1>Jedna</h1>", "<p>a</p>", "<hr/>", "<p>b</p>", "<h1>Dvě</h1>", "<p>c</p>"]
+    assert [c.title for c in ebook.split_chapters(h, "X", 0)] == ["Jedna", "Dvě"]

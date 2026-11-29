@@ -2192,6 +2192,20 @@ class SettingsPage(QtWidgets.QWidget):
         bg.addWidget(b_res, 1, 1)
         bg.setColumnStretch(2, 1)
         g.addWidget(bbox, 7, 0, 1, 3)
+        kbox = QtWidgets.QGroupBox("Kapitoly v knihách bez nadpisů (fotky, skeny, PDF)")
+        kg = QtWidgets.QHBoxLayout(kbox)
+        kg.addWidget(QtWidgets.QLabel("Stránek na jednu kapitolu:"))
+        self.pages_per_chapter = QtWidgets.QSpinBox()
+        self.pages_per_chapter.setRange(0, 999)
+        self.pages_per_chapter.setSpecialValueText("celý text jako jedna kapitola")
+        self.pages_per_chapter.setValue(int(cfg.get("pages_per_chapter", 1) or 0))
+        self.pages_per_chapter.setToolTip("Když v textu nejsou nadpisy kapitol, dělí se podle stránek: 1 = každá "
+                                          "stránka je kapitola, 10 = kapitola po deseti stránkách, 0 = jedna kapitola. "
+                                          "Knihy s nadpisy se dělí podle nadpisů. Kapitoly jde i později sloučit "
+                                          "nebo rozdělit v okně knihy (Kniha → Kapitoly).")
+        kg.addWidget(self.pages_per_chapter)
+        kg.addStretch(1)
+        g.addWidget(kbox, 8, 0, 1, 3)
         cbox = QtWidgets.QGroupBox("Mezipaměť překladů")
         cg = QtWidgets.QGridLayout(cbox)
         self.tr_cache = QtWidgets.QCheckBox("Pamatovat si přeložený text (stejný úsek se podruhé nepřekládá)")
@@ -2209,9 +2223,9 @@ class SettingsPage(QtWidgets.QWidget):
         b_clr.clicked.connect(self.clear_translation_cache)
         cg.addWidget(b_clr, 1, 2)
         cg.setColumnStretch(1, 1)
-        g.addWidget(cbox, 8, 0, 1, 3)
-        g.addWidget(label(f"Nastavení programu: {core.config_path()}", "Hint"), 9, 0, 1, 3)
-        g.setRowStretch(10, 1)
+        g.addWidget(cbox, 9, 0, 1, 3)
+        g.addWidget(label(f"Nastavení programu: {core.config_path()}", "Hint"), 10, 0, 1, 3)
+        g.setRowStretch(11, 1)
         g.setColumnStretch(1, 1)
         self.refresh_dictionary()
         return w
@@ -2408,6 +2422,10 @@ class SettingsPage(QtWidgets.QWidget):
         cfg["check_updates"] = self.check_updates.isChecked()
         cfg["auto_update"] = self.auto_update.isChecked()
         cfg["translation_cache"] = self.tr_cache.isChecked()
+        cfg["pages_per_chapter"] = self.pages_per_chapter.value()
+        import ebook
+
+        ebook.PAGES_PER_CHAPTER = cfg["pages_per_chapter"]
         cfg.setdefault("reader", {})["spread"] = self.r_spread.currentData()
         cfg["reader_fullscreen"] = self.r_full.isChecked()
         ed = self.win.editor
@@ -2481,6 +2499,9 @@ class MainWindow(QtWidgets.QMainWindow):
     def __init__(self):
         super().__init__()
         self.cfg = core.load_config()
+        import ebook
+
+        ebook.PAGES_PER_CHAPTER = int(self.cfg.get("pages_per_chapter", 1) or 0)
         paths = self.cfg.setdefault("paths", {})
         for old in ("ebook_convert", "tesseract"):
             if self.cfg.get(old) and not paths.get(old):

@@ -11,17 +11,19 @@
 # SLOŽKA (cesta ve WSL, např. /mnt/c/Users/…/trenink_hlasu/muj_hlas) obsahuje ZIP ze studia.
 # Hotový hlas se uloží do SLOŽKA/hotovo/ (jméno.onnx + jméno.onnx.json) a Překladač ho načte.
 set -euo pipefail
+export PATH="$PATH:/usr/lib/wsl/lib"  # nvidia-smi ve WSL (Ubuntu i Debian)
+export PIP_RETRIES=20 PIP_DEFAULT_TIMEOUT=120  # velké balíčky (PyTorch): při výpadku spojení zkoušet déle
 
 if [[ "${1:-}" == "--system" ]]; then
   if command -v espeak-ng > /dev/null && command -v cmake > /dev/null && command -v git > /dev/null \
       && python3 -c "import venv, ensurepip" 2> /dev/null; then
     exit 0  # už nainstalováno
   fi
-  echo "== Instaluji balíčky Ubuntu (jen poprvé) =="
+  echo "== Instaluji balíčky Linuxu (jen poprvé, 5–15 minut – průběh se vypisuje) =="
   export DEBIAN_FRONTEND=noninteractive
-  apt-get update -qq
-  apt-get install -y -qq espeak-ng build-essential cmake ninja-build git python3 python3-venv python3-dev unzip > /dev/null
-  echo "✓ Balíčky Ubuntu jsou nainstalované."
+  apt-get update
+  apt-get install -y espeak-ng build-essential cmake ninja-build git curl ca-certificates python3 python3-venv python3-dev python3-pip unzip
+  echo "✓ Balíčky Linuxu jsou nainstalované."
   exit 0
 fi
 
@@ -60,13 +62,28 @@ if [[ ! -f "$HOME_T/.hotovo-instalace" ]]; then
   for p in espeak-ng cmake git; do
     command -v "$p" > /dev/null || { echo "⚠ Chybí $p – spusťte nejdřív: bash trenovat_hlas.sh --system (jako root)"; exit 1; }
   done
+  if ! getent hosts pypi.org > /dev/null; then
+    echo "⚠ Linux (WSL) nemá připojení k internetu (nefunguje DNS). Návod: v Debianu"
+    echo "  echo 'nameserver 8.8.8.8' | sudo tee /etc/resolv.conf   a zkuste to znovu."
+    exit 1
+  fi
   python3 -m venv "$VENV"
   # shellcheck disable=SC1091
   source "$VENV/bin/activate"
-  pip install -q --upgrade pip wheel
-  [[ -d "$REPO" ]] || git clone -q https://github.com/OHF-Voice/piper1-gpl.git "$REPO"
+  pip install -q --upgrade 'pip>=25.1' wheel
+  echo "Stahuji Piper…"
+  [[ -d "$REPO/.git" ]] || { rm -rf "$REPO"; git clone -q https://github.com/OHF-Voice/piper1-gpl.git "$REPO"; }
   cd "$REPO"
-  pip install -q -e '.[train]'
+  echo "Stahuji PyTorch a knihovny (asi 3–4 GB) – průběh se vypisuje:"
+  for pokus in 1 2 3 4 5 6; do  # stažené balíčky zůstávají v mezipaměti, další pokus naváže
+    pip install --resume-retries 30 -e '.[train]' 2>&1 \
+      | grep --line-buffered -E 'Collecting|Downloading|Installing|Successfully|ERROR|error|interrupted' || true
+    python3 -c 'import torch, lightning' 2>/dev/null && break
+    echo "⚠ Stahování se přerušilo (pokus $pokus z 6) – za 20 s zkusím znovu…"
+    sleep 20
+  done
+  python3 -c 'import torch, lightning' 2>/dev/null || { echo "❌ Instalace knihoven se nepovedla – spusťte příkaz znovu (naváže)."; exit 1; }
+  echo "Sestavuji součásti…"
   ./build_monotonic_align.sh > "$HOME_T/build.log" 2>&1
   pip install -q scikit-build && python3 setup.py build_ext --inplace >> "$HOME_T/build.log" 2>&1 || true
   python3 - <<'PY'
@@ -98,6 +115,21 @@ fi
 # shellcheck disable=SC1091
 source "$VENV/bin/activate"
 cd "$HOME_T"
+
+# ---------------------------------------------------------------- oprava Piper (každé spuštění, neškodí opakovaně)
+python3 - "$REPO" <<'PY'
+# Oprava piper1-gpl: ModelCheckpoint(monitor="val_mos") shodí trénink, když se hodnocení MOS nenačte
+# (MisconfigurationException po 1. epoše). Kontrolní bod podle val_mos se vypustí, ostatní zůstanou.
+import re, sys
+p = sys.argv[1] + '/src/piper/train/__main__.py'
+s = open(p, encoding='utf-8').read()
+n = re.sub(r'\n[ \t]*ModelCheckpoint\(\s*monitor="val_mos",.*?\n[ \t]*\),', '', s, flags=re.S)
+if n != s:
+    open(p, 'w', encoding='utf-8').write(n)
+    print('✓ Oprava Piper: kontrolní bod podle val_mos vypnut')
+PY
+MOS=()
+grep -q "mos_metric" "$REPO/src/piper/train/vits/lightning.py" && MOS=(--model.mos_metric none)  # bez stahování UTMOS
 
 # ---------------------------------------------------------------- data: všechny ZIPy ve složce → jeden vstup
 VOICE=$(python3 - "$SLOZKA" "$HOME_T/data" <<'PY'
@@ -136,8 +168,13 @@ WORK="$HOME_T/prace/$VOICE"
 mkdir -p "$WORK"
 
 export_voice() {
-  local ck
-  ck=$(ls -t "$WORK"/lightning_logs/*/checkpoints/last.ckpt 2>/dev/null | head -1 || true)
+  local ck="" c
+  for c in $(ls -t "$WORK"/lightning_logs/*/checkpoints/*.ckpt 2>/dev/null || true); do
+    if python3 -c "import sys, zipfile; sys.exit(0 if zipfile.is_zipfile(sys.argv[1]) else 1)" "$c"; then
+      ck="$c"; break
+    fi
+    echo "⚠ Poškozený uložený průběh – zkouším starší: $c"
+  done
   if [[ -z "$ck" ]]; then
     echo "⚠ Zatím není uložený žádný průběh – nechte trénink běžet aspoň jednu epochu."
     return 1
@@ -165,23 +202,22 @@ fi
 # ---------------------------------------------------------------- výchozí hlas Jirka (stáhne se jen jednou)
 JIRKA="$HOME_T/jirka-start.ckpt"
 if [[ ! -f "$JIRKA" ]]; then
-  echo "== Stahuji výchozí hlas Jirka (849 MB, jen jednou) =="
-  python3 - "$JIRKA" <<'PY'
-import os, shutil, sys
-from huggingface_hub import hf_hub_download
-path = 'cs/cs_CZ/jirka/medium/epoch=2099-step=92400.ckpt'
-last = None
-for typ in ('model', 'dataset'):
-    try:
-        f = hf_hub_download('rhasspy/piper-checkpoints', path, repo_type=typ, token=False)
-        shutil.copy(f, sys.argv[1] + '.part')
-        os.replace(sys.argv[1] + '.part', sys.argv[1])
-        break
-    except Exception as e:  # noqa: BLE001
-        last = e
-else:
-    sys.exit(f'Jirku se nepodařilo stáhnout: {last}')
-PY
+  echo "== Stahuji výchozí hlas Jirka (849 MB, jen jednou; při přerušení stačí spustit znovu – naváže) =="
+  if ls "$SLOZKA"/jirka-start.ckpt > /dev/null 2>&1; then  # kopie z Google Disku (Colab) ve složce s nahrávkami
+    cp "$SLOZKA/jirka-start.ckpt" "$JIRKA.part"
+  else
+    CK='cs/cs_CZ/jirka/medium/epoch%3D2099-step%3D92400.ckpt'
+    for URL in "https://huggingface.co/datasets/rhasspy/piper-checkpoints/resolve/main/$CK" \
+               "https://huggingface.co/rhasspy/piper-checkpoints/resolve/main/$CK"; do
+      curl -fL -C - --retry 20 --retry-delay 5 --retry-all-errors -o "$JIRKA.part" "$URL" && break
+    done
+  fi
+  SIZE=$(stat -c %s "$JIRKA.part" 2>/dev/null || echo 0)
+  if (( SIZE < 800000000 )); then
+    echo "❌ Jirka se nestáhl celý ($SIZE B). Spusťte příkaz znovu – stahování naváže."
+    exit 1
+  fi
+  mv "$JIRKA.part" "$JIRKA"
 fi
 
 # nové nahrávky (jiný otisk dat) nebo --znovu → začít od Jirky
@@ -191,15 +227,26 @@ if [[ "$MODE" == "znovu" ]] || { [[ -f "$WORK/otisk" ]] && ! cmp -s "$WORK/otisk
 fi
 cp "$HOME_T/data/otisk" "$WORK/otisk"
 
-if [[ -z "$DAVKA" ]]; then  # podle paměti grafiky: 8 GB → 12, 12 GB a víc → 16, méně → 8
+if [[ -z "$DAVKA" ]]; then  # podle paměti grafiky: 8 GB → 8 (víc se nevejde a Windows by půjčoval pomalou RAM), 12 GB → 16
   MEM=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | head -1)
-  if (( MEM >= 11000 )); then DAVKA=16; elif (( MEM >= 7500 )); then DAVKA=12; else DAVKA=8; fi
+  if (( MEM >= 11000 )); then DAVKA=16; elif (( MEM >= 7500 )); then DAVKA=8; else DAVKA=6; fi
 fi
 
-echo "Epoch $EPOCHY. Přerušit: Ctrl+C (průběh zůstane, příště se pokračuje)."
+WORKERS=2  # víc pomocníků zahltí starší procesor a RAM a Windows pak „zamrzne“
+echo "Epoch $EPOCHY. Průběh epochy se ukazuje živě (první epocha může trvat i 10 minut)."
+echo "Přerušit: jednou Ctrl+C UPROSTŘED epochy (ne hned po řádku 100 %, to se ukládá). Příště se pokračuje."
 echo "Ukázku hlasu si můžete kdykoli udělat v Překladači tlačítkem „🔊 Ukázka z průběhu“."
 while true; do
-  LAST=$(ls -t "$WORK"/lightning_logs/*/checkpoints/last.ckpt 2>/dev/null | head -1 || true)
+  LAST=""
+  # nejnovější nepoškozený průběh: last.ckpt (každá epocha), jinak nejlepší z kontrol (každá 5. epocha)
+  for ck in $(ls -t "$WORK"/lightning_logs/*/checkpoints/*.ckpt 2>/dev/null || true); do
+    # poškozený průběh (přerušeno Ctrl+C / restartem při ukládání) se přeskočí
+    if python3 -c "import sys, zipfile; sys.exit(0 if zipfile.is_zipfile(sys.argv[1]) else 1)" "$ck"; then
+      LAST="$ck"; break
+    fi
+    echo "⚠ Poškozený uložený průběh (přerušeno při ukládání) – přeskakuji: $ck"
+    mv "$ck" "$ck.poskozeny"
+  done
   if [[ -n "$LAST" ]]; then
     echo "== Pokračuji z: $LAST (dávka $DAVKA) =="
     START=(--ckpt_path "$LAST")
@@ -208,12 +255,13 @@ while true; do
     START=(--model.warmstart_ckpt "$JIRKA")
   fi
   set +e
-  python3 -m piper.train fit \
+  nice -n 15 python3 -m piper.train fit \
     --data.voice_name "$VOICE" --data.csv_path "$HOME_T/data/metadata.csv" --data.audio_dir "$HOME_T/data/wavs" \
     --model.sample_rate 22050 --data.espeak_voice cs --data.cache_dir "$HOME_T/cache" \
     --data.config_path "$WORK/$VOICE.onnx.json" --data.batch_size "$DAVKA" \
-    --trainer.max_epochs "$EPOCHY" --trainer.default_root_dir "$WORK" "${START[@]}" 2>&1 \
-    | tee "$LOG" | grep --line-buffered -E "Epoch|Error|error|CUDA out of memory"
+    --trainer.max_epochs "$EPOCHY" --trainer.default_root_dir "$WORK" "${START[@]}" "${MOS[@]}" \
+    --data.num_workers "$WORKERS" --trainer.check_val_every_n_epoch 5 2>&1 \
+    | tee "$LOG"
   RC=${PIPESTATUS[0]}
   set -e
   if grep -q "CUDA out of memory" "$LOG" && (( DAVKA > 4 )); then

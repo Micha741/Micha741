@@ -1596,3 +1596,21 @@ def test_transfer_to_phone_qr(qapp, monkeypatch):
     from qt_cloud import show_transfer
     assert show_transfer(win.cfg, win) is False and "Nejdřív nastavte" in shown[0]
     win.close()
+
+
+def test_settings_pages_per_chapter(qapp, monkeypatch):
+    import ebook
+    import qt_main
+    from PySide6 import QtWidgets
+    win = qt_main.MainWindow()
+    sp = win.settings.pages_per_chapter
+    assert sp.value() == 1 and sp.specialValueText().startswith("celý text")
+    sp.setValue(10)
+    monkeypatch.setattr(QtWidgets.QMessageBox, "information", lambda *a, **k: None)
+    win.settings.save()
+    assert win.cfg["pages_per_chapter"] == 10 and ebook.PAGES_PER_CHAPTER == 10
+    win2 = qt_main.MainWindow()
+    assert win2.settings.pages_per_chapter.value() == 10
+    ebook.PAGES_PER_CHAPTER = 1
+    win.close()
+    win2.close()

@@ -60,6 +60,10 @@
 # Historie verzí
 
 **Nová verze**
+- 📚 Kapitoly podle vás: v knihách bez nadpisů (fotky, skeny, PDF) už nemusí být každá stránka kapitolou – Nastavení → Obecné → „Stránek na jednu kapitolu“ (1, 10, 20… nebo celý text jako jedna kapitola). V okně knihy → Kniha → Kapitoly: 📚 Uspořádat kapitoly (zadaný počet kapitol, spojit po N stránkách, sloučit rozsah od–do, přečíslovat), 🔗 Sloučit s následující a ✂️ Rozdělit u kurzoru – vše jde vrátit ↩️.
+- Vlastní hlas (počítač i Colab): oprava pádu tréninku po první epoše („ModelCheckpoint(monitor='val_mos') could not find the monitored key“) v nové verzi Piper; trénink ve WSL funguje i v Debianu, navazuje přerušené stahování a hlídá připojení k internetu.
+
+**1.0.142 (24. 11. 2026)**
 - 📱 Přenést do telefonu (Nastavení → Služby a klíče → Google Disk / Synology): QR kód s nastavením synchronizace i přihlášením – telefon ho načte (Android 1.2.1: 📷 Načíst z počítače, nebo fotoaparátem / Google Lens), nic se neopisuje. Okno se po 5 minutách samo zavře.
 - 🖥 Vlastní hlas: trénování ve vlastním počítači s grafikou NVIDIA (např. RTX 3050) přes WSL – bez Colabu, bez odpojování a denních limitů; tlačítka Spustit/pokračovat, Ukázka z průběhu, Načíst natrénovaný hlas a Začít znovu od Jirky; při nedostatku paměti grafiky se dávka sama zmenší.
 - Nastavení → Služby a klíče: adresy (Synology/WebDAV, Ollama, LibreTranslate, OpenAI…) bez http:// a https:// – doplní se samy (v domácí síti http, jinak https); ID klienta Google stačí zadat po tečku, konec „.apps.googleusercontent.com“ se doplní; u ID klienta a tajného klíče kontrola počtu znaků (upozorní, když znak chybí nebo přebývá).
