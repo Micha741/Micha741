@@ -232,7 +232,7 @@ if [[ -z "$DAVKA" ]]; then  # podle paměti grafiky: 8 GB → 8 (víc se nevejde
   if (( MEM >= 11000 )); then DAVKA=16; elif (( MEM >= 7500 )); then DAVKA=8; else DAVKA=6; fi
 fi
 
-WORKERS=$(( $(nproc) > 4 ? 4 : $(nproc) - 1 )); (( WORKERS < 1 )) && WORKERS=1  # data pro grafiku chystá víc jader
+WORKERS=2  # víc pomocníků zahltí starší procesor a RAM a Windows pak „zamrzne“
 echo "Epoch $EPOCHY. Průběh epochy se ukazuje živě (první epocha může trvat i 10 minut)."
 echo "Přerušit: jednou Ctrl+C UPROSTŘED epochy (ne hned po řádku 100 %, to se ukládá). Příště se pokračuje."
 echo "Ukázku hlasu si můžete kdykoli udělat v Překladači tlačítkem „🔊 Ukázka z průběhu“."
@@ -255,7 +255,7 @@ while true; do
     START=(--model.warmstart_ckpt "$JIRKA")
   fi
   set +e
-  python3 -m piper.train fit \
+  nice -n 15 python3 -m piper.train fit \
     --data.voice_name "$VOICE" --data.csv_path "$HOME_T/data/metadata.csv" --data.audio_dir "$HOME_T/data/wavs" \
     --model.sample_rate 22050 --data.espeak_voice cs --data.cache_dir "$HOME_T/cache" \
     --data.config_path "$WORK/$VOICE.onnx.json" --data.batch_size "$DAVKA" \
