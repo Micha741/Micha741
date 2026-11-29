@@ -238,7 +238,8 @@ echo "Přerušit: jednou Ctrl+C UPROSTŘED epochy (ne hned po řádku 100 %, to 
 echo "Ukázku hlasu si můžete kdykoli udělat v Překladači tlačítkem „🔊 Ukázka z průběhu“."
 while true; do
   LAST=""
-  for ck in $(ls -t "$WORK"/lightning_logs/*/checkpoints/last.ckpt 2>/dev/null || true); do
+  # nejnovější nepoškozený průběh: last.ckpt (každá epocha), jinak nejlepší z kontrol (každá 5. epocha)
+  for ck in $(ls -t "$WORK"/lightning_logs/*/checkpoints/*.ckpt 2>/dev/null || true); do
     # poškozený průběh (přerušeno Ctrl+C / restartem při ukládání) se přeskočí
     if python3 -c "import sys, zipfile; sys.exit(0 if zipfile.is_zipfile(sys.argv[1]) else 1)" "$ck"; then
       LAST="$ck"; break
