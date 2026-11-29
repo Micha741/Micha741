@@ -315,15 +315,32 @@ def _heading(block: str) -> tuple[int, str] | None:
     return int(m.group(1)), BeautifulSoup(m.group(2), "html.parser").get_text().strip()
 
 
-def split_chapters(blocks: list[str], book_title: str) -> list[Chapter]:
-    """Bloky → kapitoly podle nadpisů h1/h2 (h3, když vyšších není dost), jinak podle zalomení stránek."""
+# Kniha bez nadpisů (fotky, skeny, PDF): kolik stránek dát do jedné kapitoly; 0 = celý text jako jedna kapitola.
+# Nastavuje se v Nastavení → Obecné (pages_per_chapter).
+PAGES_PER_CHAPTER = 1
+
+
+def split_chapters(blocks: list[str], book_title: str, pages_per_chapter: int | None = None) -> list[Chapter]:
+    """Bloky → kapitoly podle nadpisů h1/h2 (h3, když vyšších není dost), jinak podle zalomení stránek
+    (po pages_per_chapter stránkách; 0 = jedna kapitola)."""
+    per = PAGES_PER_CHAPTER if pages_per_chapter is None else pages_per_chapter
     heads = [h for h in (_heading(b) for b in blocks) if h]
     level = next((lv for lv in (1, 2, 3) if sum(1 for h in heads if h[0] <= lv) >= 2), 0)
     chapters: list[tuple[str, list[str]]] = []
     cur_title, cur = "", []
+    pages = 0
     for b in blocks:
         h = _heading(b)
-        split = (h is not None and h[0] <= level) if level else b == "<hr/>"
+        if level:
+            split = h is not None and h[0] <= level
+        elif b == "<hr/>":
+            pages += 1
+            split = per > 0 and pages % per == 0
+            if not split:  # zalomení uvnitř kapitoly zůstane (nová stránka při čtení i tisku)
+                cur.append(b)
+                continue
+        else:
+            split = False
         if split:
             if any(x != "<hr/>" for x in cur):
                 chapters.append((cur_title, cur))

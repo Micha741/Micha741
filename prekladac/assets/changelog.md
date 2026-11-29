@@ -60,6 +60,7 @@
 # Historie verzí
 
 **Nová verze**
+- 📚 Kapitoly podle vás: v knihách bez nadpisů (fotky, skeny, PDF) už nemusí být každá stránka kapitolou – Nastavení → Obecné → „Stránek na jednu kapitolu“ (1, 10, 20… nebo celý text jako jedna kapitola). V okně knihy → Kniha → Kapitoly: 📚 Uspořádat kapitoly (zadaný počet kapitol, spojit po N stránkách, sloučit rozsah od–do, přečíslovat), 🔗 Sloučit s následující a ✂️ Rozdělit u kurzoru – vše jde vrátit ↩️.
 - Vlastní hlas (počítač i Colab): oprava pádu tréninku po první epoše („ModelCheckpoint(monitor='val_mos') could not find the monitored key“) v nové verzi Piper; trénink ve WSL funguje i v Debianu, navazuje přerušené stahování a hlídá připojení k internetu.
 
 **1.0.142 (24. 11. 2026)**

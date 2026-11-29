@@ -619,3 +619,50 @@ def test_editor_search_loose_counter_undo_and_reader_place(qapp):
     assert abs(frac - want_fr) < 0.15                        # stejné místo, ne první výskyt opakované věty
     ed.dirty = False
     ed.close()
+
+
+def test_editor_arrange_merge_split_chapters(qapp, monkeypatch):
+    """Kapitoly ze stránek: uspořádat do N kapitol, sloučit s další, rozdělit u kurzoru – a vrátit ↩️."""
+    from qt_editor import BookEditor
+
+    proj = project(9, 1)
+    ed = BookEditor(proj, Path("x.kniha.json"), None, text_assist={}, save_options=lambda: None, app_cfg={})
+    ed.show()
+    before = [c["text"].strip() for c in proj["chapters"]]
+    # sloučit s následující
+    ed.select_chapter(2)
+    ed.merge_with_next()
+    assert len(proj["chapters"]) == 8 and ed.cur == 2
+    assert "Odstavec 3.1." in proj["chapters"][2]["text"] and "Odstavec 4.1." in proj["chapters"][2]["text"]
+    assert "Odstavec 4.1." in ed.text.toPlainText()
+    ed.undo_last()
+    assert [c["text"].strip() for c in proj["chapters"]] == before
+    # uspořádat: 3 kapitoly po třech stránkách, přečíslovat
+    def accept(dlg):
+        spins = dlg.findChildren(QtWidgets.QSpinBox)
+        spins[0].setValue(3)
+        return QtWidgets.QDialog.Accepted
+
+    monkeypatch.setattr(QtWidgets.QDialog, "exec", lambda self: accept(self))
+    ed.arrange_chapters()
+    assert len(proj["chapters"]) == 3
+    assert [c["title"] for c in proj["outline"]["chapters"]] == ["Kapitola 1", "Kapitola 2", "Kapitola 3"]
+    assert all(f"Odstavec {k}.1." in proj["chapters"][(k - 1) // 3]["text"] for k in range(1, 10))
+    ed.undo_last()
+    assert len(proj["chapters"]) == 9
+    # rozdělit u kurzoru
+    ed.select_chapter(0)
+    c = ed.text.textCursor()
+    c.setPosition(ed.text.toPlainText().index("Příliš", 30))
+    ed.text.setTextCursor(c)
+    ed.split_at_cursor()
+    assert len(proj["chapters"]) == 10 and ed.cur == 1
+    assert proj["outline"]["chapters"][1]["title"].endswith("pokračování")
+    assert proj["chapters"][1]["text"].startswith("Příliš") and "Odstavec 1.1." in proj["chapters"][0]["text"]
+    ed.undo_last()
+    while ed.text.document().isUndoAvailable():
+        ed.undo_last()
+    ed.store_current()
+    assert [c["text"].strip() for c in proj["chapters"]] == before
+    ed.dirty = False
+    ed.close()

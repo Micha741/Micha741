@@ -1502,6 +1502,11 @@ class BookEditor(QtWidgets.QMainWindow):
         chap.grid.addWidget(self._tb(emoji_icon("⬆️"), "Posunout nahoru", lambda: self.move_chapter(-1)), 0, 1)
         chap.grid.addWidget(self._tb(emoji_icon("⬇️"), "Posunout dolů", lambda: self.move_chapter(1)), 1, 1)
         chap.grid.addWidget(self._tb(emoji_icon("🗑️"), "Smazat kapitolu", self.delete_chapter), 0, 2)
+        chap.grid.addWidget(self._tb(emoji_icon("📚"), "Uspořádat kapitoly… (počet kapitol, po kolika stránkách, "
+                                     "sloučit rozsah)", self.arrange_chapters), 1, 2)
+        chap.grid.addWidget(self._tb(emoji_icon("🔗"), "Sloučit s následující kapitolou", self.merge_with_next), 0, 3)
+        chap.grid.addWidget(self._tb(emoji_icon("✂️"), "Rozdělit kapitolu u kurzoru (zbytek bude nová kapitola)",
+                                     self.split_at_cursor), 1, 3)
         cov = RibbonGroup("Obálka")
         self.cover_thumb = QtWidgets.QLabel()
         self.cover_thumb.setFixedSize(46, 64)
@@ -1721,6 +1726,154 @@ class BookEditor(QtWidgets.QMainWindow):
             self.text.clear()
         self._bulk = False
         self._changed()
+
+    # ------------------------------------------------------------ sloučení / rozdělení kapitol
+    @staticmethod
+    def _body(ch: dict) -> str:
+        html = ch.get("html") or plain_to_html(ch.get("text", ""))
+        m = re.search(r"<body[^>]*>(.*)</body>", html, re.S | re.I)
+        return m.group(1) if m else html
+
+    def regroup_chapters(self, groups: list[list[int]], renumber: bool = False, label_text: str = "") -> int:
+        """Nové kapitoly ze skupin starých (každá skupina se spojí do jedné). Vrátí počet kapitol."""
+        groups = [g for g in groups if g]
+        if not groups:
+            return len(self.project["chapters"])
+        self.push_history(label_text or tr("uspořádání kapitol"))
+        old_ch, old_out = self.project["chapters"], self.outline["chapters"]
+        new_ch, new_out = [], []
+        for k, g in enumerate(groups):
+            first = old_ch[g[0]]
+            html = first.get("html") or plain_to_html(first.get("text", ""))
+            if len(g) > 1:
+                joined = "".join(self._body(old_ch[i]) for i in g)
+                if re.search(r"<body[^>]*>.*</body>", html, re.S | re.I):
+                    html = re.sub(r"(<body[^>]*>).*(</body>)", lambda m: m.group(1) + joined + m.group(2), html,
+                                  count=1, flags=re.S | re.I)
+                else:
+                    html = joined
+            text = "\n\n".join(old_ch[i].get("text", "").strip() for i in g if old_ch[i].get("text", "").strip())
+            summary = " ".join(old_ch[i].get("summary", "") for i in g).strip()
+            new_ch.append({**first, "html": html, "text": text, "summary": summary})
+            title = tr("Kapitola {}").format(k + 1) if renumber else old_out[g[0]].get("title", "")
+            new_out.append({**old_out[g[0]], "title": title})
+        self.project["chapters"][:] = new_ch
+        self.outline["chapters"][:] = new_out
+        self.cur = -1
+        self.refresh_list()
+        self._select_no_flush(0)
+        self.dirty = True
+        self._changed()
+        return len(new_ch)
+
+    def merge_with_next(self):
+        n = len(self.project["chapters"])
+        if self.cur < 0 or self.cur + 1 >= n:
+            self.statusBar().showMessage(tr("Za touto kapitolou už žádná není."), 4000)
+            return
+        self.store_current()
+        keep = self.cur
+        groups = [[i] for i in range(n) if i not in (keep, keep + 1)]
+        groups.insert(keep, [keep, keep + 1])
+        self.regroup_chapters(groups, label_text=tr("sloučení kapitol {} a {}").format(keep + 1, keep + 2))
+        self._select_no_flush(keep)
+
+    def split_at_cursor(self):
+        if not self.project["chapters"]:
+            return
+        c = self.text.textCursor()
+        pos = c.position()
+        doc = self.text.document()
+        if pos <= 0 or pos >= doc.characterCount() - 1:
+            self.statusBar().showMessage(tr("Kurzor dejte doprostřed textu – tam se kapitola rozdělí."), 5000)
+            return
+        self.store_current()
+        self.push_history(tr("rozdělení kapitoly {}").format(self.cur + 1))
+        tail = QtGui.QTextCursor(doc)
+        tail.setPosition(pos)
+        tail.movePosition(QtGui.QTextCursor.End, QtGui.QTextCursor.KeepAnchor)
+        frag = tail.selection()
+        tmp = QtGui.QTextDocument()
+        QtGui.QTextCursor(tmp).insertFragment(frag)
+        tail.removeSelectedText()
+        self.store_current()
+        i = self.cur + 1
+        title = self.outline["chapters"][self.cur].get("title", "")
+        self.project["chapters"].insert(i, {"html": tmp.toHtml(), "text": document_to_plain(tmp), "summary": ""})
+        self.outline["chapters"].insert(i, {"title": (title + " – " + tr("pokračování")) if title else
+                                                     tr("Kapitola {}").format(i + 1), "summary": ""})
+        self.cur = -1
+        self.refresh_list()
+        self._select_no_flush(i)
+        self.dirty = True
+        self._changed()
+        self.ch_title.setFocus()
+        self.ch_title.selectAll()
+
+    def arrange_chapters(self):
+        """Okno Uspořádat kapitoly: N kapitol, po K kapitolách (stránkách), nebo sloučit rozsah od–do."""
+        n = len(self.project["chapters"])
+        if n < 2:
+            QtWidgets.QMessageBox.information(self, tr("Uspořádat kapitoly"), tr("Kniha má jen jednu kapitolu."))
+            return
+        self.store_current()
+        d = QtWidgets.QDialog(self)
+        d.setWindowTitle(tr("Uspořádat kapitoly"))
+        lay = QtWidgets.QVBoxLayout(d)
+        lay.addWidget(label(tr("Kniha má teď {} kapitol. Vyberte, jak je spojit – obsah zůstane celý, jen se "
+                               "spojí do méně kapitol. Vrátit jde tlačítkem ↩️.").format(n), "Hint"))
+        grid = QtWidgets.QGridLayout()
+        r_count = QtWidgets.QRadioButton(tr("Počet kapitol:"))
+        r_per = QtWidgets.QRadioButton(tr("Spojit vždy po:"))
+        r_range = QtWidgets.QRadioButton(tr("Sloučit kapitoly od:"))
+        r_count.setChecked(True)
+        count = QtWidgets.QSpinBox()
+        count.setRange(1, n)
+        count.setValue(max(1, min(n, round(n / 10) or 1)))
+        per = QtWidgets.QSpinBox()
+        per.setRange(2, n)
+        per.setValue(min(n, 10))
+        per.setSuffix(tr(" kapitolách (stránkách)"))
+        a, b = QtWidgets.QSpinBox(), QtWidgets.QSpinBox()
+        for w in (a, b):
+            w.setRange(1, n)
+        a.setValue(self.cur + 1)
+        b.setValue(min(n, self.cur + 2))
+        rng = QtWidgets.QHBoxLayout()
+        rng.addWidget(a)
+        rng.addWidget(QtWidgets.QLabel(tr("do")))
+        rng.addWidget(b)
+        rng.addStretch(1)
+        grid.addWidget(r_count, 0, 0)
+        grid.addWidget(count, 0, 1)
+        grid.addWidget(r_per, 1, 0)
+        grid.addWidget(per, 1, 1)
+        grid.addWidget(r_range, 2, 0)
+        grid.addLayout(rng, 2, 1)
+        lay.addLayout(grid)
+        renumber = QtWidgets.QCheckBox(tr("Přejmenovat na „Kapitola 1, 2, 3…“"))
+        renumber.setChecked(True)
+        lay.addWidget(renumber)
+        for w, r in ((count, r_count), (per, r_per), (a, r_range), (b, r_range)):
+            w.valueChanged.connect(lambda _v, r=r: r.setChecked(True))
+        bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        bb.accepted.connect(d.accept)
+        bb.rejected.connect(d.reject)
+        lay.addWidget(bb)
+        self._arrange_dialog = d
+        if d.exec() != QtWidgets.QDialog.Accepted:
+            return
+        if r_count.isChecked():
+            k = count.value()
+            groups = [list(range(round(i * n / k), round((i + 1) * n / k))) for i in range(k)]
+        elif r_per.isChecked():
+            k = per.value()
+            groups = [list(range(i, min(n, i + k))) for i in range(0, n, k)]
+        else:
+            lo, hi = sorted((a.value() - 1, b.value() - 1))
+            groups = [[i] for i in range(lo)] + [list(range(lo, hi + 1))] + [[i] for i in range(hi + 1, n)]
+        total = self.regroup_chapters(groups, renumber.isChecked())
+        self.statusBar().showMessage(tr("Hotovo: {} kapitol (vrátit jde tlačítkem ↩️).").format(total), 6000)
 
     def move_chapter(self, d: int):
         j = self.cur + d
