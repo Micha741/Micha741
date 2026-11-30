@@ -242,6 +242,11 @@ if [[ -z "$DAVKA" ]]; then  # podle paměti grafiky: 8 GB → 8 (víc se nevejde
 fi
 
 WORKERS=2  # víc pomocníků zahltí starší procesor a RAM a Windows pak „zamrzne“
+MEMKB=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
+if (( MEMKB < 5500000 )); then  # Linux (WSL) má méně než ~5 GB RAM → jeden pomocník, ať trénink nedojde paměť
+  WORKERS=1
+  echo "ℹ Málo paměti pro Linux ($(( MEMKB / 1024 )) MB) – data chystá jen jeden pomocník (o něco pomalejší)."
+fi
 echo "Epoch $EPOCHY. Průběh epochy se ukazuje živě (první epocha může trvat i 10 minut)."
 echo "Přerušit: jednou Ctrl+C UPROSTŘED epochy (ne hned po řádku 100 %, to se ukládá). Příště se pokračuje."
 echo "Ukázku hlasu si můžete kdykoli udělat v Překladači tlačítkem „🔊 Ukázka z průběhu“."
