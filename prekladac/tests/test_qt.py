@@ -1603,14 +1603,19 @@ def test_settings_pages_per_chapter(qapp, monkeypatch):
     import qt_main
     from PySide6 import QtWidgets
     win = qt_main.MainWindow()
-    sp = win.settings.pages_per_chapter
-    assert sp.value() == 1 and sp.specialValueText().startswith("celý text")
-    sp.setValue(10)
+    st = win.settings
+    assert not st.page_chapters.isChecked() and not st.pages_per_chapter.isEnabled()  # výchozí: nedělit
+    assert ebook.PAGES_PER_CHAPTER == 0
+    st.page_chapters.setChecked(True)
+    assert st.pages_per_chapter.isEnabled()
+    st.pages_per_chapter.setValue(10)
     monkeypatch.setattr(QtWidgets.QMessageBox, "information", lambda *a, **k: None)
-    win.settings.save()
+    st.save()
     assert win.cfg["pages_per_chapter"] == 10 and ebook.PAGES_PER_CHAPTER == 10
     win2 = qt_main.MainWindow()
-    assert win2.settings.pages_per_chapter.value() == 10
-    ebook.PAGES_PER_CHAPTER = 1
+    assert win2.settings.page_chapters.isChecked() and win2.settings.pages_per_chapter.value() == 10
+    win2.settings.page_chapters.setChecked(False)
+    win2.settings.save()
+    assert win2.cfg["pages_per_chapter"] == 0 and ebook.PAGES_PER_CHAPTER == 0
     win.close()
     win2.close()

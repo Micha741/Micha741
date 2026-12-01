@@ -718,3 +718,43 @@ def test_editor_a4_page_marks_match_print(qapp, tmp_path):
     assert ed.text.page_marks == [] and "stran A4" not in ed.stats.text()
     ed.dirty = False
     ed.close()
+
+
+def test_editor_delete_chapter_or_only_title(qapp, monkeypatch):
+    """Smazat kapitolu: „jen název“ ponechá text (připojí k předchozí), „celou“ smaže i text."""
+    from qt_editor import BookEditor
+
+    proj = project(3, 1)
+    ed = BookEditor(proj, Path("x.kniha.json"), None, text_assist={}, save_options=lambda: None, app_cfg={})
+    ed.show()
+
+    def click(label_start):
+        def run(box):
+            box.done(0)
+            btn = next(b for b in box.buttons() if b.text().startswith(label_start))
+            monkeypatch.setattr(box, "clickedButton", lambda: btn)
+            return 0
+        monkeypatch.setattr(QtWidgets.QMessageBox, "exec", run)
+
+    ed.select_chapter(1)
+    click("✂")
+    ed.delete_chapter()                                   # jen název → text 2. kapitoly u 1. kapitoly
+    assert len(proj["chapters"]) == 2 and ed.cur == 0
+    assert "Odstavec 1.1." in proj["chapters"][0]["text"] and "Odstavec 2.1." in proj["chapters"][0]["text"]
+    assert [c["title"] for c in proj["outline"]["chapters"]] == ["Cesta číslo 1", "Cesta číslo 3"]
+    ed.undo_last()
+    assert len(proj["chapters"]) == 3
+    ed.select_chapter(0)
+    ed.remove_chapter_title()                             # první kapitola → k následující, s jejím názvem
+    assert [c["title"] for c in proj["outline"]["chapters"]] == ["Cesta číslo 2", "Cesta číslo 3"]
+    assert proj["chapters"][0]["text"].index("Odstavec 1.1.") < proj["chapters"][0]["text"].index("Odstavec 2.1.")
+    ed.undo_last()
+    ed.select_chapter(2)
+    click("🗑")
+    ed.delete_chapter()                                   # celou kapitolu i s textem
+    assert len(proj["chapters"]) == 2 and all("Odstavec 3.1." not in c["text"] for c in proj["chapters"])
+    click("Zrušit")
+    ed.delete_chapter()
+    assert len(proj["chapters"]) == 2
+    ed.dirty = False
+    ed.close()

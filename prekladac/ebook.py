@@ -315,15 +315,38 @@ def _heading(block: str) -> tuple[int, str] | None:
     return int(m.group(1)), BeautifulSoup(m.group(2), "html.parser").get_text().strip()
 
 
-# Kniha bez nadpisů (fotky, skeny, PDF): kolik stránek dát do jedné kapitoly; 0 = celý text jako jedna kapitola.
-# Nastavuje se v Nastavení → Obecné (pages_per_chapter).
-PAGES_PER_CHAPTER = 1
+# Kniha bez nadpisů (fotky, skeny, PDF): kolik stránek dát do jedné kapitoly; 0 = stránky se na kapitoly nedělí
+# (výchozí). Nastavuje se v Nastavení → Obecné („Každá stránka jako nová kapitola“).
+PAGES_PER_CHAPTER = 0
+
+
+def _drop_running_heads(blocks: list[str]) -> list[str]:
+    """Záhlaví stránek, která OCR / převod označí jako nadpis (stejný text na každé stránce, nebo jen číslo
+    stránky), nejsou nadpisy kapitol – jinak by každá stránka byla kapitolou."""
+    heads = [h for h in (_heading(b) for b in blocks) if h]
+    if len(heads) < 3:
+        return blocks
+    count: dict[str, int] = {}
+    for _lv, t in heads:
+        k = re.sub(r"\s+", " ", t).strip().lower()
+        count[k] = count.get(k, 0) + 1
+    running = {k for k, n in count.items() if n >= 3 and n >= 0.3 * len(heads)}
+    out = []
+    for b in blocks:
+        h = _heading(b)
+        if h:
+            k = re.sub(r"\s+", " ", h[1]).strip().lower()
+            if k in running or re.fullmatch(r"[-–—\s]*\d{1,4}[-–—\s]*", k or "x"):
+                continue
+        out.append(b)
+    return out
 
 
 def split_chapters(blocks: list[str], book_title: str, pages_per_chapter: int | None = None) -> list[Chapter]:
     """Bloky → kapitoly podle nadpisů h1/h2 (h3, když vyšších není dost), jinak podle zalomení stránek
     (po pages_per_chapter stránkách; 0 = jedna kapitola)."""
     per = PAGES_PER_CHAPTER if pages_per_chapter is None else pages_per_chapter
+    blocks = _drop_running_heads(blocks)
     heads = [h for h in (_heading(b) for b in blocks) if h]
     level = next((lv for lv in (1, 2, 3) if sum(1 for h in heads if h[0] <= lv) >= 2), 0)
     chapters: list[tuple[str, list[str]]] = []
