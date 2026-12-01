@@ -1595,7 +1595,11 @@ class BookEditor(QtWidgets.QMainWindow):
             sig.connect(self._changed)
 
         chap = RibbonGroup("Kapitoly")
-        chap.grid.addWidget(self._big(emoji_icon("➕"), "Nová kapitola", self.add_chapter), 0, 0, 2, 1)
+        b_newch = self._big(emoji_icon("➕"), "Nová kapitola", self.new_chapter_dialog)
+        b_newch.setToolTip("S označeným textem: začít od něj kapitolu (text jako název, nebo jako obsah), "
+                           "přejmenovat kapitolu, nebo text smazat. Bez označení: nová prázdná kapitola, kapitola "
+                           "od kurzoru, kapitola ze stran od–do, nebo přejmenovat.")
+        chap.grid.addWidget(b_newch, 0, 0, 2, 1)
         chap.grid.addWidget(self._tb(emoji_icon("⬆️"), "Posunout nahoru", lambda: self.move_chapter(-1)), 0, 1)
         chap.grid.addWidget(self._tb(emoji_icon("⬇️"), "Posunout dolů", lambda: self.move_chapter(1)), 1, 1)
         chap.grid.addWidget(self._tb(emoji_icon("🗑️"), "Smazat kapitolu – celou, nebo jen název (text zůstane)",
@@ -1969,6 +1973,185 @@ class BookEditor(QtWidgets.QMainWindow):
         self._changed()
         self.ch_title.setFocus()
         self.ch_title.selectAll()
+
+    # ------------------------------------------------------------ Nová kapitola (z označení, od kurzoru, ze stran)
+    def _range_doc(self, a: int, b: int) -> QtGui.QTextDocument:
+        c = QtGui.QTextCursor(self.text.document())
+        c.setPosition(a)
+        c.setPosition(b, QtGui.QTextCursor.KeepAnchor)
+        tmp = QtGui.QTextDocument()
+        QtGui.QTextCursor(tmp).insertFragment(c.selection())
+        return tmp
+
+    def split_current_at(self, positions: list[int], titles: list[str], focus: int = 1, label_text: str = "",
+                         history: bool = True) -> None:
+        """Rozdělí otevřenou kapitolu v daných místech; každý kus dostane název z titles (prázdné kusy se vynechají)."""
+        doc = self.text.document()
+        end = doc.characterCount() - 1
+        cuts = [0] + sorted({p for p in positions if 0 < p < end}) + [end]
+        parts = []
+        for k in range(len(cuts) - 1):
+            part = self._range_doc(cuts[k], cuts[k + 1])
+            if document_to_plain(part).strip() or "<img" in part.toHtml():
+                parts.append((part, titles[min(k, len(titles) - 1)], k))
+        if not parts:
+            return
+        self.store_current()
+        if history:
+            self.push_history(label_text or tr("rozdělení kapitoly {}").format(self.cur + 1))
+        i = self.cur
+        old = self.project["chapters"][i]
+        new_ch, new_out, target = [], [], i
+        for n, (part, title, k) in enumerate(parts):
+            new_ch.append({**(old if n == 0 else {}), "html": part.toHtml(), "text": document_to_plain(part),
+                           "summary": old.get("summary", "") if n == 0 else ""})
+            new_out.append({**(self.outline["chapters"][i] if n == 0 else {}), "title": title,
+                            **({} if n == 0 else {"summary": ""})})
+            if k == focus:
+                target = i + n
+        self.project["chapters"][i:i + 1] = new_ch
+        self.outline["chapters"][i:i + 1] = new_out
+        self.cur = -1
+        self.refresh_list()
+        self._select_no_flush(min(target, len(self.project["chapters"]) - 1))
+        self.dirty = True
+        self._changed()
+
+    def page_starts(self) -> list[int]:
+        """Začátky stran A4 (2., 3., …) v otevřené kapitole – stejně jako při tisku."""
+        return a4_breaks(self.text.document(), self.fmt["font"], float(self.fmt["size"]))[0]
+
+    def chapter_action(self, kind: str, name: str = "", pages: tuple[int, int] = (1, 1)) -> None:
+        """Akce okna Nová kapitola. kind: sel_title, sel_body, sel_rename, sel_delete, new, cursor, pages, rename."""
+        if not self.project["chapters"] and kind != "new":
+            kind = "new"
+        old = self.outline["chapters"][self.cur]["title"] if self.project["chapters"] else ""
+        cont = (old + " – " + tr("pokračování")) if old else tr("Pokračování")
+        name = name.strip()
+        c = self.text.textCursor()
+        a, b = c.selectionStart(), c.selectionEnd()
+        sel_text = c.selectedText().replace("\u2029", " ").strip()
+        if kind == "new":
+            self.store_current()
+            n = len(self.project["chapters"])
+            pos = self.cur + 1 if n else 0
+            self.push_history(tr("nová kapitola"))
+            self.outline["chapters"].insert(pos, {"title": name or tr("Kapitola {}").format(pos + 1), "summary": ""})
+            self.project["chapters"].insert(pos, {"text": "", "summary": ""})
+            self.cur = -1
+            self.refresh_list()
+            self._select_no_flush(pos)
+            self._changed()
+        elif kind in ("rename", "sel_rename"):
+            new = sel_text if kind == "sel_rename" else name
+            if new:
+                self.push_history(tr("přejmenování kapitoly"))
+                self.outline["chapters"][self.cur]["title"] = new
+                self.ch_title.setText(new)
+                self.refresh_list()
+                self._changed()
+        elif kind == "sel_delete":
+            c.beginEditBlock()
+            c.removeSelectedText()
+            c.endEditBlock()
+            self._changed()
+        elif kind == "sel_title":  # označený text = název nové kapitoly, kapitola začne tady
+            self.store_current()
+            self.push_history(tr("nová kapitola „{}“").format(sel_text))  # před smazáním názvu z textu
+            self._bulk = True
+            c.beginEditBlock()
+            c.removeSelectedText()
+            if not c.block().text().strip() and c.block().next().isValid():
+                c.movePosition(QtGui.QTextCursor.StartOfBlock)
+                c.deleteChar()  # prázdný řádek po názvu pryč – kapitola začne dalším odstavcem
+            c.endEditBlock()
+            self._bulk = False
+            self.split_current_at([c.position()], [old, sel_text], 1, history=False)
+        elif kind == "sel_body":  # označený text = obsah nové kapitoly
+            self.split_current_at([a, b], [old, name or tr("Nová kapitola"), cont], 1,
+                                  tr("nová kapitola z označeného textu"))
+        elif kind == "cursor":
+            self.split_current_at([c.position()], [old, name or cont], 1, tr("nová kapitola od kurzoru"))
+        elif kind == "pages":
+            starts = self.page_starts()
+            total = len(starts) + 1
+            p1, p2 = sorted((max(1, pages[0]), min(total, pages[1])))
+            begin = 0 if p1 == 1 else starts[p1 - 2]
+            end = starts[p2 - 1] if p2 < total else self.text.document().characterCount() - 1
+            self.split_current_at([begin, end], [old, name or tr("Strany {}–{}").format(p1, p2), cont], 1,
+                                  tr("kapitola ze stran {}–{}").format(p1, p2))
+
+    def new_chapter_dialog(self):
+        """➕ Nová kapitola: zeptá se, co udělat – podle toho, jestli je v textu něco označené."""
+        c = self.text.textCursor()
+        has_sel = c.hasSelection() and bool(self.project["chapters"])
+        sel_text = c.selectedText().replace("\u2029", " ").strip() if has_sel else ""
+        d = QtWidgets.QDialog(self)
+        d.setWindowTitle(tr("Nová kapitola"))
+        lay = QtWidgets.QVBoxLayout(d)
+        group = QtWidgets.QButtonGroup(d)
+        opts: dict[str, QtWidgets.QRadioButton] = {}
+
+        def opt(key, text):
+            r = QtWidgets.QRadioButton(text)
+            group.addButton(r)
+            lay.addWidget(r)
+            opts[key] = r
+            return r
+
+        name = QtWidgets.QLineEdit()
+        pages = None
+        if has_sel:
+            short = len(sel_text) <= 120 and "\u2029" not in c.selectedText()
+            lay.addWidget(label(tr("Označený text: „{}“").format(sel_text[:80] + ("…" if len(sel_text) > 80 else "")),
+                                "Hint"))
+            opt("sel_title", tr("Začít tady novou kapitolu – označený text je její NÁZEV")).setEnabled(short)
+            opt("sel_body", tr("Označený text je OBSAH nové kapitoly (může začít i v půlce stránky)"))
+            opt("sel_rename", tr("Přejmenovat tuto kapitolu na označený text")).setEnabled(short)
+            opt("sel_delete", tr("Smazat označený text"))
+            (opts["sel_title"] if short else opts["sel_body"]).setChecked(True)
+            lay.addWidget(QtWidgets.QLabel(tr("Název nové kapitoly (u „obsah“):")))
+            lay.addWidget(name)
+        else:
+            lay.addWidget(label(tr("Tip: označte v textu nadpis nebo úsek a klikněte znovu – nabídne se kapitola "
+                                   "přímo z označení."), "Hint"))
+            opt("new", tr("Nová prázdná kapitola (nový text) za touto"))
+            if self.project["chapters"]:
+                opt("cursor", tr("Nová kapitola od kurzoru (zbytek textu)"))
+                total = len(self.page_starts()) + 1
+                rp = opt("pages", tr("Kapitola ze stran (A4, jako při tisku):"))
+                row = QtWidgets.QHBoxLayout()
+                pages = (QtWidgets.QSpinBox(), QtWidgets.QSpinBox())
+                for sp in pages:
+                    sp.setRange(1, total)
+                    sp.valueChanged.connect(lambda _v, r=rp: r.setChecked(True))
+                pages[1].setValue(total)
+                row.addWidget(QtWidgets.QLabel(tr("od strany")))
+                row.addWidget(pages[0])
+                row.addWidget(QtWidgets.QLabel(tr("do")))
+                row.addWidget(pages[1])
+                row.addWidget(QtWidgets.QLabel(tr("(kapitola má {} str.)").format(total)))
+                row.addStretch(1)
+                lay.addLayout(row)
+                opt("rename", tr("Přejmenovat tuto kapitolu"))
+            opts["new"].setChecked(True)
+            lay.addWidget(QtWidgets.QLabel(tr("Název kapitoly:")))
+            lay.addWidget(name)
+            name.setText(tr("Kapitola {}").format(self.cur + 2 if self.project["chapters"] else 1))
+        lay.addWidget(label(tr("Vrátit jde tlačítkem ↩️."), "Hint"))
+        bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        bb.accepted.connect(d.accept)
+        bb.rejected.connect(d.reject)
+        lay.addWidget(bb)
+        self._new_chapter_dialog = d
+        self._new_chapter_opts, self._new_chapter_name, self._new_chapter_pages = opts, name, pages
+        if d.exec() != QtWidgets.QDialog.Accepted:
+            return
+        kind = next(k for k, r in opts.items() if r.isChecked())
+        self.chapter_action(kind, name.text(), (pages[0].value(), pages[1].value()) if pages else (1, 1))
+        if kind in ("new", "cursor", "sel_body", "pages") and not name.text().strip():
+            self.ch_title.setFocus()
+            self.ch_title.selectAll()
 
     def arrange_chapters(self):
         """Okno Uspořádat kapitoly: N kapitol, po K kapitolách (stránkách), nebo sloučit rozsah od–do."""
