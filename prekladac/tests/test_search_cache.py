@@ -222,3 +222,15 @@ def test_my_dictionary_used_in_translation(tmp_path, monkeypatch):
     tr = glossary.wrap(FakeTr(), tmp_path / "kniha.epub", "čeština")
     assert {t["src"]: t["dst"] for t in tr.terms} == {"smial": "pelech", "Grimbold": "Grimbold"}  # kniha má přednost
     assert glossary.wrap(FakeTr(), tmp_path / "jina.epub", "angličtina").__class__.__name__ == "FakeTr"
+
+
+def test_running_page_headers_are_not_chapters():
+    import ebook
+
+    blocks = []
+    for page in range(1, 6):
+        blocks += ["<h2>Název knihy</h2>", f"<p>Text stránky {page}.</p>", f"<h3>{page}</h3>", "<hr/>"]
+    chs = ebook.split_chapters(list(blocks), "Kniha", 0)
+    assert len(chs) == 1 and "Název knihy" not in chs[0].html and "Text stránky 5." in chs[0].html
+    real = ["<h1>Jedna</h1>", "<p>a</p>", "<h1>Dvě</h1>", "<p>b</p>", "<h1>Tři</h1>", "<p>c</p>"]
+    assert [c.title for c in ebook.split_chapters(real, "Kniha", 0)] == ["Jedna", "Dvě", "Tři"]

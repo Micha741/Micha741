@@ -2200,17 +2200,22 @@ class SettingsPage(QtWidgets.QWidget):
         bg.addWidget(b_dict, 1, 2)
         bg.setColumnStretch(3, 1)
         g.addWidget(bbox, 7, 0, 1, 3)
-        kbox = QtWidgets.QGroupBox("Kapitoly v knihách bez nadpisů (fotky, skeny, PDF)")
+        kbox = QtWidgets.QGroupBox("Kapitoly (fotky, skeny, PDF bez nadpisů)")
         kg = QtWidgets.QHBoxLayout(kbox)
-        kg.addWidget(QtWidgets.QLabel("Stránek na jednu kapitolu:"))
+        per = int(cfg.get("pages_per_chapter", 0) or 0)
+        self.page_chapters = QtWidgets.QCheckBox("Každá stránka jako nová kapitola")
+        self.page_chapters.setToolTip("Vypnuto (doporučeno): stránky se na kapitoly nedělí – kapitoly vzniknou jen "
+                                      "z nadpisů kapitol v textu. Zapnuto: nová kapitola po zadaném počtu stránek. "
+                                      "Kapitoly jde i později sloučit nebo rozdělit v okně knihy (Kniha → Kapitoly).")
+        self.page_chapters.setChecked(per > 0)
         self.pages_per_chapter = QtWidgets.QSpinBox()
-        self.pages_per_chapter.setRange(0, 999)
-        self.pages_per_chapter.setSpecialValueText("celý text jako jedna kapitola")
-        self.pages_per_chapter.setValue(int(cfg.get("pages_per_chapter", 1) or 0))
-        self.pages_per_chapter.setToolTip("Když v textu nejsou nadpisy kapitol, dělí se podle stránek: 1 = každá "
-                                          "stránka je kapitola, 10 = kapitola po deseti stránkách, 0 = jedna kapitola. "
-                                          "Knihy s nadpisy se dělí podle nadpisů. Kapitoly jde i později sloučit "
-                                          "nebo rozdělit v okně knihy (Kniha → Kapitoly).")
+        self.pages_per_chapter.setRange(1, 999)
+        self.pages_per_chapter.setPrefix("po ")
+        self.pages_per_chapter.setSuffix(" str.")
+        self.pages_per_chapter.setValue(per or 1)
+        self.pages_per_chapter.setEnabled(per > 0)
+        self.page_chapters.toggled.connect(self.pages_per_chapter.setEnabled)
+        kg.addWidget(self.page_chapters)
         kg.addWidget(self.pages_per_chapter)
         kg.addStretch(1)
         g.addWidget(kbox, 8, 0, 1, 3)
@@ -2430,7 +2435,7 @@ class SettingsPage(QtWidgets.QWidget):
         cfg["check_updates"] = self.check_updates.isChecked()
         cfg["auto_update"] = self.auto_update.isChecked()
         cfg["translation_cache"] = self.tr_cache.isChecked()
-        cfg["pages_per_chapter"] = self.pages_per_chapter.value()
+        cfg["pages_per_chapter"] = self.pages_per_chapter.value() if self.page_chapters.isChecked() else 0
         import ebook
 
         ebook.PAGES_PER_CHAPTER = cfg["pages_per_chapter"]
@@ -2512,7 +2517,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.cfg = core.load_config()
         import ebook
 
-        ebook.PAGES_PER_CHAPTER = int(self.cfg.get("pages_per_chapter", 1) or 0)
+        ebook.PAGES_PER_CHAPTER = int(self.cfg.get("pages_per_chapter", 0) or 0)
         paths = self.cfg.setdefault("paths", {})
         for old in ("ebook_convert", "tesseract"):
             if self.cfg.get(old) and not paths.get(old):

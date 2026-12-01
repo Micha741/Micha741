@@ -60,6 +60,10 @@
 # Historie verzí
 
 **Nová verze**
+- Kapitoly: stránky se už nedělí na kapitoly samy – Nastavení → Obecné → „Každá stránka jako nová kapitola“ (vypínač, volitelně po N stránkách); opakované záhlaví stránek a čísla stránek, které převod označí jako nadpis, už kapitolu nezakládají.
+- Okno knihy → Smazat kapitolu: volba „Jen název (text ponechat)“ – text se připojí k předchozí kapitole – nebo „Celou kapitolu i s textem“; totéž pravým tlačítkem v seznamu kapitol (i Přejmenovat a Sloučit s následující).
+
+**1.0.147 (29. 11. 2026)**
 - 📄 Stránky A4 v editoru knihy (okno knihy → Zobrazení → Stránky A4, nebo Nastavení → Psaní textu): čárkované hranice stran přímo v textu, jak se kapitola vytiskne (písmo knihy, okraje 2 cm, i ručně vložené nové strany Ctrl+Enter), a počet stran A4 kapitoly ve stavovém řádku – úpravy a rozvržení před tiskem bez otevírání náhledu.
 - 📒 Můj slovník (čtečka → Slovníček, nebo Nastavení → Obecné): překlad slova jde upravit dvojklikem, přidat vlastní slovo, a zaškrtnutá slova „Při překladu“ se přeloží vždy takto v každé překládané knize (glosář knihy má přednost). Když překladač slovo ve čtečce nezná, program nabídne zadat vlastní překlad; příště se použije hned, bez internetu.
 

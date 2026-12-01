@@ -1598,7 +1598,8 @@ class BookEditor(QtWidgets.QMainWindow):
         chap.grid.addWidget(self._big(emoji_icon("➕"), "Nová kapitola", self.add_chapter), 0, 0, 2, 1)
         chap.grid.addWidget(self._tb(emoji_icon("⬆️"), "Posunout nahoru", lambda: self.move_chapter(-1)), 0, 1)
         chap.grid.addWidget(self._tb(emoji_icon("⬇️"), "Posunout dolů", lambda: self.move_chapter(1)), 1, 1)
-        chap.grid.addWidget(self._tb(emoji_icon("🗑️"), "Smazat kapitolu", self.delete_chapter), 0, 2)
+        chap.grid.addWidget(self._tb(emoji_icon("🗑️"), "Smazat kapitolu – celou, nebo jen název (text zůstane)",
+                                     self.delete_chapter), 0, 2)
         chap.grid.addWidget(self._tb(emoji_icon("📚"), "Uspořádat kapitoly… (počet kapitol, po kolika stránkách, "
                                      "sloučit rozsah)", self.arrange_chapters), 1, 2)
         chap.grid.addWidget(self._tb(emoji_icon("🔗"), "Sloučit s následující kapitolou", self.merge_with_next), 0, 3)
@@ -1728,6 +1729,8 @@ class BookEditor(QtWidgets.QMainWindow):
         lay.addLayout(cov)
         self.chapters = QtWidgets.QListWidget()
         self.chapters.currentRowChanged.connect(lambda r: r >= 0 and r != self.cur and self.select_chapter(r))
+        self.chapters.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.chapters.customContextMenuRequested.connect(self._chapter_menu)
         self.ch_title = QtWidgets.QLineEdit()
         self.ch_title.setPlaceholderText("Název kapitoly")
         self.ch_title.textEdited.connect(self._title_edited)
@@ -1808,11 +1811,26 @@ class BookEditor(QtWidgets.QMainWindow):
         self._changed()
 
     def delete_chapter(self):
+        """Smazat celou kapitolu (i s textem), nebo zrušit jen její název – text se připojí k předchozí."""
         if not self.project["chapters"]:
             return
         t = self.outline["chapters"][self.cur]["title"]
-        if QtWidgets.QMessageBox.question(self, "Smazat kapitolu", f"Opravdu smazat kapitolu „{t}“?") \
-                != QtWidgets.QMessageBox.Yes:
+        box = QtWidgets.QMessageBox(self)
+        box.setWindowTitle(tr("Smazat kapitolu"))
+        box.setIcon(QtWidgets.QMessageBox.Question)
+        box.setText(tr("Co chcete u kapitoly „{}“ smazat?").format(t))
+        box.setInformativeText(tr("„Jen název“ zruší rozdělení – text kapitoly zůstane a připojí se k předchozí "
+                                  "kapitole (u první kapitoly k následující). Obojí jde vrátit tlačítkem ↩️."))
+        b_title = box.addButton(tr("✂ Jen název (text ponechat)"), QtWidgets.QMessageBox.AcceptRole)
+        b_all = box.addButton(tr("🗑 Celou kapitolu i s textem"), QtWidgets.QMessageBox.DestructiveRole)
+        box.addButton(tr("Zrušit"), QtWidgets.QMessageBox.RejectRole)
+        box.setDefaultButton(b_title)
+        self._delete_box = box
+        box.exec()
+        if box.clickedButton() is b_title:
+            self.remove_chapter_title()
+            return
+        if box.clickedButton() is not b_all:
             return
         self.push_history(tr("smazání kapitoly „{}“").format(t))
         self._bulk = True
@@ -1827,6 +1845,47 @@ class BookEditor(QtWidgets.QMainWindow):
             self.text.clear()
         self._bulk = False
         self._changed()
+
+    def _chapter_menu(self, pt):
+        """Pravé tlačítko na kapitole: přejmenovat, zrušit jen název, sloučit, smazat."""
+        row = self.chapters.indexAt(pt).row()
+        if row < 0:
+            return
+        if row != self.cur:
+            self.select_chapter(row)
+        m = QtWidgets.QMenu(self)
+        m.addAction(tr("✏️ Přejmenovat"), lambda: (self.ch_title.setFocus(), self.ch_title.selectAll()))
+        m.addAction(tr("✂ Zrušit jen název (text připojit k předchozí)"), self.remove_chapter_title)
+        m.addAction(tr("🔗 Sloučit s následující"), self.merge_with_next)
+        m.addSeparator()
+        m.addAction(tr("🗑 Smazat celou kapitolu i s textem…"), self.delete_chapter)
+        m.exec(self.chapters.viewport().mapToGlobal(pt))
+
+    def remove_chapter_title(self):
+        """Zrušit kapitolu jako samostatnou (název pryč), text zůstane – připojí se k předchozí kapitole."""
+        n = len(self.project["chapters"])
+        if not n:
+            return
+        self.store_current()
+        i = self.cur
+        if n == 1:  # jediná kapitola: jen bez vlastního názvu
+            self.push_history(tr("zrušení názvu kapitoly"))
+            self.outline["chapters"][0]["title"] = self.outline.get("title", "") or tr("Text")
+            self.refresh_list()
+            self.ch_title.setText(self.outline["chapters"][0]["title"])
+            self._changed()
+            return
+        keep_title = self.outline["chapters"][i + 1]["title"] if i == 0 else None
+        pair = [0, 1] if i == 0 else [i - 1, i]
+        groups = [[k] for k in range(n) if k not in pair]
+        groups.insert(pair[0], pair)
+        self.regroup_chapters(groups, label_text=tr("zrušení názvu kapitoly „{}“").format(
+            self.outline["chapters"][i]["title"]))
+        if keep_title is not None:
+            self.outline["chapters"][0]["title"] = keep_title
+            self.refresh_list()
+        self._select_no_flush(pair[0])
+        self.statusBar().showMessage(tr("Název kapitoly zrušen, text zůstal (vrátit: ↩️)."), 6000)
 
     # ------------------------------------------------------------ sloučení / rozdělení kapitol
     @staticmethod
