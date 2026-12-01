@@ -234,3 +234,32 @@ def test_running_page_headers_are_not_chapters():
     assert len(chs) == 1 and "Název knihy" not in chs[0].html and "Text stránky 5." in chs[0].html
     real = ["<h1>Jedna</h1>", "<p>a</p>", "<h1>Dvě</h1>", "<p>b</p>", "<h1>Tři</h1>", "<p>c</p>"]
     assert [c.title for c in ebook.split_chapters(real, "Kniha", 0)] == ["Jedna", "Dvě", "Tři"]
+
+
+def test_start_install_retries_when_file_locked(monkeypatch, tmp_path):
+    """Hned po stažení instalátor často zamkne antivir („Přístup byl odepřen“) – zkusí se znovu."""
+    import subprocess
+    import time
+
+    import updater
+
+    calls = []
+
+    def popen(args, **kw):
+        calls.append(args)
+        if len(calls) < 3:
+            raise PermissionError(13, "Přístup byl odepřen")
+        return None
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    monkeypatch.setattr(updater.os, "name", "posix")
+    updater.start_install(tmp_path / "Prekladac-Setup.exe")
+    assert len(calls) == 3 and "/SILENT" in calls[-1]
+    calls.clear()
+    monkeypatch.setattr(subprocess, "Popen", lambda a, **k: (_ for _ in ()).throw(PermissionError(13, "x")))
+    try:
+        updater.start_install(tmp_path / "x.exe", attempts=2)
+        raise AssertionError("mělo selhat")
+    except OSError:
+        pass

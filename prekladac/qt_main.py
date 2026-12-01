@@ -2691,7 +2691,16 @@ class MainWindow(QtWidgets.QMainWindow):
             try:
                 updater.start_install(*pending)
             except OSError as ex:
-                QtWidgets.QMessageBox.warning(self, "Nová verze", f"Instalaci se nepodařilo spustit:\n{ex}")
+                box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Warning, "Nová verze",
+                                            f"Instalaci se nepodařilo spustit:\n{ex}\n\nNová verze je stažená – "
+                                            "spusťte ji ručně dvojklikem na Prekladac-Setup.exe. Pokud ji blokuje "
+                                            "antivirus nebo Inteligentní řízení aplikací, povolte ji tam, nebo ji "
+                                            "stáhněte z GitHubu (Nastavení → Info).", parent=self)
+                b_open = box.addButton("📂 Otevřít složku s instalátorem", QtWidgets.QMessageBox.AcceptRole)
+                box.addButton("Zavřít", QtWidgets.QMessageBox.RejectRole)
+                box.exec()
+                if box.clickedButton() is b_open:
+                    updater.open_folder(pending[0])
         super().closeEvent(e)
 
     def skin_changed(self):

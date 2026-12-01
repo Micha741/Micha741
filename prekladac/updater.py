@@ -112,9 +112,46 @@ def install_args(path: Path, relaunch: bool = True) -> list[str]:
             f"/relaunch={1 if relaunch else 0}"]
 
 
-def start_install(path: Path, relaunch: bool = True) -> None:
-    """Spustí instalátor (Windows se zeptá na povolení správce). Program se pak musí sám zavřít."""
-    subprocess.Popen(install_args(path, relaunch), close_fds=True)
+def _shell_execute(path: Path, params: str) -> None:
+    """Spuštění přes ShellExecute (jako dvojklik): Windows se zeptá na povolení správce (UAC) a projde
+    SmartScreen – CreateProcess (subprocess) u instalátoru vyžadujícího správce končí „Přístup byl odepřen“."""
+    import ctypes
+
+    rc = ctypes.windll.shell32.ShellExecuteW(None, "open", str(path), params, str(Path(path).parent), 1)
+    if rc <= 32:  # 5 = přístup odepřen (antivir / Inteligentní řízení aplikací), 1223 = uživatel zrušil UAC
+        raise OSError(rc, {5: "Přístup byl odepřen (antivir nebo Inteligentní řízení aplikací soubor blokuje)",
+                           2: "Instalátor nebyl nalezen", 31: "Žádný program pro spuštění"}
+                      .get(rc, f"Windows instalátor nespustily (kód {rc})"))
+
+
+def start_install(path: Path, relaunch: bool = True, attempts: int = 4) -> None:
+    """Spustí instalátor (Windows se zeptá na povolení správce). Program se pak musí sám zavřít.
+
+    Hned po stažení soubor často kontroluje antivir a dočasně ho zamkne → pár pokusů s pauzou."""
+    import time
+
+    args = install_args(path, relaunch)
+    last: OSError | None = None
+    for k in range(max(1, attempts)):
+        try:
+            if os.name == "nt":
+                _shell_execute(Path(path), subprocess.list2cmdline(args[1:]))
+            else:
+                subprocess.Popen(args, close_fds=True)
+            return
+        except OSError as e:
+            last = e
+            if getattr(e, "errno", None) == 1223 or getattr(e, "winerror", None) == 1223:
+                break  # uživatel zrušil dotaz na správce – neopakovat
+            time.sleep(1.5 * (k + 1))
+    assert last is not None
+    raise last
+
+
+def open_folder(path: Path) -> None:
+    """Otevře složku se staženým instalátorem (ruční spuštění dvojklikem)."""
+    if os.name == "nt":
+        subprocess.Popen(["explorer", "/select,", str(path)])
 
 
 def check(local: str = VERSION, skip: str = "") -> dict | None:

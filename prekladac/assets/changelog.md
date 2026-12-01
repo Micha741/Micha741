@@ -60,6 +60,7 @@
 # Historie verzí
 
 **Nová verze**
+- Automatická aktualizace: instalátor se spouští jako dvojklikem (s dotazem na povolení správce), při „Přístup byl odepřen“ (soubor zrovna kontroluje antivir) to zkusí znovu; když to nejde, nabídne otevřít složku se staženým instalátorem pro ruční spuštění.
 
 **1.0.149 (1. 12. 2026)**
 - Kapitoly: stránky se už nedělí na kapitoly samy – Nastavení → Obecné → „Každá stránka jako nová kapitola“ (vypínač, volitelně po N stránkách); opakované záhlaví stránek a čísla stránek, které převod označí jako nadpis, už kapitolu nezakládají.
