@@ -60,6 +60,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.149 (1. 12. 2026)**
 - Kapitoly: stránky se už nedělí na kapitoly samy – Nastavení → Obecné → „Každá stránka jako nová kapitola“ (vypínač, volitelně po N stránkách); opakované záhlaví stránek a čísla stránek, které převod označí jako nadpis, už kapitolu nezakládají.
 - Okno knihy → Smazat kapitolu: volba „Jen název (text ponechat)“ – text se připojí k předchozí kapitole – nebo „Celou kapitolu i s textem“; totéž pravým tlačítkem v seznamu kapitol (i Přejmenovat a Sloučit s následující).
 
