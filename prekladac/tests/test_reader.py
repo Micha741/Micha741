@@ -758,3 +758,84 @@ def test_editor_delete_chapter_or_only_title(qapp, monkeypatch):
     assert len(proj["chapters"]) == 2
     ed.dirty = False
     ed.close()
+
+
+def test_new_chapter_from_selection_cursor_pages(qapp):
+    """➕ Nová kapitola: z označeného názvu, z označeného obsahu (i v půlce stránky), přejmenovat, ze stran od–do."""
+    from qt_editor import BookEditor
+
+    proj = project(1, 30)
+    proj["chapters"][0]["text"] = proj["chapters"][0]["text"].replace("Odstavec 1.10.", "DRUHÁ ČÁST\n\nOdstavec 1.10.")
+    ed = BookEditor(proj, Path("x.kniha.json"), None, text_assist={}, save_options=lambda: None, app_cfg={})
+    ed.show()
+
+    def select(text):
+        doc = ed.text.document()
+        c = doc.find(text)
+        assert not c.isNull()
+        ed.text.setTextCursor(c)
+
+    # označený nadpis „DRUHÁ ČÁST“ → nová kapitola s tímto názvem, začíná odstavcem 1.10
+    select("DRUHÁ ČÁST")
+    ed.chapter_action("sel_title")
+    assert [c["title"] for c in proj["outline"]["chapters"]] == ["Cesta číslo 1", "DRUHÁ ČÁST"]
+    assert proj["chapters"][1]["text"].lstrip().startswith("Odstavec 1.10.") and ed.cur == 1
+    assert "DRUHÁ ČÁST" not in proj["chapters"][0]["text"] + proj["chapters"][1]["text"]
+    ed.undo_last()
+    assert len(proj["chapters"]) == 1
+    # označený úsek v půlce textu = obsah nové kapitoly, zbytek pokračuje
+    select("Odstavec 1.5.")
+    c = ed.text.textCursor()
+    c.setPosition(c.selectionStart())
+    c.setPosition(ed.text.document().find("Odstavec 1.7.").selectionStart(), QtGui.QTextCursor.KeepAnchor)
+    ed.text.setTextCursor(c)
+    ed.chapter_action("sel_body", "Vložená")
+    assert [c["title"] for c in proj["outline"]["chapters"]] == ["Cesta číslo 1", "Vložená",
+                                                                  "Cesta číslo 1 – pokračování"]
+    assert proj["chapters"][1]["text"].startswith("Odstavec 1.5.") and "Odstavec 1.7." in proj["chapters"][2]["text"]
+    ed.undo_last()
+    # přejmenovat označeným textem
+    select("DRUHÁ ČÁST")
+    ed.chapter_action("sel_rename")
+    assert proj["outline"]["chapters"][0]["title"] == "DRUHÁ ČÁST"
+    ed.undo_last()
+    # kapitola ze stran 2–3 (A4)
+    ed.select_chapter(0)
+    starts = ed.page_starts()
+    assert len(starts) >= 2
+    ed.chapter_action("pages", "Strana dvě", (2, 2))
+    assert [c["title"] for c in proj["outline"]["chapters"]][1] == "Strana dvě" and len(proj["chapters"]) == 3
+    ed.undo_last()
+    # nová prázdná kapitola
+    ed.chapter_action("new", "Epilog")
+    assert proj["outline"]["chapters"][-1]["title"] == "Epilog" and proj["chapters"][-1]["text"] == ""
+    ed.dirty = False
+    ed.close()
+
+
+def test_new_chapter_dialog_options(qapp, monkeypatch):
+    from qt_editor import BookEditor
+
+    proj = project(1, 6)
+    ed = BookEditor(proj, Path("x.kniha.json"), None, text_assist={}, save_options=lambda: None, app_cfg={})
+    ed.show()
+    seen = []
+
+    def run(dlg):
+        seen.append(sorted(ed._new_chapter_opts))
+        ed._new_chapter_opts["rename"].setChecked(True) if "rename" in ed._new_chapter_opts else \
+            ed._new_chapter_opts["sel_delete"].setChecked(True)
+        ed._new_chapter_name.setText("Úvod do louky")
+        return QtWidgets.QDialog.Accepted
+
+    monkeypatch.setattr(QtWidgets.QDialog, "exec", run)
+    ed.new_chapter_dialog()                                # bez označení
+    assert seen[0] == ["cursor", "new", "pages", "rename"]
+    assert proj["outline"]["chapters"][0]["title"] == "Úvod do louky"
+    c = ed.text.document().find("Odstavec 1.2.")
+    ed.text.setTextCursor(c)
+    ed.new_chapter_dialog()                                # s označením → smazat označený text
+    assert seen[1] == ["sel_body", "sel_delete", "sel_rename", "sel_title"]
+    assert "Odstavec 1.2." not in ed.text.toPlainText()
+    ed.dirty = False
+    ed.close()

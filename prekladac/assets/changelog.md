@@ -60,6 +60,10 @@
 # Historie verzí
 
 **Nová verze**
+- ➕ Nová kapitola (okno knihy → Kniha) se zeptá, co udělat. S označeným textem: začít od něj novou kapitolu s označeným textem jako názvem, udělat z označeného úseku obsah nové kapitoly (i v půlce stránky), přejmenovat kapitolu na označený text, nebo text smazat. Bez označení: nová prázdná kapitola, nová kapitola od kurzoru, kapitola ze stran A4 od–do, nebo přejmenovat. Vše jde vrátit ↩️.
+- Automatická aktualizace: instalátor se spouští jako dvojklikem (s dotazem na povolení správce), při „Přístup byl odepřen“ (soubor zrovna kontroluje antivir) to zkusí znovu; když to nejde, nabídne otevřít složku se staženým instalátorem pro ruční spuštění.
+
+**1.0.149 (1. 12. 2026)**
 - Kapitoly: stránky se už nedělí na kapitoly samy – Nastavení → Obecné → „Každá stránka jako nová kapitola“ (vypínač, volitelně po N stránkách); opakované záhlaví stránek a čísla stránek, které převod označí jako nadpis, už kapitolu nezakládají.
 - Okno knihy → Smazat kapitolu: volba „Jen název (text ponechat)“ – text se připojí k předchozí kapitole – nebo „Celou kapitolu i s textem“; totéž pravým tlačítkem v seznamu kapitol (i Přejmenovat a Sloučit s následující).
 
