@@ -35,6 +35,7 @@ MODE=trenink
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --export) MODE=export ;;
+    --zaloha) MODE=zaloha ;;
     --znovu) MODE=znovu ;;
     --epochy) EPOCHY="$2"; shift ;;
     --davka) DAVKA="$2"; shift ;;
@@ -45,7 +46,7 @@ done
 
 HOME_T="$HOME/piper-trenink"          # rychlý disk Linuxu: instalace, data, průběh
 # trénink smí běžet jen jednou (ruční spuštění + automatická úloha po restartu by se pobily o grafiku)
-if [[ "$MODE" != "export" ]]; then
+if [[ "$MODE" != "export" && "$MODE" != "zaloha" ]]; then
   mkdir -p "$HOME_T"
   exec 9> "$HOME_T/.zamek"
   if ! flock -n 9; then
@@ -202,6 +203,39 @@ PY
   echo "✓ Hlas uložen: $SLOZKA/hotovo/$VOICE.onnx (ukázka: hotovo/ukazka.wav)"
   echo "  V Překladači klikněte na „📥 Načíst natrénovaný hlas“."
 }
+
+# ---------------------------------------------------------------- záloha průběhu (přenos na jiný počítač)
+newest_ckpt() {
+  local c
+  for c in $(ls -t "$WORK"/lightning_logs/*/checkpoints/*.ckpt 2>/dev/null || true); do
+    if python3 -c "import sys, zipfile; sys.exit(0 if zipfile.is_zipfile(sys.argv[1]) else 1)" "$c"; then
+      echo "$c"; return 0
+    fi
+  done
+  return 1
+}
+
+if [[ "$MODE" == "zaloha" ]]; then
+  CK=$(newest_ckpt) || { echo "⚠ Zatím není uložený žádný průběh."; exit 1; }
+  mkdir -p "$SLOZKA/zaloha"
+  echo "== Zálohuji průběh: $CK =="
+  cp "$CK" "$SLOZKA/zaloha/posledni.ckpt.part" && mv "$SLOZKA/zaloha/posledni.ckpt.part" "$SLOZKA/zaloha/posledni.ckpt"
+  cp "$WORK/otisk" "$SLOZKA/zaloha/otisk" 2>/dev/null || true
+  cp "$WORK/$VOICE.onnx.json" "$SLOZKA/zaloha/" 2>/dev/null || true
+  [[ -f "$HOME_T/jirka-start.ckpt" && ! -f "$SLOZKA/jirka-start.ckpt" ]] && cp "$HOME_T/jirka-start.ckpt" "$SLOZKA/"
+  echo "✓ Záloha je ve složce $SLOZKA/zaloha (ve Windows C:\\HlasTrenink\\zaloha)."
+  echo "  Na novém počítači dejte celou složku HlasTrenink (ZIP, zaloha, jirka-start.ckpt) na stejné místo a spusťte trénink – naváže."
+  exit 0
+fi
+
+# nový počítač: průběh ze zálohy (C:\HlasTrenink\zaloha) → pokračovat, kde se skončilo
+if ! newest_ckpt > /dev/null && [[ -f "$SLOZKA/zaloha/posledni.ckpt" ]]; then
+  echo "== Obnovuji průběh ze zálohy (složka zaloha) =="
+  mkdir -p "$WORK/lightning_logs/version_0/checkpoints"
+  cp "$SLOZKA/zaloha/posledni.ckpt" "$WORK/lightning_logs/version_0/checkpoints/last.ckpt"
+  [[ -f "$SLOZKA/zaloha/otisk" ]] && cp "$SLOZKA/zaloha/otisk" "$WORK/otisk"
+  cp "$SLOZKA/zaloha/"*.onnx.json "$WORK/" 2>/dev/null || true
+fi
 
 if [[ "$MODE" == "export" ]]; then
   export_voice
