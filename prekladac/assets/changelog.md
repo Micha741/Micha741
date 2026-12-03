@@ -60,6 +60,7 @@
 # Historie verzí
 
 **Nová verze**
+- Ollama: místo matoucí hlášky o internetu („WinError 10054“) program vysvětlí, že se model nevešel do paměti, a poradí menší model; kontext se nastavuje podle délky textu, takže Ollama potřebuje výrazně méně paměti a na slabších počítačích nespadne.
 - Trénink hlasu: záloha průběhu pro přenos na jiný počítač (`--zaloha` uloží poslední epochu do složky s nahrávkami) a samočinné obnovení na novém počítači – trénink naváže, kde skončil.
 
 **1.0.151 (2. 12. 2026)**
