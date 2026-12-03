@@ -1619,3 +1619,13 @@ def test_settings_pages_per_chapter(qapp, monkeypatch):
     assert win2.cfg["pages_per_chapter"] == 0 and ebook.PAGES_PER_CHAPTER == 0
     win.close()
     win2.close()
+
+
+def test_eta_text():
+    from qt_main import WorkPanel
+
+    assert WorkPanel.eta_text(10, 0.5) == ""          # příliš brzy
+    assert WorkPanel.eta_text(100, 0.01) == ""        # málo hotovo
+    assert WorkPanel.eta_text(60, 0.5) == "zbývá asi 1 min"
+    assert WorkPanel.eta_text(30, 0.9) == "zbývá méně než minuta"
+    assert WorkPanel.eta_text(600, 0.1) == "zbývá asi 1 h 30 min"
