@@ -111,3 +111,40 @@ def test_local_train_dialog(tmp_path, monkeypatch):
     assert launched == ["trenovat.bat", "ukazka.bat"]
     d.close()
     app.processEvents()
+
+
+def test_script_rerecorded_audio_changes_fingerprint(tmp_path):
+    """Stejné věty přenahrané lepším mikrofonem = nová data (otisk i podle zvuku); novější ZIP vyhraje."""
+    import os
+    import re
+    import subprocess
+    import zipfile
+
+    sh = vt.script_source().read_text(encoding="utf-8")
+    code = re.search(r"VOICE=\$\(python3 - \"\$SLOZKA\" \"\$HOME_T/data\" <<'PY'\n(.*?)\nPY\n\)", sh, re.S).group(1)
+    src = tmp_path / "src"
+    src.mkdir()
+
+    def make(name, audio, mtime):
+        with zipfile.ZipFile(src / name, "w") as z:
+            z.writestr("hlas/wavs/0.wav", audio)
+            z.writestr("hlas/metadata.csv", "0.wav|Dobrý den.\n")
+        os.utime(src / name, (mtime, mtime))
+
+    def run():
+        out = tmp_path / "data"
+        r = subprocess.run([sys.executable, "-c", code, str(src), str(out)], capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+        return ((out / "otisk").read_text(), (out / "otisk-stary").read_text(),
+                (out / "wavs" / "00001.wav").read_bytes())
+
+    make("a.zip", b"RIFF-sum", 1000)
+    first = run()
+    (src / "a.zip").unlink()
+    make("a.zip", b"RIFF-cisty", 2000)          # stejné věty, nový mikrofon
+    second = run()
+    assert first[0] != second[0] and first[1] == second[1] and second[2] == b"RIFF-cisty"
+    make("stary.zip", b"RIFF-sum", 500)           # starý ZIP ve složce zůstal – novější nahrávka vyhraje
+    assert run()[2] == b"RIFF-cisty"
+    sh_tail = sh[sh.index("NAVAZAT="):]
+    assert "warmstart_ckpt \"$NAVAZAT\"" in sh and "otisk-stary" in sh_tail
