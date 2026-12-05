@@ -60,6 +60,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.157 (5. 12. 2026)**
 - Napsat knihu → Otevřít: u dokumentu (TXT, DOCX, ODT, RTF, PDF…) se program zeptá, jestli ho načíst **jako popis knihy** (text jde do Popisu knihy jako zadání, osnovu pak navrhne AI – stejné zadání jde vyzkoušet s různými službami a modely; žánr, styl a rozsah zůstanou), nebo **jako hotovou knihu** (kapitoly k úpravám). Krátké dokumenty mají předvolený popis.
 
 **1.0.155 (5. 12. 2026)**
