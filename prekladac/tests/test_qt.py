@@ -880,6 +880,7 @@ def test_open_finished_docx_book(qapp, tmp_path, monkeypatch):
     bw.build_docx(proj, src)
     win = qt_main.MainWindow()
     monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: QtWidgets.QMessageBox.No)
+    monkeypatch.setattr(win.book, "choose_open_kind", lambda f: "book")
     assert win.book.load_path(str(src))
     import time
     for _ in range(300):
@@ -1648,3 +1649,44 @@ def test_book_model_row_follows_service(qapp):
     assert "gemma3:4b" in b.svc_status.text()
     b.service.setCurrentIndex(b.service.findData("gemini"))
     assert b.model_label.text() == "Model Gemini:" and b.omodel.currentText() == qt_main.GeminiEngine.DEFAULT_MODEL
+
+
+def test_open_document_as_book_description(qapp, tmp_path, monkeypatch):
+    """Otevřít → „Jako popis knihy“: text jde do Popisu knihy (zadání), osnova se vyprázdní."""
+    import time
+
+    import book_import
+    import qt_main
+    from PySide6 import QtWidgets
+
+    src = tmp_path / "zadani.txt"
+    src.write_text("Drak Kazimír hledá ztracený poklad.\n\n1. Začátek\n\nKniha pro děti, veselý konec.",
+                   encoding="cp1250")
+    assert book_import.looks_like_description(src)
+    win = qt_main.MainWindow()
+    b = win.book
+    b.outline.setPlainText("STARÁ OSNOVA")
+    b.cats["genre"].setCurrentText("Pohádka")
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: QtWidgets.QMessageBox.Yes)
+    monkeypatch.setattr(b, "choose_open_kind", lambda f: "desc")
+    assert b.load_path(str(src))
+    for _ in range(300):
+        qapp.processEvents()
+        if b.desc.toPlainText():
+            break
+        time.sleep(0.02)
+    assert b.desc.toPlainText().startswith("Drak Kazimír") and "veselý konec" in b.desc.toPlainText()
+    assert not b.outline.toPlainText() and b.project is None and b.path is None
+    assert b.cats["genre"].currentText() == "Pohádka"          # žánr zůstal – stejné zadání, jiný model
+    win.close()
+
+
+def test_description_from_docx(tmp_path):
+    import book_import
+
+    proj = {"language": "čeština", "outline": json.loads(json.dumps(OUTLINE)), "words": 1000,
+            "chapters": [{"text": f"Text kapitoly {i}.", "summary": ""} for i in range(3)]}
+    src = tmp_path / "zadani.docx"
+    bw.build_docx(proj, src)
+    text = book_import.description_from_file(src)
+    assert "Text kapitoly 0." in text and "Text kapitoly 2." in text and "Bouře" in text

@@ -233,3 +233,44 @@ def project_path_for(source: str | Path) -> Path:
         p = source.with_name(f"{stem} ({i}){PROJECT_SUFFIX}")
         i += 1
     return p
+
+
+DESCRIPTION_MAX_WORDS = 8000  # delší soubor je spíš hotová kniha než popis (zadání)
+
+
+def description_from_file(path: str | Path, ebook_convert: str | None = None) -> str:
+    """Text souboru jako popis knihy (zadání pro AI): TXT/MD beze změny, ostatní formáty jako prostý text
+    včetně nadpisů (DOCX, ODT, RTF, PDF…)."""
+    path = Path(path)
+    if path.suffix.lower() in (".txt", ".md"):
+        text = read_text_any(path)
+    else:
+        proj = import_book(path, ebook_convert)
+        titles = [c.get("title", "") for c in proj.get("outline", {}).get("chapters", [])]
+        parts = []
+        for i, ch in enumerate(proj.get("chapters", [])):
+            t = titles[i] if i < len(titles) else ""
+            if t and not re.fullmatch(r"Kapitola \d+", t) and len(proj["chapters"]) > 1:
+                parts.append(t)
+            parts.append(ch.get("text", ""))
+        text = "\n\n".join(parts)
+    text = text.replace("[[STRANA]]", "").replace("\r\n", "\n")
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    if not text:
+        raise BookError("V souboru se nenašel žádný text.")
+    return text
+
+
+def looks_like_description(path: str | Path) -> bool:
+    """Krátký textový dokument → spíš popis knihy; e-knihy a dlouhé soubory → hotová kniha."""
+    path = Path(path)
+    ext = path.suffix.lower()
+    if ext not in (".txt", ".md", ".docx", ".odt", ".rtf", ".doc"):
+        return False
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return False
+    # DOCX/ODT jsou zabalené (zip) a mají režii; TXT ~ 6 bajtů na slovo
+    limit = DESCRIPTION_MAX_WORDS * 7 if ext in (".txt", ".md", ".rtf") else 120_000
+    return size <= limit
