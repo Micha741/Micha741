@@ -1,0 +1,26 @@
+# Plán: Ollama pro Android aplikaci (odloženo – uživatel nejdřív testuje)
+
+Domluveno 5. 12. 2026. Integrovat až po vyzkoušení, jak Ollama funguje na počítači.
+
+## 1. Služba „Ollama v počítači“ (Android, `prekladac-android/src/core/translate.ts`)
+- Nová služba bez API klíče: pole **Adresa počítače s Ollamou** (např. `http://muj-pc:11434`), tlačítko **Otestovat**,
+  výběr modelu ze seznamu stažených modelů (`GET /api/tags`), překlad přes `/api/chat` (JSON, `num_ctx` podle délky
+  textu jako ve Windows `free_engines.OllamaEngine`), po výpadku počkat a pokračovat.
+- Spojení přes virtuální síť **Tailscale** (zdarma pro nekomerční použití, jméno počítače místo IP, doma i venku).
+  Tailscale NENÍ součástí aplikace – aplikace zná jen adresu, takže funguje i s Headscale / NetBird / WireGuard
+  (pro firmy a další šíření).
+- Na počítači: proměnná prostředí `OLLAMA_HOST=0.0.0.0`, restart Ollamy, povolit ve firewallu (soukromá síť).
+- Krátký návod v aplikaci (Tailscale na PC i telefon, stejný účet, adresa `http://<jméno-pc>:11434`).
+- `usesCleartextTraffic` je v app.json už zapnuté (http v domácí / Tailscale síti).
+- Dnes už jde obejít přes „OpenRouter / OpenAI-kompatibilní“: adresa `http://<ip>:11434/v1`, model `gemma3:12b`,
+  klíč libovolný (např. `ollama`).
+
+## 2. Volitelně model přímo v telefonu (později)
+- Jen gemma3:4b (~2,5–3 GB GGUF, stahovat na požádání, ne v APK); vyžaduje ≥ 8 GB RAM. 12b do telefonu ne.
+- Nativní modul llama.cpp (např. llama.rn) – APK z GitHub Actions (job `native`).
+- Záložní režim: počítač dosažitelný → 12b na PC, jinak stažený 4b v telefonu.
+- Zjistit od uživatele typ telefonu a RAM.
+
+## Licence
+- Gemma (Gemma Terms of Use, ne OSI) – model do programu nevkládat, každý si ho stáhne sám.
+- Ollama MIT, Tailscale klienti BSD-3 (služba: bezplatný plán jen nekomerčně), Headscale BSD-3.
