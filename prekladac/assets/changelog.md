@@ -60,6 +60,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.159 (5. 12. 2026)**
 - Trénink hlasu: po přenahrání vět (např. lepším mikrofonem) trénink naváže na dosavadní vlastní hlas místo začátku od Jirky – barvu hlasu už umí a z čistých nahrávek se doučí rychleji; starý průběh se pro jistotu uloží do složky zaloha. Skript nově pozná i přenahrané stejné věty (dřív by dál trénoval ze starých nahrávek se šumem) a u stejné věty ve víc ZIPech vezme novější nahrávku.
 
 **1.0.157 (5. 12. 2026)**
