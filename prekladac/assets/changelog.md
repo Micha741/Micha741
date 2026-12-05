@@ -60,6 +60,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.155 (5. 12. 2026)**
 - Napsat knihu → Rozsah a služba: řádek Model ukazuje model zvolené služby („Model Ollama: gemma3:12b“, „Model Gemini: …“), ne pořád Claude. Model jde rovnou změnit (napsat nebo vybrat) a uloží se i do Nastavení.
 
 **1.0.153 (5. 12. 2026)**
