@@ -60,6 +60,7 @@
 # Historie verzí
 
 **Nová verze**
+- Trénink hlasu: po přenahrání vět (např. lepším mikrofonem) trénink naváže na dosavadní vlastní hlas místo začátku od Jirky – barvu hlasu už umí a z čistých nahrávek se doučí rychleji; starý průběh se pro jistotu uloží do složky zaloha. Skript nově pozná i přenahrané stejné věty (dřív by dál trénoval ze starých nahrávek se šumem) a u stejné věty ve víc ZIPech vezme novější nahrávku.
 
 **1.0.157 (5. 12. 2026)**
 - Napsat knihu → Otevřít: u dokumentu (TXT, DOCX, ODT, RTF, PDF…) se program zeptá, jestli ho načíst **jako popis knihy** (text jde do Popisu knihy jako zadání, osnovu pak navrhne AI – stejné zadání jde vyzkoušet s různými službami a modely; žánr, styl a rozsah zůstanou), nebo **jako hotovou knihu** (kapitoly k úpravám). Krátké dokumenty mají předvolený popis.

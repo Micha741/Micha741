@@ -5,7 +5,8 @@
 #   bash trenovat_hlas.sh --system              # jednou jako root: balíčky Ubuntu (espeak-ng, překladač C…)
 #   bash trenovat_hlas.sh SLOŽKA                # instalace (jen poprvé) + trénink; po přerušení pokračuje
 #   bash trenovat_hlas.sh SLOŽKA --export       # hlas z dosavadního průběhu (ukázka kdykoli, i během tréninku)
-#   bash trenovat_hlas.sh SLOŽKA --znovu        # začít znovu od Jirky (nové nahrávky)
+#   bash trenovat_hlas.sh SLOŽKA --znovu        # začít znovu od Jirky (smaže průběh)
+#   nové nahrávky (např. lepší mikrofon) → trénink naváže na dosavadní vlastní hlas (ne od Jirky)
 #   volitelně: --epochy 1500   --davka 8
 #
 # SLOŽKA (cesta ve WSL, např. /mnt/c/Users/…/trenink_hlasu/muj_hlas) obsahuje ZIP ze studia.
@@ -151,12 +152,13 @@ if not zips:
 shutil.rmtree(out, ignore_errors=True)
 os.makedirs(out + '/wavs')
 lines, seen, names = [], set(), []
-for k, z in enumerate(zips):
+audio = hashlib.sha1()  # otisk i podle zvuku: stejné věty přenahrané lepším mikrofonem = nová data
+# nejnovější ZIP první: u stejné věty vyhraje novější nahrávka (přenahráno lepším mikrofonem)
+for k, z in enumerate(reversed(zips)):
     tmp = f'{out}/_zip{k}'
     zipfile.ZipFile(z).extractall(tmp)
     for meta in glob.glob(tmp + '/*/metadata.csv'):
         base = os.path.dirname(meta)
-        names.append(os.path.basename(base))
         for line in open(meta, encoding='utf-8'):
             wav, _, text = line.rstrip('\n').partition('|')
             if not text or text.lower() in seen or not os.path.isfile(f'{base}/wavs/{wav}'):
@@ -164,12 +166,15 @@ for k, z in enumerate(zips):
             seen.add(text.lower())
             new = f'{len(lines) + 1:05d}.wav'
             shutil.copy(f'{base}/wavs/{wav}', f'{out}/wavs/{new}')
+            audio.update(open(f'{out}/wavs/{new}', 'rb').read())
             lines.append(f'{new}|{text}')
+        names.append(os.path.basename(base))
     shutil.rmtree(tmp)
 body = '\n'.join(lines) + '\n'
 open(out + '/metadata.csv', 'w', encoding='utf-8').write(body)
-open(out + '/otisk', 'w').write(hashlib.sha1(body.encode()).hexdigest())
-voice = names[-1] if names else 'muj_hlas'
+open(out + '/otisk', 'w').write(hashlib.sha1(body.encode() + audio.digest()).hexdigest())
+open(out + '/otisk-stary', 'w').write(hashlib.sha1(body.encode()).hexdigest())  # dřívější otisk (jen text)
+voice = names[0] if names else 'muj_hlas'
 print(f'ZIPů: {len(zips)} · hlas: {voice} · vět: {len(lines)}', file=sys.stderr)
 print(voice)
 PY
@@ -263,9 +268,26 @@ if [[ ! -f "$JIRKA" ]]; then
   mv "$JIRKA.part" "$JIRKA"
 fi
 
-# nové nahrávky (jiný otisk dat) nebo --znovu → začít od Jirky
-if [[ "$MODE" == "znovu" ]] || { [[ -f "$WORK/otisk" ]] && ! cmp -s "$WORK/otisk" "$HOME_T/data/otisk"; }; then
-  echo "== Začínám znovu od Jirky (nové nahrávky nebo --znovu) =="
+# --znovu → začít od Jirky (průběh se smaže)
+# nové nahrávky (jiný otisk dat, např. přenahráno lepším mikrofonem) → dosavadní vlastní hlas se vezme jako výchozí
+# místo Jirky: barvu hlasu už umí, z čistých nahrávek se doučí (šum zmizí) – rychleji než znovu od Jirky
+NAVAZAT="$HOME_T/predchozi-hlas.ckpt"
+# průběh z dřívější verze skriptu (otisk jen podle textu vět) se stejnými daty – jen převzít nový otisk
+if [[ -f "$WORK/otisk" ]] && cmp -s "$WORK/otisk" "$HOME_T/data/otisk-stary"; then
+  cp "$HOME_T/data/otisk" "$WORK/otisk"
+fi
+if [[ "$MODE" == "znovu" ]]; then
+  echo "== Začínám znovu od Jirky (--znovu) =="
+  rm -rf "$WORK/lightning_logs" "$HOME_T/cache" "$NAVAZAT"
+elif [[ -f "$WORK/otisk" ]] && ! cmp -s "$WORK/otisk" "$HOME_T/data/otisk"; then
+  if PREV=$(newest_ckpt); then
+    echo "== Nové nahrávky – navazuji na dosavadní vlastní hlas (ne od Jirky) =="
+    cp "$PREV" "$NAVAZAT.part" && mv "$NAVAZAT.part" "$NAVAZAT"
+    mkdir -p "$SLOZKA/zaloha"  # starý hlas pro jistotu i do složky s nahrávkami (návrat: přejmenovat zpět)
+    cp "$NAVAZAT" "$SLOZKA/zaloha/pred-novymi-nahravkami.ckpt" 2>/dev/null || true
+  else
+    echo "== Nové nahrávky – zatím žádný vlastní průběh, začínám od Jirky =="
+  fi
   rm -rf "$WORK/lightning_logs" "$HOME_T/cache"
 fi
 cp "$HOME_T/data/otisk" "$WORK/otisk"
@@ -298,6 +320,9 @@ while true; do
   if [[ -n "$LAST" ]]; then
     echo "== Pokračuji z: $LAST (dávka $DAVKA) =="
     START=(--ckpt_path "$LAST")
+  elif [[ -f "$NAVAZAT" ]]; then
+    echo "== Začínám z dosavadního vlastního hlasu, učím se z nových nahrávek (dávka $DAVKA) =="
+    START=(--model.warmstart_ckpt "$NAVAZAT")
   else
     echo "== Začínám z hlasu Jirka (dávka $DAVKA) =="
     START=(--model.warmstart_ckpt "$JIRKA")
