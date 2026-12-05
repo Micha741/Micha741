@@ -177,12 +177,42 @@ class WorkPanel(QtWidgets.QWidget):
         self.busy = False
         self.error_shown = False
         self.logv.appended.connect(self._message)
+        self._last = ""
+        self._eta = ""
+        self._start = 0.0
+        self.bar.valueChanged.connect(self._progress)
         self._update()
+
+    @staticmethod
+    def eta_text(elapsed: float, fraction: float) -> str:
+        """Odhad zbývajícího času podle dosavadního tempa (až po chvíli, ať není nesmyslný)."""
+        if fraction <= 0.02 or fraction >= 1 or elapsed < 20:
+            return ""
+        left = elapsed * (1 - fraction) / fraction
+        if left < 60:
+            return "zbývá méně než minuta"
+        m = int(left // 60 + 0.5)
+        return f"zbývá asi {m} min" if m < 60 else f"zbývá asi {m // 60} h {m % 60:02d} min"
+
+    def _progress(self, value: int):
+        import time
+
+        if not self.busy or not self._start:
+            return
+        self._eta = self.eta_text(time.monotonic() - self._start, value / max(1, self.bar.maximum()))
+        self._fmt()
+
+    def _fmt(self):
+        fmt = "%p %" + (f" · {self._eta}" if self._eta and self.busy else "")
+        if self._last and not self.show_log:
+            fmt = f"{self._last[:120]}   {fmt}"
+        self.bar.setFormat(fmt)
 
     def _message(self, text: str):
         last = text.strip().splitlines()[-1] if text.strip() else ""
+        self._last = last
         if not self.show_log:
-            self.bar.setFormat(f"{last[:120]}   %p %" if last else "%p %")
+            self._fmt()
             if last.startswith(("✗", "!")) or "chyba" in last.lower() or "error" in last.lower():
                 self.error_shown = True  # chybu nesmí uživatel přehlédnout
                 self._update()
@@ -190,13 +220,18 @@ class WorkPanel(QtWidgets.QWidget):
     def set_log_visible(self, on: bool):
         self.show_log = on
         self.error_shown = False
-        self.bar.setFormat("%p %")
+        self._fmt()
         self._update()
 
     def set_busy(self, on: bool):
+        import time
+
         self.busy = on
+        self._start = time.monotonic() if on else 0.0
+        self._eta = ""
         if on:
             self.error_shown = False
+        self._fmt()
         self._update()
 
     def _update(self):

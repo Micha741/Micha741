@@ -714,11 +714,46 @@ class OllamaEngine(_LLMEngine):
         super().__init__(target_lang, notes)
         self.url = (url or "http://localhost:11434").rstrip("/")
         self.model = (model or self.DEFAULT_MODEL).strip()
+        self._ok = False  # už jednou odpověděla → výpadek uprostřed knihy je dočasný, počkat a pokračovat
+
+    RECOVER_TRIES = 4      # kolikrát po výpadku zkusit dávku znovu
+    RECOVER_WAIT = 600     # jak dlouho (s) čekat, než se Ollama znovu rozběhne
+
+    def _wait_until_up(self) -> bool:
+        """Po pádu / restartu / aktualizaci Ollamy počká, až znovu odpovídá (nejvýš RECOVER_WAIT sekund)."""
+        end = time.monotonic() + self.RECOVER_WAIT
+        while True:
+            time.sleep(10)
+            try:
+                with urllib.request.urlopen(f"{self.url}/api/version", timeout=10):
+                    return True
+            except Exception:  # noqa: BLE001 – ještě neběží
+                if time.monotonic() >= end:
+                    return False
 
     def _complete_json(self, system, user_parts, schema, max_tokens: int | None = None, temperature=None):
+        tries = 0
+        while True:
+            try:
+                out = self._complete_once(system, user_parts, schema, max_tokens, temperature)
+                self._ok = True
+                return out
+            except EngineError:
+                # první dávka: chybu hned ukázat (Ollama neběží, model chybí, nevejde se do paměti);
+                # po hodinách překladu jde skoro vždy o dočasný výpadek – pád modelu, restart nebo aktualizace
+                # Ollamy, uspání počítače – a překlad má počkat a pokračovat, ne skončit
+                tries += 1
+                if not self._ok or tries > self.RECOVER_TRIES or not self._wait_until_up():
+                    raise
+
+    def _complete_once(self, system, user_parts, schema, max_tokens: int | None = None, temperature=None):
         # Ollama má výchozí kontext jen pár tisíc tokenů – delší zadání by bez num_ctx tiše ořízla
-        options = {"temperature": 0.2 if temperature is None else temperature,
-                   "num_ctx": 32768 if max_tokens else 16384}
+        # kontext úměrně zadání: zbytečně velký (16–32 tisíc) si v paměti vezme gigabajty navíc a slabší počítač
+        # pak Ollamu shodí („spojení vynuceně ukončeno“)
+        chars = len(system) + sum(len(p.get("text", "")) for p in user_parts)
+        need = chars // 3 + (max_tokens or chars // 2) + 1024
+        num_ctx = next(n for n in (4096, 8192, 16384, 32768, 10 ** 9) if n >= need)
+        options = {"temperature": 0.2 if temperature is None else temperature, "num_ctx": min(num_ctx, 32768)}
         if max_tokens:
             options["num_predict"] = max_tokens
         body = {
@@ -729,9 +764,20 @@ class OllamaEngine(_LLMEngine):
         try:
             data = http_json(f"{self.url}/api/chat", data=body, service="Ollama", timeout=1800, retries=1)
         except EngineError as e:
-            if "spojení" in str(e):  # Ollama vůbec neběží – hláška z http_request už radí, co dělat
+            msg = str(e)
+            if any(k in msg for k in ("10054", "vynuceně ukončeno", "reset by peer", "RemoteDisconnected",
+                                      "ukončil spojení")):
+                # Ollama běží, ale během načítání modelu spadla – skoro vždy nedostatek paměti
+                raise EngineError(
+                    f"Ollama spojení ukončila při načítání modelu „{self.model}“ – nejčastěji se model nevešel do "
+                    "paměti (gemma3:12b potřebuje asi 9 GB volné RAM nebo paměti grafiky). Zavřete jiné programy, "
+                    "nebo zvolte menší model: v příkazovém řádku  ollama pull gemma3:4b  a v Nastavení → Ollama → "
+                    "Model napište gemma3:4b. Ověřit jde příkazem  ollama run " + self.model + "  ."
+                ) from e
+            if "spojení" in msg or "odmít" in msg:  # Ollama vůbec neběží – hláška z http_request už radí, co dělat
                 raise
-            raise EngineError(f"{e} Je stažený model „{self.model}“? V příkazovém řádku: ollama pull {self.model}") from e
+            raise EngineError(f"{e} Je stažený model „{self.model}“? V příkazovém řádku: ollama list  (případně "
+                              f"ollama pull {self.model})") from e
         self._add_usage(data.get("prompt_eval_count"), data.get("eval_count"))
         return json.loads(data["message"]["content"])
 

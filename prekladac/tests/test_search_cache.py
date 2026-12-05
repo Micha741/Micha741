@@ -263,3 +263,23 @@ def test_start_install_retries_when_file_locked(monkeypatch, tmp_path):
         raise AssertionError("mělo selhat")
     except OSError:
         pass
+
+
+def test_ollama_reset_explains_memory_and_small_context(monkeypatch):
+    import free_engines as fe
+
+    seen = {}
+
+    def boom(url, data=None, **kw):
+        seen["ctx"] = data["options"]["num_ctx"]
+        raise fe.EngineError("Ollama: služba neodpovídá ([WinError 10054] Stávající připojení bylo vynuceně "
+                             "ukončeno vzdáleným hostitelem). Zkontrolujte připojení k internetu.")
+
+    monkeypatch.setattr(fe, "http_json", boom)
+    eng = fe.OllamaEngine("čeština", model="gemma3:12b")
+    try:
+        eng._complete_json("Přelož.", [{"text": "Hello world."}], {"type": "object"})
+        raise AssertionError("mělo selhat")
+    except fe.EngineError as e:
+        assert "nevešel do paměti" in str(e) and "gemma3:4b" in str(e) and "internetu" not in str(e)
+    assert seen["ctx"] == 4096                                   # krátké zadání = malý kontext, méně paměti

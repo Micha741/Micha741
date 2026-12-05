@@ -65,9 +65,9 @@ Root: HKA; Subkey: "Software\Classes\Prekladac.Skin\DefaultIcon"; ValueType: str
 Root: HKA; Subkey: "Software\Classes\Prekladac.Skin\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Prekladac.exe"" ""%1"""
 
 [Icons]
-Name: "{group}\Překladač"; Filename: "{app}\Prekladac.exe"
+Name: "{group}\Překladač"; Filename: "{app}\Prekladac.exe"; IconFilename: "{app}\Prekladac.exe"; AppUserModelID: "Micha741.Prekladac"
 Name: "{group}\Odinstalovat Překladač"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\Překladač"; Filename: "{app}\Prekladac.exe"; Tasks: desktopicon
+Name: "{autodesktop}\Překladač"; Filename: "{app}\Prekladac.exe"; IconFilename: "{app}\Prekladac.exe"; AppUserModelID: "Micha741.Prekladac"; Tasks: desktopicon
 
 [Run]
 ; volitelné offline balíčky – stahují se do %APPDATA% přihlášeného uživatele (runasoriginaluser)

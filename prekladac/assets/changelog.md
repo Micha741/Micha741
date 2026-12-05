@@ -60,6 +60,13 @@
 # Historie verzí
 
 **Nová verze**
+- Ollama: když po hodinách překladu vypadne (pád nebo restart modelu, aktualizace Ollamy, uspání počítače), překlad nekončí „chybou připojení“ – program počká až 10 minut, než Ollama znovu naběhne, a pokračuje od rozpracované dávky.
+- Průběh překladu (a dalších delších úloh) ukazuje odhad, kolik času zbývá („zbývá asi 1 h 20 min“) – počítá se podle dosavadního tempa po první půlminutě a průběžně se zpřesňuje.
+- Ikona Překladače na hlavním panelu: zástupce ve Start a na ploše má stejné ID aplikace jako běžící program – připnutý Překladač a otevřené okno jsou jedna ikona s logem programu (ne prázdná nebo obecná).
+- Ollama: místo matoucí hlášky o internetu („WinError 10054“) program vysvětlí, že se model nevešel do paměti, a poradí menší model; kontext se nastavuje podle délky textu, takže Ollama potřebuje výrazně méně paměti a na slabších počítačích nespadne.
+- Trénink hlasu: záloha průběhu pro přenos na jiný počítač (`--zaloha` uloží poslední epochu do složky s nahrávkami) a samočinné obnovení na novém počítači – trénink naváže, kde skončil.
+
+**1.0.151 (2. 12. 2026)**
 - ➕ Nová kapitola (okno knihy → Kniha) se zeptá, co udělat. S označeným textem: začít od něj novou kapitolu s označeným textem jako názvem, udělat z označeného úseku obsah nové kapitoly (i v půlce stránky), přejmenovat kapitolu na označený text, nebo text smazat. Bez označení: nová prázdná kapitola, nová kapitola od kurzoru, kapitola ze stran A4 od–do, nebo přejmenovat. Vše jde vrátit ↩️.
 - Automatická aktualizace: instalátor se spouští jako dvojklikem (s dotazem na povolení správce), při „Přístup byl odepřen“ (soubor zrovna kontroluje antivir) to zkusí znovu; když to nejde, nabídne otevřít složku se staženým instalátorem pro ruční spuštění.
 
