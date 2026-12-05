@@ -1336,8 +1336,7 @@ class BookPage(QtWidgets.QWidget):
         if self.busy:
             return False
         if not book_import.is_project(f):
-            self.import_book(f)
-            return True
+            return self.ask_open_kind(f)
         try:
             proj = bw.load_project(f)
         except UnicodeDecodeError:
@@ -1349,6 +1348,71 @@ class BookPage(QtWidgets.QWidget):
             self.forget_recent(f)
             return False
         return self.show_project(proj, f)
+
+    def ask_open_kind(self, f) -> bool:
+        kind = self.choose_open_kind(f)
+        if kind == "desc":
+            return self.load_description(f)
+        if kind == "book":
+            self.import_book(f)
+            return True
+        return False
+
+    def choose_open_kind(self, f) -> str | None:
+        """Dokument (TXT, DOCX…) může být zadání knihy, nebo hotová kniha k úpravám – zeptat se."""
+        import book_import
+
+        box = QtWidgets.QMessageBox(self)
+        box.setWindowTitle("Otevřít")
+        box.setIcon(QtWidgets.QMessageBox.Question)
+        box.setText(f"Jak otevřít soubor „{Path(f).name}“?")
+        box.setInformativeText(
+            "📝 Popis knihy – text se načte do Popisu knihy jako zadání. Osnovu a knihu pak navrhne AI – stejné "
+            "zadání tak můžete vyzkoušet s různými službami a modely.\n\n"
+            "📖 Hotová kniha – soubor se rozdělí na kapitoly a otevře k úpravám, čtení nebo předčítání.")
+        b_desc = box.addButton("📝 Jako popis knihy", QtWidgets.QMessageBox.AcceptRole)
+        b_book = box.addButton("📖 Jako hotovou knihu", QtWidgets.QMessageBox.AcceptRole)
+        box.addButton("Zrušit", QtWidgets.QMessageBox.RejectRole)
+        box.setDefaultButton(b_desc if book_import.looks_like_description(f) else b_book)
+        box.exec()
+        return {b_desc: "desc", b_book: "book"}.get(box.clickedButton())
+
+    def load_description(self, f) -> bool:
+        """Text souboru do Popisu knihy jako zadání nové knihy (žánr, styl a rozsah zůstanou)."""
+        import book_import
+
+        has = self.desc.toPlainText().strip() or self.outline.toPlainText().strip()
+        if has and QtWidgets.QMessageBox.question(
+                self, "Načíst popis knihy",
+                "Načíst text jako zadání nové knihy?\n\nPopis a osnova v okně se nahradí (uložené soubory "
+                "zůstanou beze změny). Žánr, styl, rozsah a služba zůstanou nastavené – stejné zadání tak jde "
+                "zkusit s jiným modelem.") != QtWidgets.QMessageBox.Yes:
+            return False
+        if not ask_pdf_passwords(self, [f]):
+            return False
+        conv = self.win.cfg["paths"].get("ebook_convert") or None
+        self.set_busy(True)
+
+        def done(text, err):
+            self.set_busy(False)
+            if err:
+                QtWidgets.QMessageBox.critical(self, "Načíst popis knihy", f"Soubor se nepodařilo načíst:\n{err}")
+                return
+            self.project, self.path = None, None
+            self._sequel_meta = None
+            self.outline.clear()
+            self.bar.setValue(0)
+            self.desc.setPlainText(text)
+            self.update_buttons()
+            self.update_path_info()
+            n = len(text.split())
+            self.logv.log(f"✓ Popis knihy načten ze souboru {Path(f).name} ({n} slov). Dál: 1. Navrhnout osnovu.")
+            if n > 3000:
+                self.logv.log("  ! Popis je dlouhý – AI ho pošle celý v každém požadavku (delší a dražší psaní).")
+            self.desc.setFocus()
+
+        run_bg(lambda: book_import.description_from_file(f, conv), done, owner=self)
+        return True
 
     def import_book(self, f, then=None):
         """Hotová kniha (DOCX, EPUB, TXT, MOBI…) → nový projekt *.kniha.json vedle ní, pak jde upravit v editoru.
