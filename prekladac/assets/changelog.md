@@ -60,6 +60,7 @@
 # Historie verzí
 
 **Nová verze**
+- Napsat knihu → Rozsah a služba: řádek Model ukazuje model zvolené služby („Model Ollama: gemma3:12b“, „Model Gemini: …“), ne pořád Claude. Model jde rovnou změnit (napsat nebo vybrat) a uloží se i do Nastavení.
 
 **1.0.153 (5. 12. 2026)**
 - Ollama: když po hodinách překladu vypadne (pád nebo restart modelu, aktualizace Ollamy, uspání počítače), překlad nekončí „chybou připojení“ – program počká až 10 minut, než Ollama znovu naběhne, a pokračuje od rozpracované dávky.

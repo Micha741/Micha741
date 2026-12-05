@@ -765,6 +765,18 @@ class BookPage(QtWidgets.QWidget):
         self.model = QtWidgets.QComboBox()
         for text, mid in MODELS.items():
             self.model.addItem(text, mid)
+        # model ostatních služeb (Gemini, OpenAI-kompatibilní, Ollama): vlastní název, uloží se do Nastavení
+        self.omodel = QtWidgets.QComboBox()
+        self.omodel.setEditable(True)
+        self.omodel.setInsertPolicy(QtWidgets.QComboBox.NoInsert)
+        self.omodel.setMinimumContentsLength(18)
+        self.omodel.lineEdit().editingFinished.connect(self.on_other_model)
+        self.omodel.activated.connect(lambda *_: self.on_other_model())
+        self.model_stack = QtWidgets.QStackedWidget()
+        self.model_stack.addWidget(self.model)
+        self.model_stack.addWidget(self.omodel)
+        self.model_stack.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Fixed)
+        self.model_label = QtWidgets.QLabel("Model Claude:")
         self.nchap = QtWidgets.QSpinBox()
         self.nchap.setRange(1, 60)
         self.nchap.setValue(int(cfg.get("book_chapters", 12)))
@@ -810,7 +822,7 @@ class BookPage(QtWidgets.QWidget):
             g = RibbonGroup(title)
             for r, (text, w) in enumerate(rows):
                 if text:
-                    g.grid.addWidget(QtWidgets.QLabel(text), r, 0)
+                    g.grid.addWidget(text if isinstance(text, QtWidgets.QWidget) else QtWidgets.QLabel(text), r, 0)
                     g.grid.addWidget(w, r, 1)
                 else:
                     g.grid.addWidget(w, r, 0, 1, 2)
@@ -848,7 +860,7 @@ class BookPage(QtWidgets.QWidget):
         dl.addWidget(pick)
         scope_tab = ribbon_row(
             group("Kniha", [("Jazyk knihy:", self.blang), ("Kapitol:", self.nchap), ("Slov na kapitolu:", self.nwords)]),
-            group("Umělá inteligence", [("Služba:", self.service), ("Model Claude:", self.model)]))
+            group("Umělá inteligence", [("Služba:", self.service), (self.model_label, self.model_stack)]))
         out_tab = ribbon_row(
             group("Uložit hotovou knihu do formátů", [("", fmt_w)]),
             group("Výstupní složka", [("", dir_w)]))
@@ -1064,16 +1076,55 @@ class BookPage(QtWidgets.QWidget):
     def on_service(self, *_):
         cfg = self.win.cfg
         svc = self.service.currentData()
-        self.model.setEnabled(svc == "claude")
         ok, text = core.service_ready(cfg, svc)
-        sect = cfg["engines"].get(svc, {})
-        model = self.model.currentData() if svc == "claude" else (sect.get("model") or {
-            "gemini": GeminiEngine.DEFAULT_MODEL, "ollama": OllamaEngine.DEFAULT_MODEL}.get(svc, "?"))
+        model = self.model.currentData() if svc == "claude" else self.service_model(svc)
+        self.show_model_row(svc, model)
         set_status(self.svc_status, ok, f"{text} · model: {model}")
         try:
             self.est.setText(self.writer().estimate(self.nchap.value(), self.nwords.value()))
         except Exception as e:  # noqa: BLE001
             self.est.setText(str(e))
+
+    MODEL_SUGGESTIONS = {"gemini": [GeminiEngine.DEFAULT_MODEL],
+                         "ollama": [OllamaEngine.DEFAULT_MODEL, "gemma3:4b"],
+                         "openai": ["deepseek-chat", "gpt-4o-mini", "mistral-large-latest"]}
+    MODEL_NAMES = {"claude": "Claude", "gemini": "Gemini", "ollama": "Ollama", "openai": "služby"}
+
+    def service_model(self, svc: str) -> str:
+        sect = self.win.cfg["engines"].get(svc, {})
+        return (sect.get("model") or "").strip() or {
+            "gemini": GeminiEngine.DEFAULT_MODEL, "ollama": OllamaEngine.DEFAULT_MODEL}.get(svc, "")
+
+    def show_model_row(self, svc: str, model: str):
+        """Řádek Model ukazuje model zvolené služby (ne pořád Claude)."""
+        self.model_label.setText(f"Model {self.MODEL_NAMES.get(svc, '')}:".replace("  ", " "))
+        if svc == "claude":
+            self.model_stack.setCurrentWidget(self.model)
+            return
+        self.model_stack.setCurrentWidget(self.omodel)
+        self.omodel.blockSignals(True)
+        self.omodel.clear()
+        for m in dict.fromkeys(([model] if model else []) + self.MODEL_SUGGESTIONS.get(svc, [])):
+            self.omodel.addItem(m)
+        self.omodel.setCurrentText(model)
+        self.omodel.lineEdit().setPlaceholderText("název modelu, např. deepseek-chat" if svc == "openai" else "")
+        self.omodel.setToolTip("Model této služby – stejné nastavení jako v Nastavení → Služby a klíče. "
+                               "Můžete napsat i jiný název (Ollama: ollama list).")
+        self.omodel.blockSignals(False)
+
+    def on_other_model(self):
+        svc = self.service.currentData()
+        if svc == "claude":
+            return
+        new = self.omodel.currentText().strip()
+        if not new or new == self.service_model(svc):
+            return
+        self.win.cfg["engines"].setdefault(svc, {})["model"] = new
+        field = getattr(getattr(self.win, "settings", None), "fields", {}).get(svc, {}).get("model")
+        if isinstance(field, QtWidgets.QLineEdit):  # Nastavení ukazuje totéž (a při uložení to nepřepíše)
+            field.setText(new)
+        self.win.save_cfg()
+        self.on_service()
 
     def update_buttons(self):
         has_outline = bool(self.outline.toPlainText().strip())

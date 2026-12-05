@@ -1629,3 +1629,22 @@ def test_eta_text():
     assert WorkPanel.eta_text(60, 0.5) == "zbývá asi 1 min"
     assert WorkPanel.eta_text(30, 0.9) == "zbývá méně než minuta"
     assert WorkPanel.eta_text(600, 0.1) == "zbývá asi 1 h 30 min"
+
+
+def test_book_model_row_follows_service(qapp):
+    import qt_main
+
+    win = qt_main.MainWindow()
+    b = win.book
+    b.service.setCurrentIndex(b.service.findData("claude"))
+    assert b.model_label.text() == "Model Claude:" and b.model_stack.currentWidget() is b.model
+    b.service.setCurrentIndex(b.service.findData("ollama"))
+    assert b.model_label.text() == "Model Ollama:" and b.model_stack.currentWidget() is b.omodel
+    assert b.omodel.currentText() == qt_main.OllamaEngine.DEFAULT_MODEL
+    b.omodel.setCurrentText("gemma3:4b")
+    b.on_other_model()
+    assert win.cfg["engines"]["ollama"]["model"] == "gemma3:4b"
+    assert win.settings.fields["ollama"]["model"].text() == "gemma3:4b"   # Nastavení ukazuje totéž
+    assert "gemma3:4b" in b.svc_status.text()
+    b.service.setCurrentIndex(b.service.findData("gemini"))
+    assert b.model_label.text() == "Model Gemini:" and b.omodel.currentText() == qt_main.GeminiEngine.DEFAULT_MODEL
