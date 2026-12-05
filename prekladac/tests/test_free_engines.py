@@ -425,3 +425,30 @@ def test_ollama_not_running_message_is_not_duplicated(monkeypatch):
         eng._complete_json("s", [{"text": "x"}], {"type": "object"})
     msg = str(e.value)
     assert "ve vašem počítači" in msg and "ollama list" in msg and "ollama pull" not in msg
+
+
+def test_ollama_waits_after_outage_mid_book(monkeypatch):
+    """Po hodinách překladu Ollama spadne / restartuje se – program počká a dávku přeloží znovu."""
+    import free_engines as fe
+
+    calls = {"n": 0}
+
+    def chat(url, **kw):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise fe.EngineError("Ollama: služba neodpovídá (spojení odmítnuto)")
+        return {"message": {"content": '{"ok": 1}'}}
+
+    monkeypatch.setattr(fe, "http_json", chat)
+    monkeypatch.setattr(fe.time, "sleep", lambda s: None)
+    monkeypatch.setattr(fe.OllamaEngine, "_wait_until_up", lambda self: True)
+    eng = fe.OllamaEngine("Czech")
+    assert eng._complete_json("s", [{"text": "x"}], {"type": "object"}) == {"ok": 1}
+    assert eng._complete_json("s", [{"text": "y"}], {"type": "object"}) == {"ok": 1}
+    assert calls["n"] == 3
+
+    # úplně první dávka: chyba hned (Ollama neběží), žádné čekání
+    eng2 = fe.OllamaEngine("Czech")
+    monkeypatch.setattr(fe, "http_json", lambda url, **kw: (_ for _ in ()).throw(fe.EngineError("spojení odmítnuto")))
+    with pytest.raises(fe.EngineError):
+        eng2._complete_json("s", [{"text": "x"}], {"type": "object"})

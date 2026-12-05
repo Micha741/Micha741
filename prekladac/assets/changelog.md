@@ -60,6 +60,7 @@
 # Historie verzí
 
 **Nová verze**
+- Ollama: když po hodinách překladu vypadne (pád nebo restart modelu, aktualizace Ollamy, uspání počítače), překlad nekončí „chybou připojení“ – program počká až 10 minut, než Ollama znovu naběhne, a pokračuje od rozpracované dávky.
 - Průběh překladu (a dalších delších úloh) ukazuje odhad, kolik času zbývá („zbývá asi 1 h 20 min“) – počítá se podle dosavadního tempa po první půlminutě a průběžně se zpřesňuje.
 - Ikona Překladače na hlavním panelu: zástupce ve Start a na ploše má stejné ID aplikace jako běžící program – připnutý Překladač a otevřené okno jsou jedna ikona s logem programu (ne prázdná nebo obecná).
 - Ollama: místo matoucí hlášky o internetu („WinError 10054“) program vysvětlí, že se model nevešel do paměti, a poradí menší model; kontext se nastavuje podle délky textu, takže Ollama potřebuje výrazně méně paměti a na slabších počítačích nespadne.

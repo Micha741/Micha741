@@ -714,8 +714,39 @@ class OllamaEngine(_LLMEngine):
         super().__init__(target_lang, notes)
         self.url = (url or "http://localhost:11434").rstrip("/")
         self.model = (model or self.DEFAULT_MODEL).strip()
+        self._ok = False  # už jednou odpověděla → výpadek uprostřed knihy je dočasný, počkat a pokračovat
+
+    RECOVER_TRIES = 4      # kolikrát po výpadku zkusit dávku znovu
+    RECOVER_WAIT = 600     # jak dlouho (s) čekat, než se Ollama znovu rozběhne
+
+    def _wait_until_up(self) -> bool:
+        """Po pádu / restartu / aktualizaci Ollamy počká, až znovu odpovídá (nejvýš RECOVER_WAIT sekund)."""
+        end = time.monotonic() + self.RECOVER_WAIT
+        while True:
+            time.sleep(10)
+            try:
+                with urllib.request.urlopen(f"{self.url}/api/version", timeout=10):
+                    return True
+            except Exception:  # noqa: BLE001 – ještě neběží
+                if time.monotonic() >= end:
+                    return False
 
     def _complete_json(self, system, user_parts, schema, max_tokens: int | None = None, temperature=None):
+        tries = 0
+        while True:
+            try:
+                out = self._complete_once(system, user_parts, schema, max_tokens, temperature)
+                self._ok = True
+                return out
+            except EngineError:
+                # první dávka: chybu hned ukázat (Ollama neběží, model chybí, nevejde se do paměti);
+                # po hodinách překladu jde skoro vždy o dočasný výpadek – pád modelu, restart nebo aktualizace
+                # Ollamy, uspání počítače – a překlad má počkat a pokračovat, ne skončit
+                tries += 1
+                if not self._ok or tries > self.RECOVER_TRIES or not self._wait_until_up():
+                    raise
+
+    def _complete_once(self, system, user_parts, schema, max_tokens: int | None = None, temperature=None):
         # Ollama má výchozí kontext jen pár tisíc tokenů – delší zadání by bez num_ctx tiše ořízla
         # kontext úměrně zadání: zbytečně velký (16–32 tisíc) si v paměti vezme gigabajty navíc a slabší počítač
         # pak Ollamu shodí („spojení vynuceně ukončeno“)
