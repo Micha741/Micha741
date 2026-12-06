@@ -36,6 +36,8 @@ def used_names(project: dict) -> set[str]:
         names.update(IMG_RE.findall(ch.get("html") or ""))
     if project.get("cover"):
         names.add(project["cover"])
+    for v in ((project.get("film") or {}).get("scenes") or {}).values():  # obrázky vybrané jen pro film
+        names.update(s["image"] for s in v.get("list") or [] if s.get("image"))
     return names
 
 

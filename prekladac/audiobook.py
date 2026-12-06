@@ -117,24 +117,28 @@ def level(pcm: bytes, target: float = TARGET_RMS) -> bytes:
 
 
 def chapter_pcm(title: str, paras: list[str], synth, number: int, cancel=None, rows=None,
-                voices: dict | None = None) -> tuple[tuple, bytes]:
+                voices: dict | None = None, marks: list | None = None) -> tuple[tuple, bytes]:
     """Namluví kapitolu (název + odstavce) a vrátí (parametry zvuku, PCM).
-    Více hlasů: rows = [[(text, klíč hlasu)]] po odstavcích, voices = {klíč hlasu: synth}."""
+    Více hlasů: rows = [[(text, klíč hlasu)]] po odstavcích, voices = {klíč hlasu: synth}.
+    marks = seznam, do kterého se přidá (číslo odstavce, začátek s, konec s, text) ke každému úseku řeči
+    (název kapitoly má číslo odstavce −1) – pro titulky a střih obrázkového filmu."""
     import tts_win
 
     params, chunks = None, []
-    pieces: list[tuple[str, float, object]] = [(f"Kapitola {number}. {title}.", TITLE_PAUSE, synth)] if number > 0 else []
+    pieces: list[tuple[str, float, object, int]] = ([(f"Kapitola {number}. {title}.", TITLE_PAUSE, synth, -1)]
+                                                     if number > 0 else [])
     if rows is None:
         rows = [[(p, None)] for p in paras]
-    for row in rows:
+    for r, row in enumerate(rows):
         for j, (text, key) in enumerate(row):
             fn = (voices or {}).get(key, synth) if key else synth
             parts = tts_win.split_for_voice(text, 1500)  # Google má limit 5000 bajtů na požadavek
             last = PARA_PAUSE if j == len(row) - 1 else SEG_PAUSE
-            pieces += [(t, 0.15, fn) for t in parts[:-1]] + [(parts[-1], last, fn)]
-    multi = bool(voices) and len({id(fn) for _t, _p, fn in pieces}) > 1
+            pieces += [(t, 0.15, fn, r) for t in parts[:-1]] + [(parts[-1], last, fn, r)]
+    multi = bool(voices) and len({id(p[2]) for p in pieces}) > 1
+    pos = 0
     with tempfile.TemporaryDirectory() as tmp:
-        for k, (text, pause, fn) in enumerate(pieces):
+        for k, (text, pause, fn, r) in enumerate(pieces):
             if cancel is not None and cancel.is_set():
                 raise AudiobookError("Zastaveno.")
             out = str(Path(tmp) / f"{k}.wav")
@@ -148,7 +152,12 @@ def chapter_pcm(title: str, paras: list[str], synth, number: int, cancel=None, r
                 pcm = conform(pr, pcm, params)
             if multi:
                 pcm = level(pcm)
-            chunks += [pcm, _silence(params, pause)]
+            gap = _silence(params, pause)
+            if marks is not None:
+                bps = params[0] * params[1] * params[2]
+                marks.append((r, pos / bps, (pos + len(pcm)) / bps, text))
+            pos += len(pcm) + len(gap)
+            chunks += [pcm, gap]
     return params, b"".join(chunks)
 
 
@@ -218,6 +227,25 @@ def make_synth(voice: str, rate: float = 1.0, engines: dict | None = None):
         raise AudiobookError("Hlasy Vlasta a Antonín potřebují klíč Microsoft Azure – Nastavení → Služby a klíče → "
                              "Hlasy Microsoft Azure (je tam Návod).")
     return lambda text, out: tts_win.cloud_synthesize(text, "azure", v["voice"], rate, out)
+
+
+def voice_set(project: dict, narrator: str, rate: float, engines: dict | None, multi: bool,
+              male: str = "antonin", female: str = "vlasta"):
+    """(synth vypravěče, {klíč: synth} pro všechny použité hlasy, plán) – plán None = jeden hlas.
+    Postavy a jejich hlasy jsou v knize (project["audio_cast"], nastavují se v okně Audiokniha)."""
+    import cast as cs
+
+    synth = make_synth(narrator, rate, engines)
+    if not multi:
+        return synth, None, None
+    st = cs.state(project)
+    st["male"], st["female"] = st["male"] or male, st["female"] or female  # hlasy z posledního nastavení
+    roles = cs.roles_for(st, narrator)
+    keys = {roles["male"], roles["female"], *roles["chars"].values()} - {narrator, cs.NARRATOR, ""}
+    voices = {narrator: synth}
+    for k in keys:
+        voices[k] = make_synth(k, rate, engines)
+    return synth, voices, cs.make_plan(st, narrator)
 
 
 def make_audiobook(project: dict, out_dir: str | Path, synth, chapters: list[int] | None = None, bitrate: int = 96,

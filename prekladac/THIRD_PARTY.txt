@@ -42,3 +42,10 @@ samostatné soubory DLL a lze je nahradit vlastní verzí.
 
 lameenc (MP3 kodér pro audioknihy, obsahuje LAME)
   https://github.com/chrisstaite/lameenc – licence LGPL 3.0 (LAME: LGPL 2.0)
+
+FFmpeg (výroba videa pro obrázkový film) – nepřibaluje se, Překladač ho na vaši žádost stáhne jako samostatný
+  program ffmpeg.exe: https://ffmpeg.org (sestavení https://github.com/BtbN/FFmpeg-Builds, GNU GPL v3)
+
+stable-diffusion.cpp (kreslení obrázků AI ve vašem počítači) – nepřibaluje se, stáhne se na vaši žádost
+  jako samostatný program sd-cli.exe: https://github.com/leejet/stable-diffusion.cpp (MIT License)
+  Model SD-Turbo: https://huggingface.co/stabilityai/sd-turbo – licence Stability AI (viz stránka modelu)

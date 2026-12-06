@@ -114,11 +114,12 @@ class Dataset:
         except (OSError, ValueError):
             d = {}
         self.sentences: list[str] = d.get("sentences") or list(STARTER)
+        self.normalize: bool = d.get("normalize", True)  # srovnat hlasitost nahrávek (výchozí zapnuto)
         self.save()
 
     def save(self):
-        self._file.write_text(json.dumps({"name": self.name, "sentences": self.sentences}, ensure_ascii=False, indent=1),
-                              encoding="utf-8")
+        self._file.write_text(json.dumps({"name": self.name, "sentences": self.sentences, "normalize": self.normalize},
+                                         ensure_ascii=False, indent=1), encoding="utf-8")
 
     def add_sentences(self, new: list[str]) -> int:
         have = {s.lower() for s in self.sentences}
@@ -147,15 +148,37 @@ class Dataset:
         return total / 60
 
     def save_take(self, i: int, pcm: bytes, rate: int = SAMPLE_RATE) -> dict:
-        """Uloží nahrávku věty (16 bit mono) po oříznutí ticha. Vrátí kontrolu kvality."""
+        """Uloží nahrávku věty (16 bit mono) po oříznutí ticha a srovnání hlasitosti. Vrátí kontrolu kvality
+        (z původní nahrávky – i ztišený záznam je dobré nahrát znovu, zesílením se zesílí i šum)."""
         pcm = trim_silence(pcm, rate)
         q = check_quality(pcm, rate, self.sentences[i])
+        if self.normalize:
+            pcm = normalize(pcm, rate)
         with wave.open(str(self.wav_path(i)), "wb") as w:
             w.setnchannels(1)
             w.setsampwidth(2)
             w.setframerate(rate)
             w.writeframes(pcm)
         return q
+
+    def normalize_all(self, progress=lambda f: None) -> int:
+        """Srovná hlasitost všech už nahraných vět (přepíše soubory). Vrátí počet upravených."""
+        rec, changed = self.recorded(), 0
+        for n, i in enumerate(rec):
+            p = self.wav_path(i)
+            with wave.open(str(p), "rb") as w:
+                params, pcm = w.getparams(), w.readframes(w.getnframes())
+            if params.sampwidth == 2 and params.nchannels == 1:
+                new = normalize(pcm, params.framerate)
+                if new != pcm:
+                    with wave.open(str(p), "wb") as w:
+                        w.setnchannels(1)
+                        w.setsampwidth(2)
+                        w.setframerate(params.framerate)
+                        w.writeframes(new)
+                    changed += 1
+            progress((n + 1) / max(1, len(rec)))
+        return changed
 
     def export_zip(self, target: str | Path) -> Path:
         """ZIP pro trénování (LJSpeech): wavs/*.wav a metadata.csv („0001.wav|text“) – jen nahrané věty."""
@@ -167,7 +190,10 @@ class Dataset:
             lines = []
             for i in rec:
                 p = self.wav_path(i)
-                z.write(p, f"{self.name}/wavs/{p.name}")
+                if self.normalize:  # i starší nahrávky ze ZIPu mají stejnou hlasitost (soubory se nemění)
+                    z.writestr(f"{self.name}/wavs/{p.name}", normalized_wav(p))
+                else:
+                    z.write(p, f"{self.name}/wavs/{p.name}")
                 lines.append(f"{p.name}|{self.sentences[i]}")
             z.writestr(f"{self.name}/metadata.csv", "\n".join(lines) + "\n")
             z.writestr(f"{self.name}/README.txt", "Datová sada pro trénování hlasu Piper (formát LJSpeech, 22050 Hz mono).\n"
@@ -194,6 +220,70 @@ def trim_silence(pcm: bytes, rate: int = SAMPLE_RATE, threshold: int = 500, pad:
     start = max(0, loud[0] - int(pad * rate))
     end = min(len(a), loud[-1] + win + int(pad * rate))
     return a[start:end].tobytes()
+
+
+TARGET_SPEECH_RMS = 3500.0  # hlasitost řeči (asi −19 dBFS) – stejná pro všechny věty
+PEAK_LIMIT = 29000          # špičky nad touto hranicí se jemně stlačí (bez přebuzení)
+MAX_GAIN = 6.0              # víc nezesilovat – zesílil by se i šum
+
+
+def normalize(pcm: bytes, rate: int = SAMPLE_RATE, target: float = TARGET_SPEECH_RMS) -> bytes:
+    """Srovná hlasitost věty: měří jen řeč (ne ticho mezi slovy), zesílí / ztiší na stejnou úroveň a jemně stlačí
+    občasné špičky (souhlásky p, t, k), aby nic nepřebuzelo. Odstraní i stejnosměrnou složku mikrofonu."""
+    import numpy as np
+
+    a = np.frombuffer(pcm[: len(pcm) // 2 * 2], dtype="<i2").astype(np.float64)
+    if len(a) < rate // 10:
+        return pcm
+    a -= a.mean()
+    win = max(1, rate // 50)  # 20 ms
+    n = len(a) // win
+    frames = np.sqrt((a[: n * win].reshape(n, win) ** 2).mean(axis=1)) if n else np.array([0.0])
+    loud = frames[frames > max(150.0, frames.max() * 0.1)]  # rámce s řečí
+    if not len(loud):
+        return pcm
+    speech = float(np.sqrt((loud ** 2).mean()))
+    gain = min(MAX_GAIN, max(0.25, target / max(speech, 1.0)))
+    if abs(gain - 1) < 0.06 and np.abs(a).max() <= PEAK_LIMIT:
+        return pcm  # už je srovnaná
+    b = a * gain
+    over = np.abs(b) > PEAK_LIMIT  # měkké koleno: nad hranicí jen 30 % přírůstku
+    b[over] = np.sign(b[over]) * (PEAK_LIMIT + (np.abs(b[over]) - PEAK_LIMIT) * 0.3)
+    return np.clip(np.round(b), -32767, 32767).astype("<i2").tobytes()
+
+
+def normalized_wav(path: str | Path) -> bytes:
+    """Obsah WAV se srovnanou hlasitostí (pro export)."""
+    import io
+
+    with wave.open(str(path), "rb") as w:
+        params, pcm = w.getparams(), w.readframes(w.getnframes())
+    if params.sampwidth == 2 and params.nchannels == 1:
+        pcm = normalize(pcm, params.framerate)
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(params.nchannels)
+        w.setsampwidth(params.sampwidth)
+        w.setframerate(params.framerate)
+        w.writeframes(pcm)
+    return out.getvalue()
+
+
+def speech_level(pcm: bytes, rate: int = SAMPLE_RATE) -> float:
+    """Hlasitost řeči v dB vůči plnému rozsahu (pro zobrazení)."""
+    import math
+
+    import numpy as np
+
+    a = np.frombuffer(pcm[: len(pcm) // 2 * 2], dtype="<i2").astype(np.float64)
+    win = max(1, rate // 50)
+    n = len(a) // win
+    if not n:
+        return -99.0
+    frames = np.sqrt((a[: n * win].reshape(n, win) ** 2).mean(axis=1))
+    loud = frames[frames > max(150.0, frames.max() * 0.1)]
+    rms = float(np.sqrt((loud ** 2).mean())) if len(loud) else 0.0
+    return 20 * math.log10(max(rms, 1.0) / 32768)
 
 
 def check_quality(pcm: bytes, rate: int, text: str) -> dict:
