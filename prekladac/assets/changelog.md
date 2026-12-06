@@ -60,6 +60,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.173 (6. 12. 2026)**
 - 🖼 Obrázkový film: pod seznamem scén je text vybrané scény z knihy a její popis obrázku (jako text panelu u komiksu). ✏ Popis… v obrázkovém filmu i komiksu ukáže text z knihy (vypravěč a repliky) a nabídne 📋 Vložit text z knihy, 🤖 Napsat popis AI (popis napíše hned, jde upravit) a 🖌 Uložit a nakreslit – nic se nemusí vypisovat ani kopírovat. Prázdný popis dál znamená, že ho AI napíše sama při kreslení.
 
 **1.0.171 (6. 12. 2026)**
