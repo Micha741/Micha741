@@ -27,11 +27,21 @@ class AudiobookDialog(QtWidgets.QDialog):
         proj = editor.project
         self.setWindowTitle(tr("Audiokniha – {}").format(editor.outline.get("title") or tr("kniha")))
         # na menší obrazovce posuvník, tlačítko Maximalizovat roztáhne okno na celou obrazovku
-        self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint | Qt.WindowMinimizeButtonHint)
+        # Windows u dialogu tlačítko Maximalizovat neukáže – okno se proto chová jako běžné okno
+        self.setWindowFlags(Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint
+                            | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint)
+        self.setWindowModality(Qt.ApplicationModal)
         screen = (parent or editor).screen() if (parent or editor) is not None else None
-        avail = (screen or QtGui.QGuiApplication.primaryScreen()).availableGeometry()
-        self.resize(min(760, avail.width() - 40), min(700, avail.height() - 80))
+        self._avail = (screen or QtGui.QGuiApplication.primaryScreen()).availableGeometry()
+        self.resize(min(760, self._avail.width() - 40), min(700, self._avail.height() - 80))
         outer = QtWidgets.QVBoxLayout(self)
+        top = QtWidgets.QHBoxLayout()
+        top.addStretch(1)
+        self.b_full = QtWidgets.QPushButton(tr("⛶ Na celou obrazovku"))
+        self.b_full.setToolTip(tr("Roztáhnout okno na celou obrazovku (znovu = původní velikost)"))
+        self.b_full.clicked.connect(self.toggle_full)
+        top.addWidget(self.b_full)
+        outer.addLayout(top)
         inner = QtWidgets.QWidget()
         scroll = QtWidgets.QScrollArea()
         scroll.setWidgetResizable(True)
@@ -91,6 +101,19 @@ class AudiobookDialog(QtWidgets.QDialog):
         self.folder = QtWidgets.QLabel(str(editor.export_dir()))
         self.folder.setObjectName("Hint")
         form.addRow(tr("Uloží se do:"), self.folder)
+        crow = QtWidgets.QHBoxLayout()
+        self.cache_info = QtWidgets.QLabel()
+        self.cache_info.setObjectName("Hint")
+        self.cache_info.setToolTip(tr("Každá namluvená věta se uloží. Po úpravě knihy se namluví jen změněné věty a "
+                                      "obrázkový film použije hotové namluvení – limit Azure / Google se nečerpá "
+                                      "znovu. Věty nepoužité {} dní se mažou samy.").format(ab.CACHE_DAYS))
+        crow.addWidget(self.cache_info, 1)
+        b_clear = QtWidgets.QPushButton(tr("🗑 Smazat uložené"))
+        b_clear.setToolTip(tr("Smaže uložené namluvené věty (uvolní místo na disku; další namluvení pak čerpá limit "
+                              "služby znovu)"))
+        b_clear.clicked.connect(self.clear_cache)
+        crow.addWidget(b_clear)
+        form.addRow(tr("Uložené věty:"), crow)
         lay.addLayout(form)
         self.info = label("", "Hint")
         lay.addWidget(self.info)
@@ -116,7 +139,29 @@ class AudiobookDialog(QtWidgets.QDialog):
         for b in (self.b_start, self.b_open, self.b_close):
             bb.addWidget(b)
         outer.addLayout(bb)  # tlačítka vždy vidět, mimo posuvník
+        self.rate.valueChanged.connect(self.update_info)
+        self._show_cache()
         self.update_info()
+
+    def toggle_full(self):
+        if self.isMaximized():
+            self.showNormal()
+        else:
+            self.showMaximized()
+
+    def changeEvent(self, e):
+        super().changeEvent(e)
+        if e.type() == QtCore.QEvent.WindowStateChange:
+            self.b_full.setText(tr("🗗 Zmenšit") if self.isMaximized() else tr("⛶ Na celou obrazovku"))
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        if not self.isMaximized():  # celé okno i s tlačítky na obrazovce (ne pod hlavním panelem Windows)
+            g, a = self.frameGeometry(), self._avail
+            x = min(max(g.left(), a.left()), max(a.left(), a.right() - g.width()))
+            y = min(max(g.top(), a.top()), max(a.top(), a.bottom() - g.height()))
+            if (x, y) != (g.left(), g.top()):
+                self.move(x, y)
 
     # ------------------------------------------------------------ více hlasů
     SERVICES = {"Claude": "claude", "Google Gemini": "gemini", "OpenAI-kompatibilní": "openai",
@@ -388,12 +433,31 @@ class AudiobookDialog(QtWidgets.QDialog):
         a, b = sorted((self.ch_from.value(), self.ch_to.value()))
         return list(range(a - 1, b))
 
+    def _show_cache(self):
+        mb = ab.cache_size() / 1e6
+        self.cache_info.setText(tr("{} MB na disku – hotové věty se znovu nenamlouvají").format(
+            f"{mb:,.0f}".replace(",", " ")))
+
+    def clear_cache(self):
+        if QtWidgets.QMessageBox.question(self, tr("Audiokniha"), tr(
+                "Smazat uložené namluvené věty? Další namluvení (i obrázkový film) pak bude znovu čerpat limit Azure / "
+                "Google.")) != QtWidgets.QMessageBox.Yes:
+            return
+        ab.clear_cache()
+        self._show_cache()
+        self.update_info()
+
     def update_info(self, *_):
         chars = ab.count_chars(self.editor.project, self.chapters())
         minutes = chars / 15 / 60  # asi 15 znaků za sekundu
         text = tr("{} znaků, asi {} h {} min poslechu.").format(f"{chars:,}".replace(",", " "), int(minutes // 60),
                                                                int(minutes % 60))
         kind = self.voices[self.voice()]["kind"]
+        new = ab.new_chars(self.editor.project, self.chapters(), self.voice(), self.rate.value())
+        if new is not None and new < chars:
+            text += " " + tr("Už namluveno a uložené: {} znaků – nově se namluví jen asi {} znaků.").format(
+                f"{chars - new:,}".replace(",", " "), f"{new:,}".replace(",", " "))
+            chars = new
         if kind == "google":
             text += " " + tr("Google Chirp 3 HD se platí podle počtu znaků (ceník Google Cloud, měsíčně bývá část "
                              "zdarma) – je to nejpřirozenější, ale dražší hlas než Vlasta a Antonín.")
@@ -470,6 +534,8 @@ class AudiobookDialog(QtWidgets.QDialog):
                 return
             self.files = files
             self.log.appendPlainText(tr("✓ Hotovo: {} souborů ve složce {}").format(len(files), files[0].parent))
+            self._show_cache()
+            self.update_info()
             self.b_open.setVisible(True)
             try:
                 self.b_open.clicked.disconnect()

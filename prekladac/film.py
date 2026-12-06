@@ -459,6 +459,7 @@ def make_film(project: dict, out_dir: str | Path, synth, chapters: list[int] | N
     book = (project.get("outline") or {}).get("title") or "Kniha"
     folder = Path(out_dir) / f"{ab.safe_name(book)} – film"
     folder.mkdir(parents=True, exist_ok=True)
+    ab.reset_stats()
     files = []
     for k, i in enumerate(idx):
         title, paras = chs[i]
@@ -470,6 +471,8 @@ def make_film(project: dict, out_dir: str | Path, synth, chapters: list[int] | N
                        progress=lambda f, k=k: progress((k + f) / len(idx)))
         files.append(out)
         log(f"   ✓ {out.name} ({out.stat().st_size / 1e6:.1f} MB)")
+    if ab.stats_text():
+        log(ab.stats_text())
     return files
 
 

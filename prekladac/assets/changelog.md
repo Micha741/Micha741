@@ -60,6 +60,10 @@
 # Historie verzí
 
 **Nová verze**
+- ♻ Audiokniha a obrázkový film si pamatují namluvené věty: po úpravě knihy se při novém namluvení volá Azure / Google jen pro změněné věty a obrázkový film použije hotové namluvení z audioknihy – limit služby se nečerpá znovu (platí pro každý hlas zvlášť, i pro postavy jinými hlasy; jiná rychlost řeči = nové namluvení). Okno Audiokniha ukáže, kolik znaků je už namluvených a kolik se namluví nově, kolik místa uložené věty zabírají a tlačítkem 🗑 Smazat uložené je smaže; věty nepoužité 120 dní se mažou samy. Na konci namlouvání je v záznamu, kolik znaků se vzalo z uložených.
+- Okno Audiokniha: nahoře tlačítko ⛶ Na celou obrazovku (znovu = původní velikost) a v liště okna i opravdové tlačítko Maximalizovat, které Windows u tohoto okna dřív neukázal; okno se při otevření posune tak, aby nezajelo pod hlavní panel Windows.
+
+**1.0.169 (6. 12. 2026)**
 - 💬 Komiks a 🎬 Obrázkový film: tlačítko ↶ Zpět (i Ctrl+Z) vrátí poslední změnu obrázků, panelů a scén (nahraný obrázek, fotky ze složky, odebrání, přesun, nakreslený obrázek…). Pravé tlačítko myši na panelu nebo scéně otevře nabídku: obrázek z knihy, ze souboru, 🗑 odebrat obrázek, 🖌 nakreslit AI, popis obrázku, nový / odebrat / posunout panel či scénu a Zpět.
 - 🖌 Stable Diffusion: popis obrázku můžete psát česky – před kreslením se sám přeloží do angličtiny (Google Překladač zdarma; bez internetu se kreslí s původním textem).
 - Okno Audiokniha se vejde i na menší obrazovku: obsah má posuvník, tlačítka Namluvit a Zavřít jsou vždy vidět dole a okno jde tlačítkem Maximalizovat roztáhnout na celou obrazovku (tabulka postav pak ukáže víc řádků).
