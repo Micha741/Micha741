@@ -43,7 +43,15 @@ class FilmPage(QtWidgets.QWidget):
         self._thumbs: dict = {}
         cfg = win.cfg
 
-        outer = QtWidgets.QVBoxLayout(self)
+        root = QtWidgets.QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        inner = QtWidgets.QWidget()
+        scroll = QtWidgets.QScrollArea()  # na malé obrazovce posuvník místo roztaženého okna
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+        scroll.setWidget(inner)
+        root.addWidget(scroll)
+        outer = QtWidgets.QVBoxLayout(inner)
         outer.setContentsMargins(24, 18, 24, 12)
         outer.addWidget(label("🎬 " + tr("Komiks a film"), "PageTitle", wrap=False))
         outer.addWidget(label("Obrázkový film = audiokniha s obrázky: každá kapitola se uloží jako video MP4, ve kterém "
@@ -105,7 +113,7 @@ class FilmPage(QtWidgets.QWidget):
         self.voice.setCurrentIndex(max(0, self.voice.findData(cfg.get("audiobook_voice", "jirka"))))
         vrow = QtWidgets.QHBoxLayout()
         self.voice.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.voice.setMinimumContentsLength(20)
+        self.voice.setMinimumContentsLength(16)
         vrow.addWidget(self.voice, 1)
         self.multi = QtWidgets.QCheckBox(tr("postavy v dialozích jinými hlasy"))
         self.multi.setToolTip(tr("Hlasy postav se nastavují v okně knihy → Kniha → 🎧 Audiokniha"))
@@ -116,6 +124,8 @@ class FilmPage(QtWidgets.QWidget):
         self.size.addItem(tr("720p (1280×720) – rychlejší"), "720p")
         self.size.addItem(tr("1080p (1920×1080) – ostřejší"), "1080p")
         self.size.setCurrentIndex(max(0, self.size.findData(cfg.get("film_size", "720p"))))
+        self.size.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.size.setMinimumContentsLength(17)
         orow.addWidget(self.size)
         self.subs = QtWidgets.QCheckBox(tr("titulky"))
         self.subs.setToolTip(tr("Titulky v MP4 (zapnou se v přehrávači) a vedle i soubor .srt"))
@@ -333,12 +343,14 @@ class FilmPage(QtWidgets.QWidget):
         self.draw_engine.setCurrentIndex(max(0, self.draw_engine.findData(cfg.get("draw_engine", "sd-gpu"))))
         self.draw_engine.currentIndexChanged.connect(self._engine_changed)
         self.draw_engine.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.draw_engine.setMinimumContentsLength(22)  # okno se vejde i na menší obrazovku
-        row.addWidget(self.draw_engine)
+        self.draw_engine.setMinimumContentsLength(18)  # okno se vejde i na menší obrazovku
+        row.addWidget(self.draw_engine, 2)  # roztáhne se, když je místo
         self.style = QtWidgets.QComboBox()
         self.style.addItems(list(iai.STYLES))
         self.style.setCurrentText(cfg.get("draw_style", "Knižní ilustrace"))
         self.style.setToolTip(tr("Styl obrázků – pro celou knihu stejný, ať obrázky k sobě ladí"))
+        self.style.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.style.setMinimumContentsLength(10)
         row.addWidget(self.style)
         self.prompt_label = QtWidgets.QLabel(tr("popis píše:"))
         row.addWidget(self.prompt_label)
@@ -349,7 +361,9 @@ class FilmPage(QtWidgets.QWidget):
             cfg.get("draw_prompt_service") or cfg.get("book_service", "claude"))))
         self.prompt_service.setToolTip(tr("AI, která z textu scény napíše anglický popis obrázku pro Stable "
                                           "Diffusion (Ollama = zdarma v počítači)"))
-        row.addWidget(self.prompt_service)
+        self.prompt_service.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.prompt_service.setMinimumContentsLength(10)
+        row.addWidget(self.prompt_service, 1)
         self.b_prompt = QtWidgets.QPushButton(tr("✏ Popis…"))
         self.b_prompt.setToolTip(tr("Upravit popis obrázku zvolené scény (prázdný = napíše ho AI)"))
         self.b_prompt.clicked.connect(self.edit_prompt)
@@ -359,7 +373,6 @@ class FilmPage(QtWidgets.QWidget):
         self.b_draw_all = QtWidgets.QPushButton(tr("🖌 Nakreslit chybějící"))
         self.b_draw_all.setToolTip(tr("Nakreslí obrázky všem scénám kapitoly, které nemají vlastní obrázek"))
         self.b_draw_all.clicked.connect(lambda: self.draw_scenes(all_missing=True))
-        row.addStretch(1)
         row2 = QtWidgets.QHBoxLayout()
         box.addLayout(row2)
         for w in (self.b_prompt, self.b_draw, self.b_draw_all):
