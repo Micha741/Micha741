@@ -1846,7 +1846,7 @@ def test_film_page_draws_missing_pictures(qapp, tmp_path, monkeypatch):
     sc = ed.project["film"]["scenes"]["0"]["list"][0]
     assert sc["image"] not in (a, b) and sc["image"] in ed.project["images"] and sc["prompt_for"] == "sd"
     page.draw_engine.setCurrentIndex(page.draw_engine.findData("gemini"))   # Gemini: popis z českého textu
-    assert not page.prompt_service.isVisibleTo(page)
+    assert page.prompt_service.isVisibleTo(page)                    # AI píše i hromadné popisy
     page.scene_list.setCurrentRow(1)
     page.draw_scenes(all_missing=False)
     for _ in range(500):
@@ -1855,6 +1855,16 @@ def test_film_page_draws_missing_pictures(qapp, tmp_path, monkeypatch):
             break
         QtCore.QThread.msleep(10)
     assert drawn[-1][1] == "gemini" and "Druhý odstavec" in drawn[-1][0]
+    page.describe_all()                                             # 🤖 Napsat popisy celé kapitoly
+    for _ in range(500):
+        qapp.processEvents()
+        if not page.busy:
+            break
+        QtCore.QThread.msleep(10)
+    assert all(x.get("prompt_for") == "gemini" for x in page.scenes)
+    assert [x["prompt"].endswith("a forest") for x in page.scenes] == [True, False, True]  # hotový popis zůstal
+    page.scene_list.setCurrentRow(0)
+    assert "a forest" in page.scene_info.toPlainText()
     assert win.cfg["draw_engine"] == "gemini" and win.cfg["draw_style"] == "Komiks"
     ed.dirty = False
     win.close()

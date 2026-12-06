@@ -1360,6 +1360,7 @@ E += [
     ("📋 Vložit text z knihy", "📋 Insert text from book", "📋 Vložiť text z knihy", "📋 Text aus dem Buch einfügen"),
     ("🤖 Napsat popis AI", "🤖 Write description with AI", "🤖 Napísať popis AI", "🤖 Beschreibung mit KI schreiben"),
     ("🖌 Uložit a nakreslit", "🖌 Save and draw", "🖌 Uložiť a nakresliť", "🖌 Speichern und zeichnen"),
+    ("🤖 Napsat popisy", "🤖 Write descriptions", "🤖 Napísať popisy", "🤖 Beschreibungen schreiben"),
     ("↶ Zpět", "↶ Undo", "↶ Späť", "↶ Rückgängig"),
     ("↷ Znovu", "↷ Redo", "↷ Znova", "↷ Wiederholen"),
     ("✂ Vyjmout", "✂ Cut", "✂ Vystrihnúť", "✂ Ausschneiden"),

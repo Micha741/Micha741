@@ -60,6 +60,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🤖 Napsat popisy (Obrázkový film i Komiks): AI napíše popis obrázku ke všem scénám / panelům kapitoly, které ho ještě nemají – popis je hned vidět u scény (pod textem z knihy) i u panelu, jde upravit a pak stačí 🖌 Nakreslit chybějící. Výběr „popis píše“ (Claude, Gemini, OpenAI-kompatibilní, Ollama) je teď vidět i při kreslení přes Gemini.
 - 💬 Komiks: repliky postav se spolehlivěji dostanou do bublin. Když 🤖 Scénář pomocí AI dá rozhovor jen do rámečku vypravěče, program tu část rozdělí sám (repliky do bublin) a v záznamu na to upozorní; AI má navíc jasnější pokyn. Rozhovor s pomlčkami („– Kam jdeš? – zeptal se Hasan. – Do města, – odpověděla Kateřina.“) dá každou repliku správné postavě a pozná i pomlčku bez mezery („—Počkej!“) – platí i pro vícehlasou audioknihu.
 
 **1.0.173 (6. 12. 2026)**

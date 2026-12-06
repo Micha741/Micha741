@@ -244,6 +244,9 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         self.panel_list.setCurrentRow(min(select, len(self.panels) - 1))
         self.show_panel(self.panel_list.currentRow())
 
+    def _show_prompt(self, k: int):
+        self.show_panel(k)
+
     def show_panel(self, k: int):
         self.text.blockSignals(True)
         self.text.setPlainText(comic.panel_text(self.panels[k]) if 0 <= k < len(self.panels) else "")
@@ -423,7 +426,8 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
             self.cancel.clear()
             self.bar.setValue(0)
         self.bar.setVisible(on)
-        for w in (self.b_draw, self.b_draw_all, self.b_prompt, self.b_ai, self.b_split, self.b_image, self.b_photos,
+        for w in (self.b_draw, self.b_draw_all, self.b_prompt, self.b_describe, self.b_ai, self.b_split, self.b_image,
+                  self.b_photos,
                   self.b_add, self.b_del, self.b_up, self.b_down, self.b_film, self.b_whisper, self.b_book,
                   self.ch_list, self.text):
             w.setEnabled(not on)
