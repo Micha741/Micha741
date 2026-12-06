@@ -22,8 +22,9 @@ RESULT = {"transcription": [
 
 
 def test_command_and_parse():
-    cmd = tsc.whisper_command(Path("w/whisper-cli.exe"), Path("m.bin"), Path("a.wav"), Path("out/p"))
-    assert cmd[:9] == ["w/whisper-cli.exe", "-m", "m.bin", "-f", "a.wav", "-l", "cs", "-oj", "-of"]
+    exe = Path("w") / "whisper-cli.exe"
+    cmd = tsc.whisper_command(exe, Path("m.bin"), Path("a.wav"), Path("out") / "p")
+    assert cmd[:10] == [str(exe), "-m", "m.bin", "-f", "a.wav", "-l", "cs", "-oj", "-of", str(Path("out") / "p")]
     assert "-pp" in cmd
     segs = tsc.parse_json(json.dumps(RESULT))
     assert segs == [(0, 2, "Bylo jednou jedno město."), (2.1, 4, "Žila v něm Marie."), (6, 7, "– Pojď sem, řekla.")]
