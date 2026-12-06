@@ -49,3 +49,7 @@ FFmpeg (výroba videa pro obrázkový film) – nepřibaluje se, Překladač ho 
 stable-diffusion.cpp (kreslení obrázků AI ve vašem počítači) – nepřibaluje se, stáhne se na vaši žádost
   jako samostatný program sd-cli.exe: https://github.com/leejet/stable-diffusion.cpp (MIT License)
   Model SD-Turbo: https://huggingface.co/stabilityai/sd-turbo – licence Stability AI (viz stránka modelu)
+
+whisper.cpp (přepis audioknihy na text ve vašem počítači) – nepřibaluje se, stáhne se na vaši žádost jako
+  samostatný program whisper-cli.exe: https://github.com/ggml-org/whisper.cpp (MIT License)
+  Modely Whisper (OpenAI): https://huggingface.co/ggerganov/whisper.cpp (MIT License)

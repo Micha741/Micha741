@@ -1,0 +1,539 @@
+"""Levý panel → 🎞 Média → 💬 Komiks: komiks z knihy v okně knihy (i z audioknihy přes přepis Whisper).
+
+Panel = obrázek (kreslí AI, z knihy, ze souboru nebo z připravených fotek) + rámeček s vyprávěním + bubliny
+s replikami. Scénář panelů napíše AI, nebo program rozdělí text sám; jde ho upravit. Uloží se jako PDF, CBZ
+nebo obrázky. Stejné obrázky bez bublin, s prolínáním, udělají obrázkový film."""
+from __future__ import annotations
+
+import os
+import threading
+from pathlib import Path
+
+from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6.QtCore import Qt
+
+import audiobook as ab
+import book_images
+import comic
+import film
+from i18n import tr
+from qt_common import bridge, label, run_bg
+from qt_film import THUMB, AiDraw, PhotoFolderMixin, _pixmap
+
+
+class ComicPage(AiDraw, PhotoFolderMixin, QtWidgets.QWidget):
+    DRAW_WHAT = "panel"
+    DRAW_WHAT_4 = "panel"
+
+    def __init__(self, win):
+        super().__init__()
+        self.win = win
+        self.ed = None
+        self.cancel = threading.Event()
+        self.busy = False
+        self.panels: list[dict] = []
+        self.ci = -1
+        self._thumbs: dict = {}
+        self.result: Path | None = None
+        self.to_film = None  # obrázky komiksu → obrázkový film (nastaví stránka Média)
+        cfg = win.cfg
+
+        root = QtWidgets.QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        inner = QtWidgets.QWidget()
+        scroll = QtWidgets.QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+        scroll.setWidget(inner)
+        root.addWidget(scroll)
+        outer = QtWidgets.QVBoxLayout(inner)
+        outer.setContentsMargins(24, 18, 24, 12)
+        outer.addWidget(label("Komiks z knihy: stránky s panely – obrázek, rámeček s vyprávěním a bubliny s replikami "
+                              "postav. Obrázky nakreslí AI, nebo použijete obrázky z knihy či vlastní fotky. Nemáte "
+                              "text, jen audioknihu? Program ji přepíše na text (Whisper, zdarma v počítači).", "Hint"))
+        book_row = QtWidgets.QHBoxLayout()
+        self.book_info = label("", None)
+        book_row.addWidget(self.book_info, 1)
+        self.b_book = QtWidgets.QPushButton(tr("📂 Otevřít knihu…"))
+        self.b_book.clicked.connect(lambda: self.win.media_page.film.open_book())
+        book_row.addWidget(self.b_book)
+        self.b_whisper = QtWidgets.QPushButton(tr("🎙 Přepsat audioknihu na text…"))
+        self.b_whisper.setToolTip(tr("Audiokniha bez textu (MP3, M4B…) → kniha s kapitolami; přepis běží ve vašem "
+                                     "počítači zdarma (Whisper)"))
+        self.b_whisper.clicked.connect(self.transcribe_audiobook)
+        book_row.addWidget(self.b_whisper)
+        outer.addLayout(book_row)
+
+        self.body = QtWidgets.QWidget()
+        outer.addWidget(self.body, 1)
+        bl = QtWidgets.QVBoxLayout(self.body)
+        bl.setContentsMargins(0, 0, 0, 0)
+
+        # ---------- panely
+        pbox = QtWidgets.QGroupBox(tr("Panely kapitoly"))
+        pg = QtWidgets.QGridLayout(pbox)
+        self.ch_list = QtWidgets.QListWidget()
+        self.ch_list.setMaximumWidth(220)
+        self.ch_list.currentRowChanged.connect(self.show_chapter)
+        pg.addWidget(self.ch_list, 0, 0, 3, 1)
+        self.panel_list = QtWidgets.QListWidget()
+        self.panel_list.setIconSize(QtCore.QSize(*THUMB))
+        self.panel_list.setWordWrap(True)
+        self.panel_list.setSpacing(2)
+        self.panel_list.setMinimumHeight(200)
+        self.panel_list.currentRowChanged.connect(self.show_panel)
+        self.panel_list.itemDoubleClicked.connect(lambda _it: self.pick_image())
+        pg.addWidget(self.panel_list, 0, 1)
+        self.text = QtWidgets.QPlainTextEdit()
+        self.text.setPlaceholderText(tr("Vypravěč: text do rámečku\nMarie: replika do bubliny"))
+        self.text.setToolTip(tr("Každý řádek jedna bublina: „Jméno: text“. Řádek „Vypravěč: …“ jde do rámečku."))
+        self.text.setMaximumHeight(110)
+        self.text.textChanged.connect(self._text_edited)
+        pg.addWidget(self.text, 1, 1)
+        brow = QtWidgets.QHBoxLayout()
+        self.b_ai = QtWidgets.QPushButton(tr("🤖 Scénář pomocí AI"))
+        self.b_ai.setToolTip(tr("AI zkrátí text kapitoly do panelů, rozdělí repliky do bublin a popíše obrázky"))
+        self.b_ai.clicked.connect(self.ai_script)
+        self.b_split = QtWidgets.QPushButton(tr("✂ Rozdělit bez AI"))
+        self.b_split.setToolTip(tr("Program rozdělí text sám: vyprávění do rámečků, přímá řeč do bublin"))
+        self.b_split.clicked.connect(self.auto_script)
+        self.b_image = QtWidgets.QPushButton(tr("🖼 Obrázek…"))
+        self.b_image.clicked.connect(self.pick_image)
+        self.b_photos = QtWidgets.QPushButton(tr("📁 Fotky ze složky…"))
+        self.b_photos.setToolTip(tr("Připravené fotky či obrázky ze složky postupně do panelů (podle názvu)"))
+        self.b_photos.clicked.connect(self.photos_to_panels)
+        self.b_add = QtWidgets.QPushButton("➕")
+        self.b_add.setToolTip(tr("Nový panel za vybraným"))
+        self.b_add.clicked.connect(self.add_panel)
+        self.b_del = QtWidgets.QPushButton("➖")
+        self.b_del.setToolTip(tr("Odebrat panel"))
+        self.b_del.clicked.connect(self.remove_panel)
+        self.b_up, self.b_down = QtWidgets.QPushButton("⬆"), QtWidgets.QPushButton("⬇")
+        self.b_up.clicked.connect(lambda: self.move_panel(-1))
+        self.b_down.clicked.connect(lambda: self.move_panel(1))
+        self.b_preview = QtWidgets.QPushButton(tr("👁 Náhled"))
+        self.b_preview.setToolTip(tr("Stránka komiksu s vybraným panelem"))
+        self.b_preview.clicked.connect(self.preview)
+        for b in (self.b_ai, self.b_split, self.b_image, self.b_photos):
+            brow.addWidget(b)
+        brow.addStretch(1)
+        brow2 = QtWidgets.QHBoxLayout()
+        for b in (self.b_add, self.b_del, self.b_up, self.b_down, self.b_preview):
+            brow2.addWidget(b)
+        brow2.addStretch(1)
+        pg.addLayout(brow, 2, 1)
+        pg.addLayout(brow2, 3, 1)
+        pg.addLayout(self._ai_row(cfg), 4, 0, 1, 2)
+        pg.setColumnStretch(1, 1)
+        bl.addWidget(pbox, 1)
+
+        # ---------- uložení
+        orow = QtWidgets.QHBoxLayout()
+        orow.addWidget(QtWidgets.QLabel(tr("Uložit jako:")))
+        self.fmt = QtWidgets.QComboBox()
+        for key, text in comic.FORMATS.items():
+            self.fmt.addItem(tr(text), key)
+        self.fmt.setCurrentIndex(max(0, self.fmt.findData(cfg.get("comic_format", "pdf"))))
+        self.fmt.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.fmt.setMinimumContentsLength(16)
+        orow.addWidget(self.fmt, 1)
+        orow.addWidget(QtWidgets.QLabel(tr("Kapitoly:")))
+        self.ch_from, self.ch_to = QtWidgets.QSpinBox(), QtWidgets.QSpinBox()
+        orow.addWidget(self.ch_from)
+        orow.addWidget(QtWidgets.QLabel(tr("až")))
+        orow.addWidget(self.ch_to)
+        bl.addLayout(orow)
+        self.bar = QtWidgets.QProgressBar()
+        self.bar.setRange(0, 1000)
+        self.bar.setVisible(False)
+        bl.addWidget(self.bar)
+        self.log = QtWidgets.QPlainTextEdit()
+        self.log.setReadOnly(True)
+        self.log.setMaximumHeight(100)
+        bl.addWidget(self.log)
+        run = QtWidgets.QHBoxLayout()
+        self.b_film = QtWidgets.QPushButton(tr("🎬 Film z obrázků komiksu"))
+        self.b_film.setToolTip(tr("Stejné obrázky bez bublin, s pomalým pohybem kamery a prolínáním – scény "
+                                  "obrázkového filmu vybraných kapitol se nastaví podle panelů"))
+        self.b_film.clicked.connect(self.make_film_scenes)
+        run.addWidget(self.b_film)
+        run.addStretch(1)
+        self.b_open = QtWidgets.QPushButton(tr("📂 Otevřít komiks"))
+        self.b_open.setVisible(False)
+        self.b_open.clicked.connect(self.open_result)
+        self.b_start = QtWidgets.QPushButton(tr("💬 Uložit komiks"))
+        self.b_start.setObjectName("Primary")
+        self.b_start.clicked.connect(self.start)
+        run.addWidget(self.b_open)
+        run.addWidget(self.b_start)
+        bl.addLayout(run)
+        self.refresh()
+
+    # ------------------------------------------------------------ kniha
+    @property
+    def project(self) -> dict | None:
+        return self.ed.project if self.ed is not None else None
+
+    def refresh(self):
+        ed = getattr(self.win, "editor", None)
+        if ed is not None:
+            ed.store_current()
+        changed = ed is not self.ed
+        self.ed = ed
+        proj = ed.project if ed is not None else None
+        has = bool(proj and proj.get("chapters"))
+        self.body.setEnabled(has)
+        if not has:
+            self.book_info.setText(tr("Otevřete knihu – komiks se udělá z knihy v okně knihy. Z audioknihy bez "
+                                      "textu nejdřív udělejte text tlačítkem 🎙."))
+            self.ch_list.clear()
+            self.panel_list.clear()
+            self.ci = -1
+            return
+        names = [t for t, _p in ab.chapter_texts(proj)]
+        self.book_info.setText(f"<b>{ed.outline.get('title') or tr('kniha')}</b> – "
+                               + tr("{} kapitol, {} obrázků").format(len(names), len(proj.get("images") or {})))
+        cur = self.ch_list.currentRow() if not changed else 0
+        self.ch_list.blockSignals(True)
+        self.ch_list.clear()
+        for i, t in enumerate(names):
+            self.ch_list.addItem(f"{i + 1}. {t}")
+        self.ch_list.blockSignals(False)
+        for sb in (self.ch_from, self.ch_to):
+            sb.setRange(1, max(1, len(names)))
+        if changed:
+            self.ch_from.setValue(1)
+            self.ch_to.setValue(len(names))
+            self._thumbs.clear()
+        self.ci = -1
+        self.ch_list.setCurrentRow(min(max(0, cur), len(names) - 1))
+
+    def show_chapter(self, ci: int):
+        if ci < 0 or not self.project:
+            return
+        self.ci = ci
+        self.panels = comic.panels_for(self.project, ci)
+        self.fill()
+
+    def _thumb(self, name: str | None) -> QtGui.QIcon:
+        if name not in self._thumbs:
+            data = book_images.get_image(self.project, name) if name else None
+            try:
+                self._thumbs[name] = QtGui.QIcon(_pixmap(film.scene_picture(data, THUMB, "" if data else "?")))
+            except Exception:  # noqa: BLE001 – poškozený obrázek
+                self._thumbs[name] = QtGui.QIcon()
+        return self._thumbs[name]
+
+    def fill(self, select: int = 0):
+        self.panel_list.blockSignals(True)
+        self.panel_list.clear()
+        for k, p in enumerate(self.panels):
+            text = comic.panel_text(p) or tr("(prázdný panel)")
+            head = tr("Panel {}").format(k + 1) + ("" if p.get("image") else " · " + tr("bez obrázku"))
+            self.panel_list.addItem(QtWidgets.QListWidgetItem(
+                self._thumb(p.get("image")), head + "\n" + (text[:160] + "…" if len(text) > 160 else text)))
+        self.panel_list.blockSignals(False)
+        self.panel_list.setCurrentRow(min(select, len(self.panels) - 1))
+        self.show_panel(self.panel_list.currentRow())
+
+    def show_panel(self, k: int):
+        self.text.blockSignals(True)
+        self.text.setPlainText(comic.panel_text(self.panels[k]) if 0 <= k < len(self.panels) else "")
+        self.text.blockSignals(False)
+        self.text.setEnabled(0 <= k < len(self.panels))
+
+    def _text_edited(self):
+        k = self.panel_list.currentRow()
+        if not 0 <= k < len(self.panels):
+            return
+        p = self.panels[k]
+        p["caption"], p["bubbles"] = comic.parse_panel_text(self.text.toPlainText())
+        comic.save_panels(self.project, self.ci, self.panels)
+        self.ed.dirty = True
+        it = self.panel_list.item(k)
+        text = comic.panel_text(p)
+        it.setText(it.text().split("\n", 1)[0] + "\n" + (text[:160] + "…" if len(text) > 160 else text))
+
+    def _save(self, select: int = 0):
+        comic.save_panels(self.project, self.ci, self.panels)
+        self.ed.dirty = True
+        self.fill(select)
+
+    # ------------------------------------------------------------ scénář
+    def auto_script(self):
+        if self.ci < 0 or not self.project:
+            return
+        if any(p.get("image") for p in self.panels) and QtWidgets.QMessageBox.question(
+                self, tr("Komiks"), tr("Rozdělit kapitolu znovu? Současné panely i jejich obrázky se nahradí.")) \
+                != QtWidgets.QMessageBox.Yes:
+            return
+        import cast as cs
+
+        _t, paras = comic.chapter_paras(self.project, self.ci)
+        self.panels = comic.auto_panels(paras, cs.state(self.project)["chars"])
+        self._save()
+
+    def ai_script(self):
+        if self.busy or self.ci < 0 or not self.project:
+            return
+        if any(p.get("image") for p in self.panels) and QtWidgets.QMessageBox.question(
+                self, tr("Komiks"), tr("Napsat scénář kapitoly znovu? Současné panely i jejich obrázky se nahradí.")) \
+                != QtWidgets.QMessageBox.Yes:
+            return
+        try:
+            complete = self._ai_complete()
+        except Exception as e:  # noqa: BLE001
+            QtWidgets.QMessageBox.warning(self, tr("Komiks"), str(e))
+            return
+        proj, ci, style = self.project, self.ci, self.style.currentText()
+        _t, paras = comic.chapter_paras(proj, ci)
+        self._busy(True)
+        self.append(tr("🤖 Píšu scénář kapitoly {}…").format(ci + 1))
+
+        def done(panels, err):
+            self._busy(False)
+            if err or not panels:
+                self.log.appendPlainText("✗ " + (str(err) if err else tr("AI nevrátila žádné panely.")))
+                return
+            if self.project is proj and self.ci == ci:
+                self.panels = panels
+                self._save()
+            else:
+                comic.save_panels(proj, ci, panels)
+            self.log.appendPlainText(tr("✓ Scénář: {} panelů.").format(len(panels)))
+
+        run_bg(lambda: comic.ai_panels(paras, proj, complete, style, self.append, self.cancel), done, owner=self)
+
+    def add_panel(self):
+        if self.ci < 0:
+            return
+        k = self.panel_list.currentRow() + 1
+        self.panels.insert(k, {"caption": "", "bubbles": [], "image": None})
+        self._save(k)
+        self.text.setFocus()
+
+    def remove_panel(self):
+        k = self.panel_list.currentRow()
+        if 0 <= k < len(self.panels):
+            del self.panels[k]
+            self._save(max(0, k - 1))
+
+    def move_panel(self, d: int):
+        k = self.panel_list.currentRow()
+        if 0 <= k < len(self.panels) and 0 <= k + d < len(self.panels):
+            self.panels[k], self.panels[k + d] = self.panels[k + d], self.panels[k]
+            self._save(k + d)
+
+    # ------------------------------------------------------------ obrázky
+    def pick_image(self):
+        k = self.panel_list.currentRow()
+        if k < 0 or not self.project:
+            return
+        menu = QtWidgets.QMenu(self)
+        imgs = list((self.project.get("images") or {}).keys())
+        sub = menu.addMenu(tr("Obrázek z knihy"))
+        sub.setEnabled(bool(imgs))
+        for name in imgs:
+            sub.addAction(self._thumb(name), name).triggered.connect(lambda _=False, n=name: self._set_image(k, n))
+        menu.addAction(tr("Ze souboru…"), lambda: self._image_from_file(k))
+        menu.addAction(tr("Bez obrázku"), lambda: self._set_image(k, None))
+        menu.exec(QtGui.QCursor.pos())
+
+    def _set_image(self, k: int, name: str | None):
+        self.panels[k]["image"] = name
+        self._save(k)
+
+    def _image_from_file(self, k: int):
+        f, _ = QtWidgets.QFileDialog.getOpenFileName(self, tr("Obrázek panelu"), self.win.cfg.get("last_dir", ""),
+                                                     tr("Obrázky (*.png *.jpg *.jpeg *.webp *.bmp *.gif)"))
+        if f:
+            self._set_image(k, self._add_photo(Path(f)))
+
+    def photos_to_panels(self):
+        if not self.panels:
+            return
+        photos = self.choose_photos()
+        if not photos:
+            return
+        start = max(0, self.panel_list.currentRow())
+        n = 0
+        for p, f in zip(self.panels[start:], photos):
+            name = self._add_photo(f)
+            if name:
+                p["image"] = name
+                n += 1
+        self._thumbs.clear()
+        self._save(start)
+        self.log.appendPlainText(tr("✓ {} fotek v panelech {}–{}.").format(n, start + 1, start + n))
+
+    # ------------------------------------------------------------ kreslení AI (háčky pro AiDraw)
+    def _draw_items(self) -> list[dict]:
+        return self.panels
+
+    def _draw_current(self) -> int:
+        return self.panel_list.currentRow()
+
+    def _draw_text(self, k: int) -> str:
+        return comic.panel_source_text(self.panels[k])
+
+    def _draw_missing(self, k: int) -> bool:
+        return not self.panels[k].get("image")
+
+    def _draw_key(self):
+        return self.ci
+
+    def _draw_save(self, k: int):
+        self._save(k)
+
+    def _busy(self, on: bool):
+        self.busy = on
+        if on:
+            self.cancel.clear()
+            self.bar.setValue(0)
+        self.bar.setVisible(on)
+        for w in (self.b_draw, self.b_draw_all, self.b_prompt, self.b_ai, self.b_split, self.b_image, self.b_photos,
+                  self.b_add, self.b_del, self.b_up, self.b_down, self.b_film, self.b_whisper, self.b_book,
+                  self.ch_list, self.text):
+            w.setEnabled(not on)
+        self.b_start.setText(tr("⏹ Zastavit") if on else tr("💬 Uložit komiks"))
+
+    def append(self, msg: str):
+        bridge().later(lambda: self.log.appendPlainText(msg))
+
+    # ------------------------------------------------------------ náhled, uložení, film
+    def chapters(self) -> list[int]:
+        a, b = sorted((self.ch_from.value(), self.ch_to.value()))
+        return list(range(a - 1, b))
+
+    def preview(self):
+        k = self.panel_list.currentRow()
+        if k < 0 or not self.panels:
+            return
+        pages = comic.layout(self.panels)
+        n = next((i for i, rows in enumerate(pages) if any(k in r for r in rows)), 0)
+        first = sum(len(r) for rows in pages[:n] for r in rows)
+        count = sum(len(r) for r in pages[n])
+        im = comic.render_pages(self.project, self.panels[first:first + count], start_number=n + 1)[0]
+        dlg = QtWidgets.QDialog(self)
+        dlg.setWindowTitle(tr("Náhled stránky {}").format(n + 1))
+        lay = QtWidgets.QVBoxLayout(dlg)
+        lb = QtWidgets.QLabel()
+        h = max(400, int(QtGui.QGuiApplication.primaryScreen().availableGeometry().height() * 0.8))
+        lb.setPixmap(_pixmap(im).scaledToHeight(h, Qt.SmoothTransformation))
+        lay.addWidget(lb)
+        dlg.exec()
+
+    def start(self):
+        if self.busy:
+            self.cancel.set()
+            self.log.appendPlainText(tr("Zastavuji…"))
+            return
+        if not self.project:
+            return
+        self.ed.store_current()
+        fmt = self.fmt.currentData()
+        self.win.cfg["comic_format"] = fmt
+        self.win.save_cfg()
+        proj, chapters = self.project, self.chapters()
+        book = (proj.get("outline") or {}).get("title") or "Komiks"
+        out = Path(self.ed.export_dir()) / f"{ab.safe_name(book)} – komiks"
+        self._busy(True)
+        self.b_open.setVisible(False)
+        self.log.clear()
+
+        def work():
+            pages = comic.book_pages(proj, chapters, log=self.append, cancel=self.cancel,
+                                     progress=lambda f: bridge().later(lambda: self.bar.setValue(int(f * 900))))
+            self.append(tr("💾 Ukládám {} stránek…").format(len(pages)))
+            return comic.save(pages, out, fmt, book, proj.get("author", ""))
+
+        def done(path, err):
+            self._busy(False)
+            if err:
+                self.log.appendPlainText("✗ " + str(err))
+                return
+            self.result = path
+            self.log.appendPlainText(tr("✓ Hotovo: {}").format(path))
+            self.b_open.setVisible(True)
+
+        run_bg(work, done, owner=self)
+
+    def open_result(self):
+        if not self.result:
+            return
+        if hasattr(os, "startfile"):
+            os.startfile(str(self.result))
+        else:
+            QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(self.result)))
+
+    def make_film_scenes(self):
+        if not self.project:
+            return
+        done = 0
+        for ci in self.chapters():
+            scenes = film.scenes_from_comic(self.project, ci)
+            if scenes:
+                film.save_scenes(self.project, ci, scenes)
+                done += 1
+        if not done:
+            QtWidgets.QMessageBox.information(self, tr("Komiks"), tr("Panely vybraných kapitol zatím nemají obrázky."))
+            return
+        self.ed.dirty = True
+        self.log.appendPlainText(tr("✓ Scény filmu podle komiksu: {} kapitol.").format(done))
+        if self.to_film:
+            self.to_film()
+
+    # ------------------------------------------------------------ audiokniha → text
+    def transcribe_audiobook(self):
+        import media
+        import transcribe as tsc
+
+        folder = QtWidgets.QFileDialog.getExistingDirectory(self, tr("Složka s audioknihou (MP3, M4B, WAV…)"),
+                                                            self.win.cfg.get("last_dir", ""))
+        if not folder:
+            return
+        items = [tr(v[0]) for v in tsc.MODELS.values()]
+        choice, ok = QtWidgets.QInputDialog.getItem(
+            self, tr("Přepis řeči"), tr("Přepis běží ve vašem počítači (zdarma, bez internetu). Program a model se "
+                                        "stáhnou jednou. Přepis trvá zhruba třetinu až celou délku audioknihy."),
+            items, 0, False)
+        if not ok:
+            return
+        model = list(tsc.MODELS)[items.index(choice)]
+
+        def go(ff):
+            try:
+                tracks = media.load_folder(folder, "audio", ff)
+            except Exception as e:  # noqa: BLE001
+                QtWidgets.QMessageBox.warning(self, tr("Přepis řeči"), str(e))
+                return
+            if not tracks:
+                QtWidgets.QMessageBox.information(self, tr("Přepis řeči"), tr("Ve složce nejsou zvukové soubory."))
+                return
+            title = Path(folder).name
+            path = Path(folder) / f"{ab.safe_name(title)}.kniha.json"
+            self._busy(True)
+            self.log.clear()
+
+            def work():
+                import book_writer as bw
+
+                proj = tsc.audiobook_to_project(tracks, ff, title, model=model, log=self.append, cancel=self.cancel,
+                                                progress=lambda f: bridge().later(lambda: self.bar.setValue(
+                                                    int(f * 1000))))
+                bw.save_project(path, proj)
+                return path
+
+            def done(p, err):
+                self._busy(False)
+                if err:
+                    self.log.appendPlainText("✗ " + str(err))
+                    return
+                self.log.appendPlainText(tr("✓ Text audioknihy je uložený: {}").format(p))
+                self.win.reader_page.open_independent(str(p), read=False)
+                if self.win.editor is not None and Path(self.win.editor.path) == p:
+                    self.win.nav.setCurrentRow(self.win.MEDIA_ROW)  # zpátky ke komiksu
+
+            run_bg(work, done, owner=self)
+
+        self.with_ffmpeg(go)

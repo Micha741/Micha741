@@ -937,7 +937,7 @@ def test_reader_in_sidebar_opens_book_for_reading(qapp, tmp_path):
     win = qt_main.MainWindow()
     win.show()
     texts = [win.nav.item(i).text() for i in range(win.nav.count())]
-    assert texts == ["Překlad", "Napsat knihu", "Čtečka", "Komiks a film", "Nastavení", "Nápověda"]
+    assert texts == ["Překlad", "Napsat knihu", "Čtečka", "Média", "Nastavení", "Nápověda"]
     win.nav.setCurrentRow(win.READER_ROW)
     assert win.stack.currentWidget().findChild(qt_main.ReaderPage) is win.reader_page
     proj = {"language": "čeština", "outline": json.loads(json.dumps(OUTLINE)), "words": 1000,
@@ -1748,7 +1748,7 @@ def test_audiobook_dialog_cast_with_ai(qapp, tmp_path, monkeypatch):
 
 
 def test_film_page_scenes_and_video(qapp, tmp_path, monkeypatch):
-    """Levý panel → Komiks a film: scény z obrázků knihy v okně knihy, změna obrázku, výroba videa."""
+    """Levý panel → Média → Obrázkový film: scény z obrázků knihy v okně knihy, změna obrázku, výroba videa."""
     import shutil
 
     import audiobook as ab
@@ -1795,7 +1795,7 @@ def test_film_page_scenes_and_video(qapp, tmp_path, monkeypatch):
 
 
 def test_film_page_draws_missing_pictures(qapp, tmp_path, monkeypatch):
-    """Komiks a film → 🖌 Nakreslit chybějící: AI napíše popis, Stable Diffusion / Gemini nakreslí, obrázek do scény."""
+    """Média → Obrázkový film → 🖌 Nakreslit chybějící: AI napíše popis, Stable Diffusion / Gemini nakreslí, obrázek do scény."""
     import image_ai as iai
     import qt_main
     import test_film as tf
@@ -1838,4 +1838,139 @@ def test_film_page_draws_missing_pictures(qapp, tmp_path, monkeypatch):
     assert drawn[-1][1] == "gemini" and "Druhý odstavec" in drawn[-1][0]
     assert win.cfg["draw_engine"] == "gemini" and win.cfg["draw_style"] == "Komiks"
     ed.dirty = False
+    win.close()
+
+
+def test_media_page_audiobook_edit_and_export(qapp, tmp_path, monkeypatch):
+    """Levý panel → Média → Audiokniha: hotovou audioknihu otevřít, přejmenovat, přeuspořádat a uložit jinak."""
+    import shutil
+
+    import qt_main
+    import test_media as tm
+
+    folder = tm.audiobook_folder(tmp_path)
+    win = qt_main.MainWindow()
+    win.nav.setCurrentRow(win.MEDIA_ROW)
+    page = win.media_page
+    assert [page.tabs.tabText(i) for i in range(page.tabs.count())] == [
+        "🎧 Audiokniha", "🎬 Obrázkový film", "✂ Hotový film", "💬 Komiks"]
+    assert not page.b_audio.isEnabled()                                    # bez knihy v okně knihy
+    panel = page.audio_panel
+    panel.load(folder)
+    assert panel.table.rowCount() == 2 and panel.book.text() == "Zkušební kniha" and panel.cover
+    panel.table.item(0, 1).setText("Úvod")                                 # přejmenovat dvojklikem
+    panel.table.selectRow(1)
+    panel.move(-1)
+    assert [t.title for t in panel.tracks] == ["Druhá", "Úvod"]
+
+    def wait():
+        for _ in range(1500):
+            qapp.processEvents()
+            if not panel.busy:
+                break
+            QtCore.QThread.msleep(10)
+        qapp.processEvents()
+
+    panel.save_changes()
+    wait()
+    assert sorted(p.name for p in folder.glob("*.mp3")) == ["01 Druhá.mp3", "02 Úvod.mp3"]
+    if not shutil.which("ffmpeg"):
+        return
+    panel.fmt.setCurrentIndex(panel.fmt.findData("m4b"))
+    assert panel.single.isChecked() and not panel.single.isEnabled()
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getExistingDirectory", lambda *a, **k: str(tmp_path / "ven"))
+    (tmp_path / "ven").mkdir()
+    panel.export()
+    wait()
+    assert (tmp_path / "ven" / "Zkušební kniha – M4B" / "Zkušební kniha.m4b").is_file(), panel.log.toPlainText()
+    win.close()
+
+
+def test_comic_page_script_pictures_and_export(qapp, tmp_path, monkeypatch):
+    """Média → Komiks: panely z textu, úprava bublin, fotky ze složky, uložení PDF a scény filmu z obrázků."""
+    import comic
+    import qt_main
+    import test_film as tf
+    from qt_editor import BookEditor
+
+    win = qt_main.MainWindow()
+    proj, a, b = tf.book()
+    proj.update({"language": "čeština", "words": 1000})
+    ed = BookEditor(proj, tmp_path / "f.kniha.json", None, text_assist={}, save_options=lambda: None, app_cfg=win.cfg)
+    win.show_editor(ed)
+    win.nav.setCurrentRow(win.MEDIA_ROW)
+    page = win.media_page.comic
+    assert page.body.isEnabled() and page.panel_list.count() >= 1
+    page.panel_list.setCurrentRow(0)
+    page.text.setPlainText("Vypravěč: Ráno ve městě.\nPetr: Ahoj!")
+    saved = ed.project["comic"]["chapters"]["0"]["panels"][0]
+    assert saved["caption"] == "Ráno ve městě." and saved["bubbles"] == [{"who": "Petr", "text": "Ahoj!"}]
+    page.add_panel()
+    assert page.panel_list.count() == len(page.panels) and page.panel_list.currentRow() == 1
+    photos = tmp_path / "fotky"
+    photos.mkdir()
+    for n in ("1.jpg", "2.jpg"):
+        (photos / n).write_bytes(tf._img((10, 200, 10), (300, 200)))
+    monkeypatch.setattr(page, "choose_photos", lambda: sorted(photos.iterdir()))
+    page.panel_list.setCurrentRow(0)
+    page.photos_to_panels()
+    assert all(p.get("image") for p in page.panels[:2]) and "2 fotek" in page.log.toPlainText()
+    page.move_panel(1)
+    assert page.panel_list.currentRow() == 1
+    moved = []
+    page.to_film = lambda: moved.append(True)
+    page.make_film_scenes()
+    assert moved and ed.project["film"]["scenes"]["0"]["list"][0]["image"] == page.panels[0]["image"]
+    monkeypatch.setattr(ed, "export_dir", lambda: tmp_path)
+    monkeypatch.setattr(comic, "PAGE", (300, 424))
+    page.fmt.setCurrentIndex(page.fmt.findData("pdf"))
+    page.start()
+    for _ in range(1000):
+        qapp.processEvents()
+        if not page.busy:
+            break
+        QtCore.QThread.msleep(10)
+    assert "✓ Hotovo" in page.log.toPlainText(), page.log.toPlainText()
+    assert (tmp_path / "Zkušební kniha – komiks.pdf").read_bytes().startswith(b"%PDF")
+    ed.dirty = False
+    win.close()
+
+
+def test_film_from_audiobook_and_photos(qapp, tmp_path, monkeypatch):
+    """Média → Obrázkový film → Film z hotové audioknihy a fotek (bez textu knihy)."""
+    import shutil
+    import subprocess
+
+    import film
+    import qt_main
+    import test_film as tf
+
+    if not shutil.which("ffmpeg"):
+        pytest.skip("chybí FFmpeg")
+    monkeypatch.setattr(film, "ffmpeg_exe", lambda: shutil.which("ffmpeg"))
+    monkeypatch.setitem(film.SIZES, "720p", (320, 180))
+    win = qt_main.MainWindow()
+    box = win.film_page.photo_box
+    assert not box.b_start.isEnabled()
+    audio = tmp_path / "Moje audiokniha"
+    audio.mkdir()
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=d=2", "-c:a", "libmp3lame",
+                    str(audio / "01 Začátek.mp3")], check=True)
+    pics = tmp_path / "fotky"
+    pics.mkdir()
+    (pics / "a.jpg").write_bytes(tf._img((200, 10, 10), (400, 300)))
+    box.audio_dir = audio
+    monkeypatch.setattr(box, "choose_photos", lambda: film.list_photos(pics))
+    box.choose_pics()
+    assert box.b_start.isEnabled() and "1 fotek" in box.info.text()
+    loaded = []
+    box.on_done = loaded.append
+    box.start()
+    for _ in range(1000):
+        qapp.processEvents()
+        if not box.busy:
+            break
+        QtCore.QThread.msleep(10)
+    assert "✓ Hotovo: 1 videí" in box.log.toPlainText(), box.log.toPlainText()
+    assert (tmp_path / "Moje audiokniha – film" / "01 Začátek.mp4").is_file() and loaded
     win.close()
