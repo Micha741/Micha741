@@ -99,3 +99,41 @@ def test_colab_notebook_is_valid():
     src = "".join("".join(c["source"]) for c in nb["cells"])
     assert "piper.train" in src and "export_onnx" in src and "--data.espeak_voice" in src and "warmstart_ckpt" in src
     assert nb["metadata"]["accelerator"] == "GPU"
+
+
+def test_normalize_volume_same_for_quiet_and_loud(tmp_path):
+    """Srovnání hlasitosti: tichá i hlasitá věta skončí stejně nahlas, nic nepřebudí, ticho se nezesílí přes míru."""
+    quiet, loud = speech(1.5, amp=1200), speech(1.5, amp=20000)
+    lq, ll = vs.speech_level(vs.normalize(quiet)), vs.speech_level(vs.normalize(loud))
+    assert abs(lq - ll) < 0.5 and abs(lq - vs.speech_level(speech(1.0, amp=round(3500 * 2 ** 0.5)))) < 0.6
+    peak = speech(1.0, amp=4000)[: -2] + struct.pack("<h", 32000)          # jedna ostrá špička
+    out = struct.unpack(f"<{len(peak) // 2}h", vs.normalize(peak))
+    assert max(abs(x) for x in out) < 32767
+    hum = speech(1.0, amp=40)                                              # jen šum → zesílí nejvýš MAX_GAIN
+    assert max(abs(x) for x in struct.unpack(f"<{len(hum) // 2}h", vs.normalize(hum))) <= 40 * vs.MAX_GAIN + 2
+    done = vs.normalize(quiet)
+    assert vs.normalize(done) == done                                      # podruhé už nic nemění
+
+
+def test_dataset_normalizes_takes_export_and_existing(tmp_path):
+    import io
+    import wave
+
+    ds = vs.Dataset("Hlas", root=tmp_path)
+    ds.add_sentences([f"Testovací věta číslo {i} pro nahrávání." for i in range(60)])
+    assert ds.normalize
+    ds.save_take(0, speech(2.0, amp=1500))
+    with wave.open(str(ds.wav_path(0)), "rb") as w:
+        lvl = vs.speech_level(w.readframes(w.getnframes()))
+    assert abs(lvl - vs.speech_level(vs.normalize(speech(2.0, amp=9000)))) < 0.5
+    ds.normalize = False
+    ds.save()
+    ds = vs.Dataset("Hlas", root=tmp_path)
+    assert not ds.normalize
+    for i in range(1, 50):
+        ds.save_take(i, speech(2.0, amp=1500 + 300 * (i % 5)))              # bez srovnání různě nahlas
+    ds.normalize = True
+    out = ds.export_zip(tmp_path / "h.zip")
+    with zipfile.ZipFile(out) as z, wave.open(io.BytesIO(z.read("Hlas/wavs/0003.wav")), "rb") as w:
+        assert abs(vs.speech_level(w.readframes(w.getnframes())) - lvl) < 0.5   # v ZIPu srovnané
+    assert ds.normalize_all() == 49 and ds.normalize_all() == 0

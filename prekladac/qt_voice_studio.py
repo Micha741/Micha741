@@ -55,6 +55,19 @@ class StudioDialog(QtWidgets.QDialog):
         lay.addWidget(self.level)
         self.quality = label("", "Hint")
         lay.addWidget(self.quality)
+        vol = QtWidgets.QHBoxLayout()
+        self.norm = QtWidgets.QCheckBox(tr("🔊 Srovnat hlasitost (každá věta stejně nahlas)"))
+        self.norm.setToolTip(tr("Tichou nahrávku zesílí a hlasitou ztiší na stejnou úroveň, špičky jemně stlačí, "
+                                "aby nic nepřebuzelo. Platí i pro export pro trénování – hlas pak zní vyrovnaně."))
+        self.norm.setChecked(self.ds.normalize)
+        self.norm.toggled.connect(self._norm_toggled)
+        vol.addWidget(self.norm)
+        self.b_norm_all = QtWidgets.QPushButton(tr("Srovnat i už nahrané věty"))
+        self.b_norm_all.setToolTip(tr("Upraví hlasitost všech dosud nahraných vět tohoto hlasu"))
+        self.b_norm_all.clicked.connect(self.normalize_all)
+        vol.addWidget(self.b_norm_all)
+        vol.addStretch(1)
+        lay.addLayout(vol)
         row = QtWidgets.QHBoxLayout()
         self.b_prev = QtWidgets.QPushButton("◀")
         self.b_prev.clicked.connect(lambda: self.go(self.i - 1))
@@ -95,10 +108,32 @@ class StudioDialog(QtWidgets.QDialog):
         self.show_sentence()
 
     # ---- věty
+    def _norm_toggled(self, on: bool):
+        self.ds.normalize = on
+        self.ds.save()
+
+    def normalize_all(self):
+        rec = self.ds.recorded()
+        if not rec:
+            return
+        if QtWidgets.QMessageBox.question(self, tr("Srovnat hlasitost"), tr(
+                "Srovnat hlasitost všech {} nahraných vět? Soubory nahrávek se přepíšou upravenou verzí.").format(
+                len(rec))) != QtWidgets.QMessageBox.Yes:
+            return
+        QtWidgets.QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            n = self.ds.normalize_all()
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        self.quality.setText(tr("✓ Hlasitost srovnána – upraveno {} z {} vět.").format(n, len(rec)))
+
     def switch(self):
         name = self.name.currentText().strip()
         if name and vs.safe(name) != self.ds.name:
             self.ds = vs.Dataset(name)
+            self.norm.blockSignals(True)
+            self.norm.setChecked(self.ds.normalize)
+            self.norm.blockSignals(False)
             self.i = max(0, self.ds.next_missing())
             self.show_sentence()
 
