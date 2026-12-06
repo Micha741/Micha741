@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 QtWidgets = pytest.importorskip("PySide6.QtWidgets")
-from PySide6 import QtCore, QtGui  # noqa: E402
+from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
 import book_writer as bw  # noqa: E402
 import html_docx  # noqa: E402
@@ -1774,6 +1774,22 @@ def test_film_page_scenes_and_video(qapp, tmp_path, monkeypatch):
     assert ed.project["film"]["scenes"]["0"]["list"][0]["image"] == b and ed.dirty
     page.undo()                                                     # ↶ Zpět
     assert ed.project["film"]["scenes"]["0"]["list"][0]["image"] is None and not page.b_undo.isEnabled()
+    page.scene_list.setCurrentRow(1)
+    assert "Druhý odstavec" in page.scene_info.toPlainText() and "napíše AI" in page.scene_info.toPlainText()
+
+    def fill_prompt():                                              # ✏ Popis…: vložit text z knihy a uložit
+        dlg = page._prompt_dialog
+        buttons = {b.text(): b for b in dlg.findChildren(QtWidgets.QPushButton)}
+        assert "Druhý odstavec" in dlg.findChildren(QtWidgets.QPlainTextEdit)[0].toPlainText()
+        buttons["📋 Vložit text z knihy"].click()
+        buttons["Uložit"].click()
+
+    QtCore.QTimer.singleShot(0, fill_prompt)
+    page.edit_prompt()
+    sc = ed.project["film"]["scenes"]["0"]["list"][1]
+    assert sc["prompt"].startswith("Druhý odstavec") and sc["prompt_for"] == page._prompt_kind()
+    assert "🖼 Popis obrázku: Druhý odstavec" in page.scene_info.toPlainText()
+    page.scene_list.setCurrentRow(0)
     page._set_image(0, b)
     page.remove_scene()                                             # první scénu odebrat nejde
     page.scene_list.setCurrentRow(2)

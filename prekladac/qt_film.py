@@ -101,22 +101,94 @@ class AiDraw:
         return "gemini" if self.draw_engine.currentData() == "gemini" else "sd"
 
     def edit_prompt(self):
+        """Popis obrázku: nahoře text scény / panelu z knihy, pod ním popis – vložit text, nechat napsat AI, nakreslit."""
         k = self._draw_current()
-        if k < 0:
+        if k < 0 or not self.project:
             return
+        kind = self._prompt_kind()
         sc = self._draw_items()[k]
-        cur = sc.get("prompt", "") if sc.get("prompt_for") == self._prompt_kind() else ""
-        text, ok = QtWidgets.QInputDialog.getMultiLineText(
-            self, tr("Popis obrázku"), tr("Co má být na obrázku (prázdné = popis napíše AI):")
-            + ("\n" + tr("Můžete psát česky – pro Stable Diffusion se popis před kreslením sám přeloží do "
-                          "angličtiny.") if self._prompt_kind() == "sd" else ""), cur)
-        if not ok:
+        source = self._draw_text(k)
+        cur = sc.get("prompt", "") if sc.get("prompt_for") == kind else ""
+        dlg = QtWidgets.QDialog(self)
+        dlg.setWindowTitle(tr("Popis obrázku – {} {}").format(tr(self.DRAW_WHAT), k + 1))
+        dlg.resize(640, 520)
+        lay = QtWidgets.QVBoxLayout(dlg)
+        lay.addWidget(QtWidgets.QLabel(tr("Text z knihy (vypravěč a repliky):")))
+        src = QtWidgets.QPlainTextEdit(source)
+        src.setReadOnly(True)
+        src.setMaximumHeight(160)
+        lay.addWidget(src)
+        lay.addWidget(QtWidgets.QLabel(tr("Co má být na obrázku:")))
+        ed = QtWidgets.QPlainTextEdit(cur)
+        ed.setPlaceholderText(tr("Prázdné = popis napíše AI z textu nahoře sama při kreslení."))
+        lay.addWidget(ed, 1)
+        lay.addWidget(label(tr("Můžete psát česky – pro Stable Diffusion se popis před kreslením sám přeloží do "
+                               "angličtiny. Krátký popis (kdo, co dělá, kde) dává lepší obrázky než celý text.")
+                            if kind == "sd" else tr("Gemini rozumí česky, popis může být i delší."), "Hint"))
+        row = QtWidgets.QHBoxLayout()
+        b_copy = QtWidgets.QPushButton(tr("📋 Vložit text z knihy"))
+        b_copy.setToolTip(tr("Zkopíruje text nahoře do popisu – pak ho stačí zkrátit nebo upravit"))
+        b_copy.clicked.connect(lambda: ed.setPlainText(source))
+        b_ai = QtWidgets.QPushButton(tr("🤖 Napsat popis AI"))
+        b_ai.setToolTip(tr("AI napíše popis obrázku z textu nahoře (s popisy postav z osnovy) – pak ho můžete upravit"))
+        b_clear = QtWidgets.QPushButton(tr("Vymazat"))
+        b_clear.clicked.connect(ed.clear)
+        for b in (b_copy, b_ai, b_clear):
+            row.addWidget(b)
+        row.addStretch(1)
+        lay.addLayout(row)
+        bb = QtWidgets.QDialogButtonBox()
+        b_draw = bb.addButton(tr("🖌 Uložit a nakreslit"), QtWidgets.QDialogButtonBox.AcceptRole)
+        bb.addButton(tr("Uložit"), QtWidgets.QDialogButtonBox.ApplyRole)
+        bb.addButton(QtWidgets.QDialogButtonBox.Cancel)
+        result = {"draw": False}
+        b_draw.clicked.connect(lambda: result.update(draw=True))
+        bb.accepted.connect(dlg.accept)
+        bb.rejected.connect(dlg.reject)
+        bb.clicked.connect(lambda b: dlg.accept() if bb.buttonRole(b) == QtWidgets.QDialogButtonBox.ApplyRole
+                           else None)
+        lay.addWidget(bb)
+
+        def write_ai():
+            style = self.style.currentText()
+            if kind == "gemini":
+                ed.setPlainText(iai.gemini_scene_prompt(source, self.project, style))
+                return
+            try:
+                complete = self._ai_complete()
+            except Exception as e:  # noqa: BLE001
+                QtWidgets.QMessageBox.warning(dlg, tr("Popis obrázku"), str(e))
+                return
+            b_ai.setEnabled(False)
+            b_ai.setText(tr("🤖 Píšu…"))
+            proj = self.project
+
+            def done(text, err):
+                b_ai.setEnabled(True)
+                b_ai.setText(tr("🤖 Napsat popis AI"))
+                if err:
+                    QtWidgets.QMessageBox.warning(dlg, tr("Popis obrázku"), str(err))
+                else:
+                    ed.setPlainText(text)
+
+            run_bg(lambda: iai.scene_prompt(complete, source, proj, style), done, owner=dlg)
+
+        b_ai.clicked.connect(write_ai)
+        self._prompt_dialog = dlg  # pro testy
+        if dlg.exec() != QtWidgets.QDialog.Accepted:
             return
-        sc["prompt"], sc["prompt_for"] = text.strip(), self._prompt_kind()
-        if not sc["prompt"]:
-            sc.pop("prompt")
-            sc.pop("prompt_for")
+        items = self._draw_items()
+        if k >= len(items) or items[k] is not sc:
+            return  # mezitím se změnila kapitola
+        text = ed.toPlainText().strip()
+        if text:
+            sc["prompt"], sc["prompt_for"] = text, kind
+        else:
+            sc.pop("prompt", None)
+            sc.pop("prompt_for", None)
         self._draw_save(k)
+        if result["draw"]:
+            self.draw_items(all_missing=False)
 
     def _ai_complete(self):
         import app as core
@@ -504,14 +576,21 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         self.ch_list = QtWidgets.QListWidget()
         self.ch_list.setMaximumWidth(260)
         self.ch_list.currentRowChanged.connect(self.show_chapter)
-        sg.addWidget(self.ch_list, 0, 0, 2, 1)
+        sg.addWidget(self.ch_list, 0, 0, 3, 1)
         self.scene_list = QtWidgets.QListWidget()
         self.scene_list.setIconSize(QtCore.QSize(*THUMB))
         self.scene_list.setWordWrap(True)
         self.scene_list.setSpacing(2)
         self.scene_list.setMinimumHeight(220)
         self.scene_list.itemDoubleClicked.connect(lambda _it: self.pick_image())
+        self.scene_list.currentRowChanged.connect(self.show_scene)
         sg.addWidget(self.scene_list, 0, 1)
+        self.scene_info = QtWidgets.QPlainTextEdit()
+        self.scene_info.setReadOnly(True)
+        self.scene_info.setMaximumHeight(110)
+        self.scene_info.setToolTip(tr("Text scény z knihy – z něj AI napíše popis obrázku (✏ Popis… ho ukáže "
+                                      "a jde upravit)"))
+        sg.addWidget(self.scene_info, 1, 1)
         brow = QtWidgets.QHBoxLayout()
         self.b_image = QtWidgets.QPushButton(tr("🖼 Změnit obrázek…"))
         self.b_image.setToolTip(tr("Obrázek scény: z knihy, ze souboru, nebo titulní karta s názvem kapitoly"))
@@ -528,8 +607,8 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         for b in (self.b_image, self.b_add, self.b_del, self.b_reset, self.b_undo):
             brow.addWidget(b)
         brow.addStretch(1)
-        sg.addLayout(brow, 1, 1)
-        sg.addLayout(self._ai_row(cfg), 2, 0, 1, 2)
+        sg.addLayout(brow, 2, 1)
+        sg.addLayout(self._ai_row(cfg), 3, 0, 1, 2)
         sg.setColumnStretch(1, 1)
         bl.addWidget(sbox, 1)
 
@@ -691,6 +770,16 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
             it = QtWidgets.QListWidgetItem(self._thumb(s.get("image")), text)
             self.scene_list.addItem(it)
         self.scene_list.setCurrentRow(min(select, len(self.scenes) - 1))
+
+    def show_scene(self, k: int):
+        if not (0 <= k < len(self.scenes)) or not self.project:
+            self.scene_info.clear()
+            return
+        sc = self.scenes[k]
+        prompt = sc.get("prompt") if sc.get("prompt_for") == self._prompt_kind() else ""
+        self.scene_info.setPlainText(
+            tr("🖼 Popis obrázku: {}").format(prompt or tr("napíše AI z textu scény při kreslení"))
+            + "\n\n" + film.scene_text(self.project, self.ci, self.scenes, k))
 
     def _save(self, select: int = 0):
         self._undo_record()
