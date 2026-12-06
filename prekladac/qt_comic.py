@@ -448,17 +448,11 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
             return
         pages = comic.layout(self.panels)
         n = next((i for i, rows in enumerate(pages) if any(k in r for r in rows)), 0)
-        first = sum(len(r) for rows in pages[:n] for r in rows)
-        count = sum(len(r) for r in pages[n])
-        im = comic.render_pages(self.project, self.panels[first:first + count], start_number=n + 1)[0]
-        dlg = QtWidgets.QDialog(self)
-        dlg.setWindowTitle(tr("Náhled stránky {}").format(n + 1))
-        lay = QtWidgets.QVBoxLayout(dlg)
-        lb = QtWidgets.QLabel()
-        h = max(400, int(QtGui.QGuiApplication.primaryScreen().availableGeometry().height() * 0.8))
-        lb.setPixmap(_pixmap(im).scaledToHeight(h, Qt.SmoothTransformation))
-        lay.addWidget(lb)
+        dlg = ComicPreview(self, self.ci, n)
+        self._preview = dlg  # pro testy
         dlg.exec()
+        if dlg.ci == self.ci and dlg.first_panel() is not None:  # po zavření vybrat panel z poslední stránky
+            self.panel_list.setCurrentRow(dlg.first_panel())
 
     def start(self):
         if self.busy:
@@ -574,3 +568,82 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
             run_bg(work, done, owner=self)
 
         self.with_ffmpeg(go)
+
+
+class ComicPreview(QtWidgets.QDialog):
+    """Náhled stránek komiksu: ◀ ▶ (i šipky na klávesnici) listují stránkami, na konci kapitoly přejde na další."""
+
+    def __init__(self, page: ComicPage, ci: int, n: int):
+        super().__init__(page)
+        self.page, self.ci, self.n = page, ci, n
+        self.setWindowFlags(Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint
+                            | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint)
+        lay = QtWidgets.QVBoxLayout(self)
+        self.image = QtWidgets.QLabel()
+        self.image.setAlignment(Qt.AlignCenter)
+        lay.addWidget(self.image, 1)
+        row = QtWidgets.QHBoxLayout()
+        self.b_prev = QtWidgets.QPushButton(tr("◀ Předchozí"))
+        self.b_prev.clicked.connect(lambda: self.go(-1))
+        self.where = QtWidgets.QLabel()
+        self.where.setAlignment(Qt.AlignCenter)
+        self.b_next = QtWidgets.QPushButton(tr("Další ▶"))
+        self.b_next.clicked.connect(lambda: self.go(1))
+        b_close = QtWidgets.QPushButton(tr("Zavřít"))
+        b_close.clicked.connect(self.accept)
+        row.addWidget(self.b_prev)
+        row.addWidget(self.where, 1)
+        row.addWidget(self.b_next)
+        row.addWidget(b_close)
+        lay.addLayout(row)
+        for keys, d in (((Qt.Key_Left, Qt.Key_PageUp), -1), ((Qt.Key_Right, Qt.Key_PageDown, Qt.Key_Space), 1)):
+            for key in keys:
+                sc = QtGui.QShortcut(QtGui.QKeySequence(key), self)
+                sc.activated.connect(lambda d=d: self.go(d))
+        self.h = max(400, int(QtGui.QGuiApplication.primaryScreen().availableGeometry().height() * 0.8))
+        self.show_page()
+
+    def _panels(self, ci: int) -> list[dict]:
+        return self.page.panels if ci == self.page.ci else comic.panels_for(self.page.project, ci)
+
+    def _pages(self, ci: int):
+        return comic.layout(self._panels(ci))
+
+    def first_panel(self) -> int | None:
+        pages = self._pages(self.ci)
+        return pages[self.n][0][0] if 0 <= self.n < len(pages) else None
+
+    def _target(self, d: int):
+        """Sousední stránka (kapitola, stránka) – přes hranici kapitoly; None = dál nic není."""
+        ci, n = self.ci, self.n + d
+        chapters = len(self.page.project.get("chapters") or [])
+        while True:
+            pages = self._pages(ci)
+            if 0 <= n < len(pages):
+                return ci, n
+            ci += d
+            if not 0 <= ci < chapters:
+                return None
+            n = 0 if d > 0 else len(self._pages(ci)) - 1
+
+    def go(self, d: int):
+        t = self._target(d)
+        if t:
+            self.ci, self.n = t
+            self.show_page()
+
+    def show_page(self):
+        panels, pages = self._panels(self.ci), self._pages(self.ci)
+        if not pages:
+            self.image.setText(tr("Kapitola nemá žádné panely."))
+        else:
+            first = sum(len(r) for rows in pages[:self.n] for r in rows)
+            count = sum(len(r) for r in pages[self.n])
+            im = comic.render_pages(self.page.project, panels[first:first + count], start_number=self.n + 1)[0]
+            self.image.setPixmap(_pixmap(im).scaledToHeight(self.h, Qt.SmoothTransformation))
+        title = ab.chapter_texts(self.page.project)[self.ci][0]
+        self.where.setText(tr("Kapitola {} – {} · stránka {} z {}").format(self.ci + 1, title, self.n + 1,
+                                                                          max(1, len(pages))))
+        self.setWindowTitle(tr("Náhled komiksu – stránka {}").format(self.n + 1))
+        self.b_prev.setEnabled(self._target(-1) is not None)
+        self.b_next.setEnabled(self._target(1) is not None)

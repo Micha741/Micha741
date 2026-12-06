@@ -1962,6 +1962,24 @@ def test_comic_page_script_pictures_and_export(qapp, tmp_path, monkeypatch):
     assert page.panels[0].get("image")
     page.move_panel(1)
     assert page.panel_list.currentRow() == 1
+    for _ in range(6):                                              # víc panelů = víc stránek náhledu
+        page.add_panel()
+    seen = []
+
+    def browse():                                                   # 👁 Náhled: listování ◀ ▶
+        dlg = page._preview
+        seen.append(dlg.where.text())
+        assert not dlg.b_prev.isEnabled() and dlg.b_next.isEnabled()
+        dlg.b_next.click()
+        seen.append(dlg.where.text())
+        assert dlg.b_prev.isEnabled()
+        dlg.accept()
+
+    page.panel_list.setCurrentRow(0)
+    QtCore.QTimer.singleShot(0, browse)
+    page.preview()
+    assert "stránka 1 z 2" in seen[0] and "stránka 2 z 2" in seen[1]
+    assert page.panel_list.currentRow() > 0                         # vybraný panel z poslední stránky
     moved = []
     page.to_film = lambda: moved.append(True)
     page.make_film_scenes()

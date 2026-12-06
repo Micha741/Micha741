@@ -1361,6 +1361,8 @@ E += [
     ("🤖 Napsat popis AI", "🤖 Write description with AI", "🤖 Napísať popis AI", "🤖 Beschreibung mit KI schreiben"),
     ("🖌 Uložit a nakreslit", "🖌 Save and draw", "🖌 Uložiť a nakresliť", "🖌 Speichern und zeichnen"),
     ("🤖 Napsat popisy", "🤖 Write descriptions", "🤖 Napísať popisy", "🤖 Beschreibungen schreiben"),
+    ("◀ Předchozí", "◀ Previous", "◀ Predchádzajúca", "◀ Zurück"),
+    ("Další ▶", "Next ▶", "Ďalšia ▶", "Weiter ▶"),
     ("↶ Zpět", "↶ Undo", "↶ Späť", "↶ Rückgängig"),
     ("↷ Znovu", "↷ Redo", "↷ Znova", "↷ Wiederholen"),
     ("✂ Vyjmout", "✂ Cut", "✂ Vystrihnúť", "✂ Ausschneiden"),
