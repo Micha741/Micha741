@@ -60,6 +60,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.175 (6. 12. 2026)**
 - 💬 Komiks → 👁 Náhled: tlačítka ◀ Předchozí / Další ▶ (i šipky ← →, PageUp/PageDown, mezerník) listují stránkami bez zavírání okna, na konci kapitoly pokračují další kapitolou; nahoře je číslo kapitoly a stránka X z Y, okno jde maximalizovat. Po zavření se vybere panel ze stránky, na které jste skončili.
 - 🤖 Napsat popisy (Obrázkový film i Komiks): AI napíše popis obrázku ke všem scénám / panelům kapitoly, které ho ještě nemají – popis je hned vidět u scény (pod textem z knihy) i u panelu, jde upravit a pak stačí 🖌 Nakreslit chybějící. Výběr „popis píše“ (Claude, Gemini, OpenAI-kompatibilní, Ollama) je teď vidět i při kreslení přes Gemini.
 - 💬 Komiks: repliky postav se spolehlivěji dostanou do bublin. Když 🤖 Scénář pomocí AI dá rozhovor jen do rámečku vypravěče, program tu část rozdělí sám (repliky do bublin) a v záznamu na to upozorní; AI má navíc jasnější pokyn. Rozhovor s pomlčkami („– Kam jdeš? – zeptal se Hasan. – Do města, – odpověděla Kateřina.“) dá každou repliku správné postavě a pozná i pomlčku bez mezery („—Počkej!“) – platí i pro vícehlasou audioknihu.
