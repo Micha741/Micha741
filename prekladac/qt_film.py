@@ -4,6 +4,7 @@ Kapitola = jedno video MP4: obrázky z knihy s pomalým pohybem kamery, hlas vyp
 a titulky. Scény a jejich obrázky jde upravit; uloží se do knihy."""
 from __future__ import annotations
 
+import copy
 import io
 import os
 import threading
@@ -107,7 +108,8 @@ class AiDraw:
         cur = sc.get("prompt", "") if sc.get("prompt_for") == self._prompt_kind() else ""
         text, ok = QtWidgets.QInputDialog.getMultiLineText(
             self, tr("Popis obrázku"), tr("Co má být na obrázku (prázdné = popis napíše AI):")
-            + ("\n" + tr("Pro Stable Diffusion pište anglicky.") if self._prompt_kind() == "sd" else ""), cur)
+            + ("\n" + tr("Můžete psát česky – pro Stable Diffusion se popis před kreslením sám přeloží do "
+                          "angličtiny.") if self._prompt_kind() == "sd" else ""), cur)
         if not ok:
             return
         sc["prompt"], sc["prompt_for"] = text.strip(), self._prompt_kind()
@@ -211,6 +213,83 @@ class AiDraw:
         items[k].update({"image": name, "prompt": prompt, "prompt_for": self._prompt_kind()})
         cur = self._draw_current()
         self._draw_save(cur if cur >= 0 else k)
+
+
+class ItemEditMixin:
+    """↶ Zpět (i Ctrl+Z) a nabídka na pravém tlačítku myši pro seznam scén / panelů.
+    Stránka dodá: _list_widget(), _set_items(seznam), _image_actions(menu, k), _item_actions(menu, k), b_undo."""
+    UNDO_LIMIT = 30
+
+    def _edit_setup(self):
+        lst = self._list_widget()
+        lst.setContextMenuPolicy(Qt.CustomContextMenu)
+        lst.customContextMenuRequested.connect(self._context_menu)
+        sc = QtGui.QShortcut(QtGui.QKeySequence.Undo, lst)
+        sc.setContext(Qt.WidgetShortcut)
+        sc.activated.connect(self.undo)
+        self.b_undo.setToolTip(tr("Vrátit poslední změnu obrázků a scén (Ctrl+Z)"))
+        self.b_undo.clicked.connect(self.undo)
+        self._undo, self._snap = [], []
+        self.b_undo.setEnabled(False)
+
+    def _undo_reset(self):
+        self._undo = []
+        self._snap = copy.deepcopy(self._draw_items())
+        self._undo_buttons()
+
+    def _undo_record(self):
+        """Volá se před uložením změny: předchozí stav jde vrátit."""
+        cur = self._draw_items()
+        if cur != self._snap:
+            self._undo.append(self._snap)
+            del self._undo[:-self.UNDO_LIMIT]
+        self._snap = copy.deepcopy(cur)
+        self._undo_buttons()
+
+    def _undo_buttons(self):
+        self.b_undo.setEnabled(bool(self._undo) and not self.busy)
+
+    def undo(self):
+        if not self._undo or self.busy:
+            return
+        k = self._list_widget().currentRow()
+        items = self._undo.pop()
+        self._snap = copy.deepcopy(items)
+        self._set_items(items, max(0, min(k, len(items) - 1)))
+        self._undo_buttons()
+
+    def _image_menu(self, menu, k: int, none_text: str):
+        imgs = list((self.project.get("images") or {}).keys())
+        sub = menu.addMenu(tr("🖼 Obrázek z knihy"))
+        sub.setEnabled(bool(imgs))
+        for name in imgs:
+            sub.addAction(self._thumb(name), name).triggered.connect(lambda _=False, n=name: self._set_image(k, n))
+        menu.addAction(tr("📄 Ze souboru…"), lambda: self._image_from_file(k))
+        a = menu.addAction(none_text, lambda: self._set_image(k, None))
+        a.setEnabled(bool(self._draw_items()[k].get("image")))
+
+    def _context_menu(self, pos):
+        if self.busy or not self.project:
+            return
+        lst = self._list_widget()
+        it = lst.itemAt(pos)
+        if it is not None:
+            lst.setCurrentItem(it)
+        self.context_menu(lst.currentRow()).exec(lst.viewport().mapToGlobal(pos))
+
+    def context_menu(self, k: int) -> QtWidgets.QMenu:
+        menu = QtWidgets.QMenu(self)
+        if 0 <= k < len(self._draw_items()):
+            self._image_actions(menu, k)
+            menu.addAction(tr("🖌 Nakreslit AI"), lambda: self.draw_items(all_missing=False))
+            menu.addAction(tr("✏ Popis obrázku…"), self.edit_prompt)
+            menu.addSeparator()
+        self._item_actions(menu, k)
+        menu.addSeparator()
+        a = menu.addAction(tr("↶ Zpět"), self.undo)
+        a.setShortcut(QtGui.QKeySequence.Undo)
+        a.setEnabled(bool(self._undo))
+        return menu
 
 
 class PhotoFolderMixin:
@@ -379,7 +458,7 @@ class PhotoFilmBox(PhotoFolderMixin, QtWidgets.QGroupBox):
         run_bg(work, done, owner=self)
 
 
-class FilmPage(AiDraw, QtWidgets.QWidget):
+class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
 
     def __init__(self, win):
         super().__init__()
@@ -445,7 +524,8 @@ class FilmPage(AiDraw, QtWidgets.QWidget):
         self.b_reset = QtWidgets.QPushButton(tr("↺ Navrhnout znovu"))
         self.b_reset.setToolTip(tr("Scény podle obrázků v kapitole (nová scéna u každého obrázku a asi po minutě)"))
         self.b_reset.clicked.connect(self.reset_scenes)
-        for b in (self.b_image, self.b_add, self.b_del, self.b_reset):
+        self.b_undo = QtWidgets.QPushButton(tr("↶ Zpět"))
+        for b in (self.b_image, self.b_add, self.b_del, self.b_reset, self.b_undo):
             brow.addWidget(b)
         brow.addStretch(1)
         sg.addLayout(brow, 1, 1)
@@ -511,6 +591,7 @@ class FilmPage(AiDraw, QtWidgets.QWidget):
         run.addWidget(self.b_open)
         run.addWidget(self.b_start)
         bl.addLayout(run)
+        self._edit_setup()
         self.photo_box = PhotoFilmBox(win)
         outer.addWidget(self.photo_box)
         self.folder: Path | None = None
@@ -580,6 +661,7 @@ class FilmPage(AiDraw, QtWidgets.QWidget):
         self.ci = ci
         self.scenes = film.scenes_for(self.project, ci)
         self.fill_scenes()
+        self._undo_reset()
 
     def _thumb(self, name: str | None) -> QtGui.QIcon:
         title = ""
@@ -611,6 +693,7 @@ class FilmPage(AiDraw, QtWidgets.QWidget):
         self.scene_list.setCurrentRow(min(select, len(self.scenes) - 1))
 
     def _save(self, select: int = 0):
+        self._undo_record()
         film.save_scenes(self.project, self.ci, self.scenes)
         self.ed.dirty = True
         self.fill_scenes(select)
@@ -620,15 +703,27 @@ class FilmPage(AiDraw, QtWidgets.QWidget):
         if k < 0 or not self.project:
             return
         menu = QtWidgets.QMenu(self)
-        imgs = list((self.project.get("images") or {}).keys())
-        sub = menu.addMenu(tr("Obrázek z knihy"))
-        sub.setEnabled(bool(imgs))
-        for name in imgs:
-            a = sub.addAction(self._thumb(name), name)
-            a.triggered.connect(lambda _=False, n=name: self._set_image(k, n))
-        menu.addAction(tr("Ze souboru…"), lambda: self._image_from_file(k))
-        menu.addAction(tr("Titulní karta (bez obrázku)"), lambda: self._set_image(k, None))
+        self._image_actions(menu, k)
         menu.exec(QtGui.QCursor.pos())
+
+    # háčky pro ItemEditMixin
+    def _list_widget(self):
+        return self.scene_list
+
+    def _set_items(self, items: list[dict], select: int = 0):
+        self.scenes = items
+        film.save_scenes(self.project, self.ci, self.scenes)
+        self.ed.dirty = True
+        self.fill_scenes(select)
+
+    def _image_actions(self, menu, k: int):
+        self._image_menu(menu, k, tr("🗑 Odebrat obrázek (titulní karta)"))
+
+    def _item_actions(self, menu, k: int):
+        menu.addAction(tr("➕ Nová scéna…"), self.add_scene)
+        a = menu.addAction(tr("➖ Odebrat scénu"), self.remove_scene)
+        a.setEnabled(k > 0)
+        menu.addAction(tr("↺ Navrhnout znovu"), self.reset_scenes)
 
     def _set_image(self, k: int, name: str | None):
         self.scenes[k]["image"] = name
@@ -712,6 +807,7 @@ class FilmPage(AiDraw, QtWidgets.QWidget):
         for w in (self.b_draw, self.b_draw_all, self.b_prompt, self.b_add, self.b_del, self.b_reset, self.b_image,
                   self.ch_list):
             w.setEnabled(not on)
+        self._undo_buttons()
         self.b_start.setText(tr("⏹ Zastavit") if on else tr("🎬 Vytvořit obrázkový film"))
 
     # ------------------------------------------------------------ výroba

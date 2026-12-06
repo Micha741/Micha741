@@ -6,7 +6,8 @@ import os
 import threading
 from pathlib import Path
 
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6.QtCore import Qt
 
 import audiobook as ab
 import book_images
@@ -25,8 +26,20 @@ class AudiobookDialog(QtWidgets.QDialog):
         editor.store_current()
         proj = editor.project
         self.setWindowTitle(tr("Audiokniha – {}").format(editor.outline.get("title") or tr("kniha")))
-        self.resize(760, 700)
-        lay = QtWidgets.QVBoxLayout(self)
+        # na menší obrazovce posuvník, tlačítko Maximalizovat roztáhne okno na celou obrazovku
+        self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint | Qt.WindowMinimizeButtonHint)
+        screen = (parent or editor).screen() if (parent or editor) is not None else None
+        avail = (screen or QtGui.QGuiApplication.primaryScreen()).availableGeometry()
+        self.resize(min(760, avail.width() - 40), min(700, avail.height() - 80))
+        outer = QtWidgets.QVBoxLayout(self)
+        inner = QtWidgets.QWidget()
+        scroll = QtWidgets.QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+        scroll.setWidget(inner)
+        outer.addWidget(scroll, 1)
+        lay = QtWidgets.QVBoxLayout(inner)
+        lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(label("Každá kapitola se uloží jako jeden soubor MP3 (s názvem kapitoly, autorem, knihou "
                             "a obálkou) a k nim seznam skladeb .m3u – přehrajete v telefonu, v autě i v počítači.", "Hint"))
         vbox = QtWidgets.QGroupBox(tr("Hlas (vypravěč)"))
@@ -50,7 +63,7 @@ class AudiobookDialog(QtWidgets.QDialog):
         last = (editor.app_cfg or {}).get("audiobook_voice", "jirka")
         self.voice_buttons.get(last, self.voice_buttons["jirka"]).setChecked(True)
         lay.addWidget(vbox)
-        lay.addWidget(self._cast_box(proj))
+        lay.addWidget(self._cast_box(proj), 1)  # větší okno = víc řádků tabulky postav
         form = QtWidgets.QFormLayout()
         self.rate = QtWidgets.QDoubleSpinBox()
         self.rate.setRange(0.7, 1.5)
@@ -90,7 +103,7 @@ class AudiobookDialog(QtWidgets.QDialog):
         self.log = QtWidgets.QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumHeight(120)
-        lay.addWidget(self.log, 1)
+        lay.addWidget(self.log)
         bb = QtWidgets.QHBoxLayout()
         bb.addStretch(1)
         self.b_start = QtWidgets.QPushButton(tr("🎧 Namluvit"))
@@ -102,7 +115,7 @@ class AudiobookDialog(QtWidgets.QDialog):
         self.b_close.clicked.connect(self.reject)
         for b in (self.b_start, self.b_open, self.b_close):
             bb.addWidget(b)
-        lay.addLayout(bb)
+        outer.addLayout(bb)  # tlačítka vždy vidět, mimo posuvník
         self.update_info()
 
     # ------------------------------------------------------------ více hlasů

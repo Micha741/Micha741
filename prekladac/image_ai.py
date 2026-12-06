@@ -15,6 +15,7 @@ import base64
 import json
 import os
 import random
+import re
 import ssl
 import subprocess
 import sys
@@ -300,6 +301,42 @@ def gemini_scene_prompt(scene_text: str, project: dict, style: str) -> str:
             + f"\n\nText scény:\n{scene_text[:4000]}")
 
 
+# ------------------------------------------------------------------ překlad popisu pro Stable Diffusion
+CZECH_LETTERS = set("áčďéěíňóřšťúůýžÁČĎÉĚÍŇÓŘŠŤÚŮÝŽäôľĺŕÄÔĽĹŔ")
+CZECH_WORDS = {"je", "se", "na", "ve", "od", "pod", "nad", "ktery", "ktera", "ktere", "muz", "zena", "divka",
+               "chlapec", "les", "lese", "dum", "hrad", "noc", "stoji", "sedi", "drzi", "jde", "velky", "mala", "stary"}
+
+
+def needs_english(text: str) -> bool:
+    """Popis není anglicky (čeština, slovenština…) – Stable Diffusion rozumí jen angličtině."""
+    if any(c in CZECH_LETTERS for c in text):
+        return True
+    words = re.findall(r"[a-zA-Z]+", text.lower())
+    return bool(words) and sum(w in CZECH_WORDS for w in words) >= max(2, len(words) // 8)
+
+
+def to_english(text: str, log=print) -> str:
+    """Přeloží popis obrázku do angličtiny (Google Překladač zdarma). Bez internetu vrátí text beze změny."""
+    import free_engines
+
+    try:
+        out = free_engines.GoogleFreeEngine("angličtina")._translate_one(text).strip()
+    except Exception as e:  # noqa: BLE001
+        log(f"   ⚠ popis se nepodařilo přeložit do angličtiny ({e}) – kreslím s původním textem")
+        return text
+    return out or text
+
+
+def sd_prompt(prompt: str, log=print) -> str:
+    """Popis pro Stable Diffusion: když není anglicky, přeloží se (uživatel může psát česky)."""
+    if not needs_english(prompt):
+        return prompt
+    en = to_english(prompt, log)
+    if en != prompt:
+        log(f"   🌐 {en}")
+    return en
+
+
 def draw(prompt: str, engine: str, cfg: dict, log=print, cancel=None) -> tuple[bytes, str]:
     """Nakreslí obrázek zvolenou cestou a vrátí ho zmenšený pro knihu: (data, přípona)."""
     import book_images
@@ -309,7 +346,7 @@ def draw(prompt: str, engine: str, cfg: dict, log=print, cancel=None) -> tuple[b
         data, used = gemini_generate(prompt, g.get("api_key", ""), cfg.get("gemini_image_model", ""))
         cfg["gemini_image_model"] = used
     elif engine in SD_ASSET:
-        data = sd_generate(prompt, engine, cfg, log, cancel)
+        data = sd_generate(sd_prompt(prompt, log), engine, cfg, log, cancel)
     else:
         raise ImageError(f"Neznámý způsob kreslení: {engine}")
     return book_images.shrink(data)

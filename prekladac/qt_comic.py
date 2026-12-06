@@ -5,6 +5,7 @@ s replikami. Scénář panelů napíše AI, nebo program rozdělí text sám; jd
 nebo obrázky. Stejné obrázky bez bublin, s prolínáním, udělají obrázkový film."""
 from __future__ import annotations
 
+import copy
 import os
 import threading
 from pathlib import Path
@@ -18,10 +19,10 @@ import comic
 import film
 from i18n import tr
 from qt_common import bridge, label, run_bg
-from qt_film import THUMB, AiDraw, PhotoFolderMixin, _pixmap
+from qt_film import THUMB, AiDraw, ItemEditMixin, PhotoFolderMixin, _pixmap
 
 
-class ComicPage(AiDraw, PhotoFolderMixin, QtWidgets.QWidget):
+class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
     DRAW_WHAT = "panel"
     DRAW_WHAT_4 = "panel"
 
@@ -118,7 +119,8 @@ class ComicPage(AiDraw, PhotoFolderMixin, QtWidgets.QWidget):
             brow.addWidget(b)
         brow.addStretch(1)
         brow2 = QtWidgets.QHBoxLayout()
-        for b in (self.b_add, self.b_del, self.b_up, self.b_down, self.b_preview):
+        self.b_undo = QtWidgets.QPushButton(tr("↶ Zpět"))
+        for b in (self.b_add, self.b_del, self.b_up, self.b_down, self.b_preview, self.b_undo):
             brow2.addWidget(b)
         brow2.addStretch(1)
         pg.addLayout(brow, 2, 1)
@@ -167,6 +169,7 @@ class ComicPage(AiDraw, PhotoFolderMixin, QtWidgets.QWidget):
         run.addWidget(self.b_open)
         run.addWidget(self.b_start)
         bl.addLayout(run)
+        self._edit_setup()
         self.refresh()
 
     # ------------------------------------------------------------ kniha
@@ -214,6 +217,7 @@ class ComicPage(AiDraw, PhotoFolderMixin, QtWidgets.QWidget):
         self.ci = ci
         self.panels = comic.panels_for(self.project, ci)
         self.fill()
+        self._undo_reset()
 
     def _thumb(self, name: str | None) -> QtGui.QIcon:
         if name not in self._thumbs:
@@ -250,11 +254,13 @@ class ComicPage(AiDraw, PhotoFolderMixin, QtWidgets.QWidget):
         p["caption"], p["bubbles"] = comic.parse_panel_text(self.text.toPlainText())
         comic.save_panels(self.project, self.ci, self.panels)
         self.ed.dirty = True
+        self._snap = copy.deepcopy(self.panels)  # psaní textu vrací Ctrl+Z v textovém poli
         it = self.panel_list.item(k)
         text = comic.panel_text(p)
         it.setText(it.text().split("\n", 1)[0] + "\n" + (text[:160] + "…" if len(text) > 160 else text))
 
     def _save(self, select: int = 0):
+        self._undo_record()
         comic.save_panels(self.project, self.ci, self.panels)
         self.ed.dirty = True
         self.fill(select)
@@ -330,14 +336,31 @@ class ComicPage(AiDraw, PhotoFolderMixin, QtWidgets.QWidget):
         if k < 0 or not self.project:
             return
         menu = QtWidgets.QMenu(self)
-        imgs = list((self.project.get("images") or {}).keys())
-        sub = menu.addMenu(tr("Obrázek z knihy"))
-        sub.setEnabled(bool(imgs))
-        for name in imgs:
-            sub.addAction(self._thumb(name), name).triggered.connect(lambda _=False, n=name: self._set_image(k, n))
-        menu.addAction(tr("Ze souboru…"), lambda: self._image_from_file(k))
-        menu.addAction(tr("Bez obrázku"), lambda: self._set_image(k, None))
+        self._image_actions(menu, k)
         menu.exec(QtGui.QCursor.pos())
+
+    # háčky pro ItemEditMixin
+    def _list_widget(self):
+        return self.panel_list
+
+    def _set_items(self, items: list[dict], select: int = 0):
+        self.panels = items
+        comic.save_panels(self.project, self.ci, self.panels)
+        self.ed.dirty = True
+        self.fill(select)
+
+    def _image_actions(self, menu, k: int):
+        self._image_menu(menu, k, tr("🗑 Odebrat obrázek"))
+        menu.addAction(tr("📁 Fotky ze složky od tohoto panelu…"), self.photos_to_panels)
+
+    def _item_actions(self, menu, k: int):
+        menu.addAction(tr("➕ Nový panel za tímto"), self.add_panel)
+        ok = 0 <= k < len(self.panels)
+        for text, fn, on in ((tr("➖ Odebrat panel"), self.remove_panel, ok),
+                             (tr("⬆ Posunout výš"), lambda: self.move_panel(-1), ok and k > 0),
+                             (tr("⬇ Posunout níž"), lambda: self.move_panel(1), ok and k + 1 < len(self.panels))):
+            menu.addAction(text, fn).setEnabled(on)
+        menu.addAction(tr("👁 Náhled stránky"), self.preview).setEnabled(ok)
 
     def _set_image(self, k: int, name: str | None):
         self.panels[k]["image"] = name
@@ -395,6 +418,7 @@ class ComicPage(AiDraw, PhotoFolderMixin, QtWidgets.QWidget):
                   self.b_add, self.b_del, self.b_up, self.b_down, self.b_film, self.b_whisper, self.b_book,
                   self.ch_list, self.text):
             w.setEnabled(not on)
+        self._undo_buttons()
         self.b_start.setText(tr("⏹ Zastavit") if on else tr("💬 Uložit komiks"))
 
     def append(self, msg: str):
