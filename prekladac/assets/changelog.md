@@ -60,6 +60,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.167 (6. 12. 2026)**
 - 🎞 Záložka Komiks a film se jmenuje Média a umí i hotové věci: 🎧 Audiokniha (namluvit z knihy + otevřít hotovou audioknihu), 🎬 Obrázkový film, ✂ Hotový film a 💬 Komiks. U hotové audioknihy i filmu jde změnit pořadí a názvy kapitol, kapitolu odebrat, přehrát, namluvit / vytvořit znovu podle knihy, u audioknihy název, autora a obálku (uloží se do štítků MP3) a uložit vše jako jiný formát – audiokniha MP3, M4B s kapitolami (pro Apple Knihy a čtečky audioknih), M4A, Opus, FLAC nebo WAV, po kapitolách nebo jako jeden soubor; film MP4, MKV nebo WebM v původním či menším rozlišení, po kapitolách nebo jako jeden film s kapitolami, s titulky přibalenými nebo vypálenými do obrazu.
 - 💬 Komiks z knihy (Média → Komiks): stránky s panely – obrázek, žlutý rámeček s vyprávěním a bubliny s replikami postav (ocásek, střídavě vlevo a vpravo, písmo se zmenší, aby se text vešel). 🤖 Scénář pomocí AI zkrátí kapitolu do panelů, rozdělí repliky do bublin a popíše obrázky; ✂ Rozdělit bez AI dá vyprávění do rámečků a přímou řeč do bublin podle mluvčích. Text panelu jde upravit („Vypravěč: …“, „Marie: …“), panely přidat, odebrat a přesunout, 👁 Náhled ukáže stránku. Obrázky nakreslí AI (Stable Diffusion zdarma v počítači nebo Gemini), nebo jsou z knihy, ze souboru či 📁 z připravených fotek ve složce (postupně do panelů). Uloží se jako PDF, CBZ (čtečky komiksů) nebo obrázky PNG – s obálkou a titulní stránkou každé kapitoly.
 - 🎬 Film z obrázků komiksu: stejné obrázky bez bublin, s pohybem kamery a prolínáním – scény obrázkového filmu se nastaví podle panelů.
