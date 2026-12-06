@@ -204,7 +204,6 @@ def export_audio(ffmpeg: str, tracks: list[Track], titles: list[str], out_dir: P
     total = sum(t.seconds for t in tracks) or 0.0
     files: list[Path] = []
     with tempfile.TemporaryDirectory() as tmp:
-        cover_args: list[str] = []
         cover_path = None
         if cover and can_cover:
             cover_path = Path(tmp) / ("obalka.png" if cover[:4] == b"\x89PNG" else "obalka.jpg")

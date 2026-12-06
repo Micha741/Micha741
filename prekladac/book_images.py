@@ -38,6 +38,8 @@ def used_names(project: dict) -> set[str]:
         names.add(project["cover"])
     for v in ((project.get("film") or {}).get("scenes") or {}).values():  # obrázky vybrané jen pro film
         names.update(s["image"] for s in v.get("list") or [] if s.get("image"))
+    for v in ((project.get("comic") or {}).get("chapters") or {}).values():  # obrázky panelů komiksu
+        names.update(p["image"] for p in v.get("panels") or [] if p.get("image"))
     return names
 
 

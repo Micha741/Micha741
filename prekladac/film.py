@@ -477,3 +477,114 @@ def estimate_minutes(project: dict, chapters: list[int]) -> float:
     """Hrubý odhad délky filmu (asi 900 znaků za minutu řeči)."""
     return ab.count_chars(project, chapters) / 900
 
+
+
+# ------------------------------------------------------------------ obrázky z komiksu
+def scenes_from_comic(project: dict, ci: int) -> list[dict]:
+    """Scény z obrázků panelů komiksu (stejné obrázky bez bublin, s prolínáním).
+    Panel začíná v tom odstavci, kam podle podílu textu patří."""
+    import comic
+
+    _t, paras, _imgs = chapter_items(project, ci)
+    panels = comic.panels_for(project, ci)
+    if not paras or not panels:
+        return []
+    weights = [max(1, len(comic.panel_source_text(p).split())) for p in panels]
+    total_w, para_words = sum(weights), [len(p.split()) for p in paras]
+    total_p = sum(para_words) or 1
+    starts, acc = [], 0
+    for p in para_words:  # podíl textu před každým odstavcem
+        starts.append(acc / total_p)
+        acc += p
+    scenes, done = [], 0
+    for p, w in zip(panels, weights):
+        frac = done / total_w
+        done += w
+        if not p.get("image"):
+            continue
+        start = max(i for i, s in enumerate(starts) if s <= frac + 1e-9)
+        if scenes and start <= scenes[-1]["start"]:
+            if scenes[-1]["start"] + 1 >= len(paras):
+                continue  # víc obrázků než odstavců – zbytek se nevejde
+            start = scenes[-1]["start"] + 1
+        scenes.append({"start": start, "image": p["image"]})
+    if scenes:
+        scenes[0]["start"] = 0
+    return scenes
+
+
+# ------------------------------------------------------------------ film z hotové audioknihy a fotek
+MIN_PHOTO = 3.0  # s – kratší kousek fotky na začátku či konci souboru se nepoužije
+IMAGE_EXT = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
+
+
+def _natural(p: Path):
+    return [int(x) if x.isdigit() else x.lower() for x in re.split(r"(\d+)", p.name)]
+
+
+def list_photos(folder: str | Path) -> list[Path]:
+    """Obrázky ve složce v přirozeném pořadí (foto2 před foto10)."""
+    return sorted((p for p in Path(folder).iterdir() if p.suffix.lower() in IMAGE_EXT and p.is_file()),
+                  key=_natural)
+
+
+def split_photos(durations: list[float], photos: int) -> list[list[tuple[int, float]]]:
+    """Fotky rovnoměrně po celé délce audioknihy → pro každý soubor [(číslo fotky, sekund)].
+    Když je fotek méně než souborů, opakují se."""
+    total = sum(durations)
+    if not total or not photos:
+        return [[] for _ in durations]
+    step = total / photos
+    out, t0 = [], 0.0
+    for d in durations:
+        a, b = t0, t0 + d
+        part = []
+        j = min(photos - 1, int(a / step))
+        while j < photos and j * step < b - 1e-6:
+            s, e = max(a, j * step), min(b, (j + 1) * step)
+            if e - s > 1e-3:
+                part.append((j, e - s))
+            j += 1
+        while len(part) > 1 and min(x[1] for x in part) < MIN_PHOTO:  # krátký zbytek fotky přidat sousední
+            i = min(range(len(part)), key=lambda i: part[i][1])
+            n = i - 1 if i else 1
+            part[n] = (part[n][0], part[n][1] + part[i][1])
+            del part[i]
+        out.append(part or [(min(photos - 1, int(a / step)), d)])
+        t0 = b
+    return out
+
+
+def photo_film(ffmpeg: str, tracks, photos: list[Path], out_dir: str | Path, size=(1280, 720), book: str = "",
+               segments=None, log=print, progress=lambda f: None, cancel=None) -> list[Path]:
+    """Hotová audiokniha (media.Track) + fotky → video ke každému souboru: fotky s pohybem kamery a prolínáním.
+    segments(track) → [(začátek s, konec s, text)] přidá titulky (přepis Whisper), jinak bez titulků."""
+    if not photos:
+        raise FilmError("Ve složce nejsou žádné obrázky.")
+    if not tracks:
+        raise FilmError("Audiokniha nemá žádné soubory.")
+    folder = Path(out_dir) / f"{ab.safe_name(book or 'Audiokniha')} – film"
+    folder.mkdir(parents=True, exist_ok=True)
+    src_size = (round(size[0] * SOURCE_SCALE), round(size[1] * SOURCE_SCALE))
+    plan = split_photos([t.seconds for t in tracks], len(photos))
+    files = []
+    for k, (t, part) in enumerate(zip(tracks, plan)):
+        if cancel is not None and cancel.is_set():
+            raise ab.AudiobookError("Zastaveno.")
+        log(f"🎬 {k + 1}/{len(tracks)}: {t.title} ({len(part)} obrázků)")
+        pics = [scene_picture(photos[j].read_bytes(), src_size) for j, _s in part]
+        counts = [max(1, round(s * FPS)) for _j, s in part]
+        counts[-1] = max(1, round(t.seconds * FPS) - sum(counts[:-1]))
+        out = folder / f"{k + 1:02d} {ab.safe_name(t.title)}.mp4"
+        srt = None
+        if segments is not None:
+            segs = segments(t)
+            if segs:
+                srt = out.with_suffix(".srt")
+                srt.write_text(srt_from_marks([(i, a, b, x) for i, (a, b, x) in enumerate(segs)]), encoding="utf-8")
+        encode_video(ffmpeg, out, size, frames_for(pics, counts, size), Path(t.path), srt, t.title, cancel, log,
+                     lambda f, k=k: progress((k + f) / len(tracks)), sum(counts))
+        files.append(out)
+        log(f"   ✓ {out.name} ({out.stat().st_size / 1e6:.1f} MB)")
+    progress(1.0)
+    return files

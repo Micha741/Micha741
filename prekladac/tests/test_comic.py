@@ -1,0 +1,112 @@
+"""Komiks: scénář panelů (bez AI i s AI), text panelu, rozvržení stránek, uložení PDF/CBZ/PNG a scény filmu."""
+
+import sys
+import zipfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import book_images  # noqa: E402
+import comic  # noqa: E402
+import film  # noqa: E402
+from test_film import _img, book  # noqa: E402
+
+
+def test_auto_panels_split_narration_and_speech():
+    paras = ["Bylo jednou malé město u řeky, kde žila Marie se svým psem a celé dny chodila lesem a po loukách.",
+             "„Pojď sem,“ řekla Marie. „Musíme domů.“", "Pes zaštěkal.", "„Hned jdu!“ zavolal Petr."]
+    panels = comic.auto_panels(paras, {"Marie": {"gender": "f"}, "Petr": {"gender": "m"}})
+    assert panels[0]["caption"].startswith("Bylo jednou")
+    assert panels[0]["bubbles"] == [{"who": "Marie", "text": "Pojď sem. Musíme domů."}]  # jedna bublina, bez „řekla“
+    assert panels[1] == {"caption": "Pes zaštěkal.", "bubbles": [{"who": "Petr", "text": "Hned jdu!"}],
+                         "image": None}
+    long = comic.auto_panels([("Věta má pět slov. " * 30).strip()], {})
+    assert len(long) > 1 and all(len(p["caption"].split()) <= comic.PANEL_WORDS for p in long)
+
+
+def test_panel_text_roundtrip():
+    p = {"caption": "Ráno.", "bubbles": [{"who": "Marie", "text": "Ahoj!"}, {"who": "", "text": "Kdo je tam?"}]}
+    text = comic.panel_text(p)
+    assert text == "Vypravěč: Ráno.\nMarie: Ahoj!\n?: Kdo je tam?"
+    assert comic.parse_panel_text(text) == (p["caption"], p["bubbles"])
+    assert comic.parse_panel_text("jen text bez jména") == ("jen text bez jména", [])
+
+
+def test_saved_script_until_text_changes():
+    p, a, _b = book()
+    p["chapters"][0]["html"] = ""                                   # obrázek už jen v komiksu
+    first = comic.panels_for(p, 0)
+    assert first and all(x["image"] is None for x in first)
+    comic.save_panels(p, 0, [{"caption": "Můj panel", "bubbles": [], "image": a}])
+    assert comic.panels_for(p, 0)[0]["caption"] == "Můj panel"
+    assert a in book_images.used_names(p)                         # obrázek komiksu se nesmaže
+    p["chapters"][0]["text"] += "\n\nNový odstavec."
+    assert comic.panels_for(p, 0)[0]["caption"] != "Můj panel"
+
+
+def test_ai_panels_with_style_prompt():
+    p, _a, _b = book()
+    calls = []
+
+    def complete(system, user, schema, max_tokens):
+        calls.append(user)
+        return {"panels": [{"caption": "Petr vejde.", "bubbles": [{"who": "Petr", "text": "Ahoj!"}],
+                            "prompt": "a boy enters a room"}, {"caption": "", "bubbles": [], "prompt": ""}]}
+
+    panels = comic.ai_panels(["Odstavec. " * 200, "Druhý. " * 200], p, complete, "Komiks", log=lambda m: None)
+    assert len(calls) == 1 and "Zkušební kniha" in calls[0]
+    assert len(panels) == 1 and panels[0]["prompt_for"] == "sd" and panels[0]["prompt"].endswith("a boy enters a room")
+    many = comic.ai_panels(["x " * 4000] * 3, p, complete, "", log=lambda m: None)
+    assert len(calls) == 4 and len(many) == 3                       # dlouhá kapitola po částech
+
+
+def test_layout_rows_and_pages():
+    short = {"caption": "Krátce.", "bubbles": []}
+    wide = {"caption": "slovo " * 50, "bubbles": []}
+    assert comic.layout([short] * 4) == [[[0, 1], [2, 3]]]
+    assert comic.layout([short, wide, short]) == [[[0], [1], [2]]]
+    assert len(comic.layout([short] * 13)) == 3                    # 3 řady po 2 panelech na stránku
+
+
+def test_pages_and_formats(tmp_path):
+    p, a, _b = book()
+    comic.save_panels(p, 0, [{"caption": "Začátek příběhu.", "bubbles": [{"who": "Petr", "text": "Ahoj!"}],
+                              "image": a}, {"caption": "", "bubbles": [{"who": "", "text": "Kdo je tam?" * 30}],
+                                            "image": None}])
+    pages = comic.book_pages(p, [0], size=(400, 566), log=lambda m: None)
+    assert len(pages) == 3 and pages[2].size == (400, 566)          # obálka, titulní stránka, panely
+    assert pages[2].getpixel((60, 120))[0] > 150                     # červený obrázek panelu
+    pdf = comic.save(pages, tmp_path / "k", "pdf", "Kniha")
+    assert pdf.read_bytes().startswith(b"%PDF")
+    cbz = comic.save(pages, tmp_path / "k", "cbz", "Kniha", "Autor")
+    with zipfile.ZipFile(cbz) as z:
+        assert z.namelist() == ["001.jpg", "002.jpg", "003.jpg", "ComicInfo.xml"]
+        assert b"<PageCount>3</PageCount>" in z.read("ComicInfo.xml")
+    folder = comic.save(pages, tmp_path / "k", "png", "Kniha")
+    assert sorted(x.name for x in folder.iterdir()) == ["001.png", "002.png", "003.png"]
+
+
+def test_film_scenes_from_comic_pictures():
+    p, a, b = book()
+    _t, paras, _i = film.chapter_items(p, 0)
+    comic.save_panels(p, 0, [{"caption": paras[0], "bubbles": [], "image": a},
+                             {"caption": "bez obrázku", "bubbles": [], "image": None},
+                             {"caption": paras[1], "bubbles": [], "image": b}])
+    scenes = film.scenes_from_comic(p, 0)
+    assert scenes[0] == {"start": 0, "image": a} and scenes[1]["image"] == b and scenes[1]["start"] >= 1
+    comic.save_panels(p, 0, [{"caption": "x", "bubbles": [], "image": None}])
+    assert film.scenes_from_comic(p, 0) == []
+
+
+def test_photos_spread_over_audiobook():
+    assert film.split_photos([60, 60], 4) == [[(0, 30.0), (1, 30.0)], [(2, 30.0), (3, 30.0)]]
+    assert film.split_photos([10, 10, 10], 1) == [[(0, 10.0)], [(0, 10.0)], [(0, 10.0)]]
+    parts = film.split_photos([31, 29], 3)                           # krátký zbytek fotky se přidá sousední
+    assert all(s >= film.MIN_PHOTO for part in parts for _j, s in part)
+    assert abs(sum(s for part in parts for _j, s in part) - 60) < 1e-6
+
+
+def test_list_photos_natural_order(tmp_path):
+    for n in ("f10.jpg", "f2.png", "f1.JPG", "pozn.txt"):
+        (tmp_path / n).write_bytes(_img((1, 2, 3), (10, 10)) if n != "pozn.txt" else b"x")
+    assert [x.name for x in film.list_photos(tmp_path)] == ["f1.JPG", "f2.png", "f10.jpg"]

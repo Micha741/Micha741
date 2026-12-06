@@ -1,5 +1,5 @@
 """Levý panel → 🎞 Média: audioknihy a obrázkové filmy – výroba z knihy i úpravy hotových (pořadí, názvy,
-odebrání, obálka, namluvit / vytvořit kapitolu znovu) a uložení do jiných formátů. Komiks připravujeme."""
+odebrání, obálka, namluvit / vytvořit kapitolu znovu) a uložení do jiných formátů; komiks s bublinami (PDF, CBZ, obrázky)."""
 from __future__ import annotations
 
 import os
@@ -14,6 +14,7 @@ import film
 import media
 from i18n import tr
 from qt_common import bridge, label, run_bg
+from qt_comic import ComicPage
 from qt_film import FilmPage
 
 
@@ -513,6 +514,7 @@ class MediaPage(QtWidgets.QWidget):
         # ---------- obrázkový film
         self.film = FilmPage(win)
         self.film.on_done = lambda folder: self.video_panel.load(folder)
+        self.film.photo_box.on_done = lambda folder: self.video_panel.load(folder)
         self.tabs.addTab(self.film, tr("🎬 Obrázkový film"))
         vw = QtWidgets.QWidget()
         vl = QtWidgets.QVBoxLayout(vw)
@@ -525,21 +527,19 @@ class MediaPage(QtWidgets.QWidget):
         self.tabs.addTab(_scroll(vw), tr("✂ Hotový film"))
 
         # ---------- komiks
-        cw = QtWidgets.QWidget()
-        cl = QtWidgets.QVBoxLayout(cw)
-        cl.addWidget(label("💬 Komiks připravujeme: stránky s obrázky scén (kreslí je AI jako u filmu) a bublinami "
-                           "s replikami postav. Hotový komiks tady půjde upravit a uložit jako PDF, CBZ (čtečky "
-                           "komiksů) nebo obrázky.", "Hint"))
-        cl.addStretch(1)
-        self.tabs.addTab(cw, tr("💬 Komiks"))
+        self.comic = ComicPage(win)
+        self.comic.to_film = lambda: (self.tabs.setCurrentWidget(self.film), self.film.refresh())
+        self.tabs.addTab(self.comic, tr("💬 Komiks"))
         self.refresh()
 
     @property
     def busy(self) -> bool:
-        return self.film.busy or self.audio_panel.busy or self.video_panel.busy
+        return (self.film.busy or self.film.photo_box.busy or self.comic.busy or self.audio_panel.busy
+                or self.video_panel.busy)
 
     def refresh(self):
         self.film.refresh()
+        self.comic.refresh()
         ed = getattr(self.win, "editor", None)
         has = bool(ed is not None and ed.project.get("chapters"))
         self.b_audio.setEnabled(has)
