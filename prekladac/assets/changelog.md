@@ -60,6 +60,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.161 (6. 12. 2026)**
 - 🎧 Vícehlasá audiokniha (okno knihy → Audiokniha → „Postavy v dialozích jinými hlasy“): vypravěč čte text, postavy svoje repliky – mužské jedním hlasem, ženské druhým, každá postava může mít i vlastní hlas (Jirka, Vlasta, Antonín, Chirp 3 HD, vlastní hlas Piper). Kdo mluví, pozná program podle uvozovací věty („zeptala se Marie“, „řekl“ / „řekla“) a střídání v rozhovoru; tlačítko 🤖 Určit mluvčí pomocí AI (Claude, Gemini, OpenAI-kompatibilní, Ollama) přiřadí postavu ke každé replice. Postavy se načtou z osnovy knihy (Napsat knihu), u ostatních knih je najde 🔍 Najít postavy. Hlasitost a formát různých hlasů se srovnají; ▶ Ukázka s postavami přehraje první rozhovor. Nastavení i výsledek AI se uloží do knihy.
 
 **1.0.159 (5. 12. 2026)**
