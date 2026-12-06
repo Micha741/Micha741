@@ -1,0 +1,115 @@
+"""Kreslení AI: Stable Diffusion (stable-diffusion.cpp), Gemini, popis scény a stahování modelu."""
+import base64
+import http.server
+import io
+import os
+import stat
+import sys
+import threading
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import image_ai as iai  # noqa: E402
+
+
+def png(color=(10, 120, 200), size=(64, 36)) -> bytes:
+    from PIL import Image
+
+    b = io.BytesIO()
+    Image.new("RGB", size, color).save(b, "PNG")
+    return b.getvalue()
+
+
+def test_sd_command_turbo_and_cpu(tmp_path):
+    cmd = iai.sd_command(Path("sd-cli.exe"), Path("m/sd_turbo.safetensors"), "a cat", tmp_path / "o.png", "sd-cpu", 7)
+    s = " ".join(cmd)
+    assert "-p a cat" in s and "--steps 4" in s and "--cfg-scale 1.0" in s and "-s 7" in s and "-t " in s
+    assert "-W 768 -H 448" in s and "-n " in s
+    cmd = iai.sd_command(Path("sd-cli.exe"), Path("m/dreamshaper.safetensors"), "x", tmp_path / "o.png", "sd-gpu", 1)
+    assert "--steps 24" in " ".join(cmd) and "-t" not in cmd
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="falešný sd-cli je shellový skript")
+def test_sd_generate_runs_program(tmp_path, monkeypatch):
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    exe = iai.sd_dir() / "sd-cpu" / "sd-master-x-bin-win-cpu-x64" / "sd-cli"
+    exe.parent.mkdir(parents=True)
+    src = tmp_path / "hotovo.png"
+    src.write_bytes(png())
+    exe.write_text(f'#!/bin/sh\nwhile [ "$1" != "-o" ]; do shift; done\ncp "{src}" "$2"\necho hotovo\n')
+    exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+    model = iai.model_path()
+    model.parent.mkdir(parents=True)
+    model.write_bytes(b"x")
+    assert iai.sd_generate("a cat", "sd-cpu", {}) == png()
+    data, ext = iai.draw("a cat", "sd-cpu", {})
+    assert ext in ("jpg", "png") and data
+    exe.write_text("#!/bin/sh\necho 'ggml_vulkan: no device'\nexit 1\n")
+    with pytest.raises(iai.ImageError, match="no device"):
+        iai.sd_generate("a cat", "sd-cpu", {})
+
+
+def test_gemini_draws_and_replaces_retired_model(monkeypatch):
+    import free_engines
+
+    calls = []
+
+    def fake(url, **kw):
+        calls.append(url)
+        if url.endswith("/models?pageSize=1000"):
+            return {"models": [{"name": "models/gemini-9-flash-image", "supportedGenerationMethods": ["generateContent"]},
+                               {"name": "models/gemini-9-flash", "supportedGenerationMethods": ["generateContent"]}]}
+        if "gemini-2.5-flash-image" in url:
+            raise free_engines.EngineError("Gemini: adresa nebo model nenalezen (HTTP 404).")
+        assert kw["data"]["generationConfig"]["responseModalities"] == ["IMAGE"]
+        return {"candidates": [{"content": {"parts": [{"text": "Tady je"}, {"inlineData": {
+            "mimeType": "image/png", "data": base64.b64encode(png()).decode()}}]}}]}
+
+    monkeypatch.setattr(free_engines, "http_json", fake)
+    cfg = {"engines": {"gemini": {"api_key": "k"}}}
+    data, _ext = iai.draw("Nakresli kočku", "gemini", cfg)
+    assert data and cfg["gemini_image_model"] == "gemini-9-flash-image" and len(calls) == 3
+    with pytest.raises(iai.ImageError, match="klíč"):
+        iai.gemini_generate("x", "")
+
+
+def test_scene_prompt_uses_characters_and_style():
+    seen = {}
+
+    def complete(system, user, schema, max_tokens):
+        seen["user"] = user
+        return {"prompt": "a girl with red braids in a dark forest at night"}
+
+    proj = {"outline": {"title": "Les", "characters": [{"name": "Rozárka", "description": "dívka s rudými copy"}]}}
+    p = iai.scene_prompt(complete, "Rozárka šla lesem.", proj, "Komiks")
+    assert p.startswith("comic book art") and "red braids" in p and "rudými copy" in seen["user"]
+    g = iai.gemini_scene_prompt("Rozárka šla lesem.", proj, "Akvarel")
+    assert "Rozárka šla lesem." in g and "rudými copy" in g and "žádný text" in g
+
+
+def test_download_resumes(tmp_path):
+    blob = os.urandom(3_000_000)
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            start = int(self.headers.get("Range", "bytes=0-")[6:].split("-")[0] or 0)
+            self.send_response(206 if start else 200)
+            self.send_header("Content-Length", str(len(blob) - start))
+            self.end_headers()
+            self.wfile.write(blob[start:])
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        dst = tmp_path / "m" / "model.safetensors"
+        dst.parent.mkdir()
+        (dst.parent / "model.safetensors.part").write_bytes(blob[:1_000_000])   # přerušené stahování
+        iai.download_file(f"http://127.0.0.1:{srv.server_port}/m", dst, log=lambda m: None)
+        assert dst.read_bytes() == blob and not (dst.parent / "model.safetensors.part").exists()
+    finally:
+        srv.shutdown()

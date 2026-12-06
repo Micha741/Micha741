@@ -1792,3 +1792,50 @@ def test_film_page_scenes_and_video(qapp, tmp_path, monkeypatch):
     assert (tmp_path / "Zkušební kniha – film" / "01 Začátek.mp4").is_file() and film_sizes
     ed.dirty = False
     win.close()
+
+
+def test_film_page_draws_missing_pictures(qapp, tmp_path, monkeypatch):
+    """Komiks a film → 🖌 Nakreslit chybějící: AI napíše popis, Stable Diffusion / Gemini nakreslí, obrázek do scény."""
+    import image_ai as iai
+    import qt_main
+    import test_film as tf
+    from qt_editor import BookEditor
+
+    win = qt_main.MainWindow()
+    proj, a, b = tf.book()
+    proj.update({"language": "čeština", "words": 1000})
+    ed = BookEditor(proj, tmp_path / "f.kniha.json", None, text_assist={}, save_options=lambda: None, app_cfg=win.cfg)
+    win.show_editor(ed)
+    win.nav.setCurrentRow(win.FILM_ROW)
+    page = win.film_page
+    drawn = []
+    monkeypatch.setattr(iai, "draw", lambda prompt, engine, cfg, log=None, cancel=None: (
+        drawn.append((prompt, engine)), (tf._img((0, 200, 0), (96, 54)), "jpg"))[1])
+    monkeypatch.setattr(page, "_confirm_downloads", lambda engine: True)
+    monkeypatch.setattr(page, "_ai_complete", lambda: (lambda s, u, schema, m: {"prompt": "a forest"}))
+    page.draw_engine.setCurrentIndex(page.draw_engine.findData("sd-cpu"))
+    page.style.setCurrentText("Komiks")
+    assert page.prompt_service.isVisibleTo(page)
+    page.draw_scenes(all_missing=True)
+    for _ in range(500):
+        qapp.processEvents()
+        if not page.busy:
+            break
+        QtCore.QThread.msleep(10)
+    qapp.processEvents()
+    assert drawn == [("comic book art, bold ink outlines, flat vivid colors, dynamic composition, a forest", "sd-cpu")]
+    sc = ed.project["film"]["scenes"]["0"]["list"][0]
+    assert sc["image"] not in (a, b) and sc["image"] in ed.project["images"] and sc["prompt_for"] == "sd"
+    page.draw_engine.setCurrentIndex(page.draw_engine.findData("gemini"))   # Gemini: popis z českého textu
+    assert not page.prompt_service.isVisibleTo(page)
+    page.scene_list.setCurrentRow(1)
+    page.draw_scenes(all_missing=False)
+    for _ in range(500):
+        qapp.processEvents()
+        if not page.busy:
+            break
+        QtCore.QThread.msleep(10)
+    assert drawn[-1][1] == "gemini" and "Druhý odstavec" in drawn[-1][0]
+    assert win.cfg["draw_engine"] == "gemini" and win.cfg["draw_style"] == "Komiks"
+    ed.dirty = False
+    win.close()

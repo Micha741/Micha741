@@ -99,6 +99,19 @@ def scenes_for(project: dict, ci: int) -> list[dict]:
     return default_scenes(paras, images, project.get("cover"))
 
 
+def scene_text(project: dict, ci: int, scenes: list[dict], k: int) -> str:
+    """Text scény k (odstavce od jejího začátku po začátek další scény)."""
+    _t, paras, _i = chapter_items(project, ci)
+    end = scenes[k + 1]["start"] if k + 1 < len(scenes) else len(paras)
+    return "\n\n".join(paras[scenes[k]["start"]:end])
+
+
+def needs_picture(scenes: list[dict], k: int) -> bool:
+    """Scéna bez vlastního obrázku: titulní karta, nebo jen drží obrázek předchozí scény."""
+    img = scenes[k].get("image")
+    return not img or (k > 0 and img == scenes[k - 1].get("image"))
+
+
 def save_scenes(project: dict, ci: int, scenes: list[dict]) -> None:
     _t, paras, _i = chapter_items(project, ci)
     scenes = sorted(scenes, key=lambda s: s["start"])

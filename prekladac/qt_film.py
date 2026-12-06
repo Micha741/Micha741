@@ -10,11 +10,13 @@ import threading
 from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6.QtCore import Qt
 
 import audiobook as ab
 import book_images
 import cast as cs
 import film
+import image_ai as iai
 from i18n import tr
 from qt_common import bridge, label, run_bg
 
@@ -91,6 +93,7 @@ class FilmPage(QtWidgets.QWidget):
             brow.addWidget(b)
         brow.addStretch(1)
         sg.addLayout(brow, 1, 1)
+        sg.addLayout(self._ai_row(cfg), 2, 0, 1, 2)
         sg.setColumnStretch(1, 1)
         bl.addWidget(sbox, 1)
 
@@ -101,6 +104,8 @@ class FilmPage(QtWidgets.QWidget):
             self.voice.addItem(f"{v['name']} – {tr(v['info'])}", key)
         self.voice.setCurrentIndex(max(0, self.voice.findData(cfg.get("audiobook_voice", "jirka"))))
         vrow = QtWidgets.QHBoxLayout()
+        self.voice.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.voice.setMinimumContentsLength(20)
         vrow.addWidget(self.voice, 1)
         self.multi = QtWidgets.QCheckBox(tr("postavy v dialozích jinými hlasy"))
         self.multi.setToolTip(tr("Hlasy postav se nastavují v okně knihy → Kniha → 🎧 Audiokniha"))
@@ -138,8 +143,7 @@ class FilmPage(QtWidgets.QWidget):
         self.log.setMaximumHeight(110)
         bl.addWidget(self.log)
         run = QtWidgets.QHBoxLayout()
-        run.addWidget(label("Připravujeme: 🖌 obrázky kreslené AI zdarma ve vašem počítači (Stable Diffusion) "
-                            "a 💬 komiks s bublinami.", "Hint"), 1)
+        run.addWidget(label("Připravujeme: 💬 komiks s bublinami.", "Hint"), 1)
         self.b_open = QtWidgets.QPushButton(tr("📂 Otevřít složku"))
         self.b_open.setVisible(False)
         self.b_open.clicked.connect(self.open_folder)
@@ -313,6 +317,188 @@ class FilmPage(QtWidgets.QWidget):
         self.scenes = film.default_scenes(paras, images, self.project.get("cover"))
         self._save()
 
+    # ------------------------------------------------------------ kreslení AI
+    SERVICES = {"Claude": "claude", "Google Gemini": "gemini", "OpenAI-kompatibilní": "openai",
+                "Ollama (v počítači)": "ollama"}
+
+    def _ai_row(self, cfg) -> QtWidgets.QVBoxLayout:
+        box = QtWidgets.QVBoxLayout()
+        row = QtWidgets.QHBoxLayout()
+        box.addLayout(row)
+        row.addWidget(QtWidgets.QLabel(tr("🖌 Kreslit AI:")))
+        self.draw_engine = QtWidgets.QComboBox()
+        for key, (text, tip) in iai.ENGINES.items():
+            self.draw_engine.addItem(tr(text), key)
+            self.draw_engine.setItemData(self.draw_engine.count() - 1, tr(tip), Qt.ToolTipRole)
+        self.draw_engine.setCurrentIndex(max(0, self.draw_engine.findData(cfg.get("draw_engine", "sd-gpu"))))
+        self.draw_engine.currentIndexChanged.connect(self._engine_changed)
+        self.draw_engine.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.draw_engine.setMinimumContentsLength(22)  # okno se vejde i na menší obrazovku
+        row.addWidget(self.draw_engine)
+        self.style = QtWidgets.QComboBox()
+        self.style.addItems(list(iai.STYLES))
+        self.style.setCurrentText(cfg.get("draw_style", "Knižní ilustrace"))
+        self.style.setToolTip(tr("Styl obrázků – pro celou knihu stejný, ať obrázky k sobě ladí"))
+        row.addWidget(self.style)
+        self.prompt_label = QtWidgets.QLabel(tr("popis píše:"))
+        row.addWidget(self.prompt_label)
+        self.prompt_service = QtWidgets.QComboBox()
+        for text, key in self.SERVICES.items():
+            self.prompt_service.addItem(text, key)
+        self.prompt_service.setCurrentIndex(max(0, self.prompt_service.findData(
+            cfg.get("draw_prompt_service") or cfg.get("book_service", "claude"))))
+        self.prompt_service.setToolTip(tr("AI, která z textu scény napíše anglický popis obrázku pro Stable "
+                                          "Diffusion (Ollama = zdarma v počítači)"))
+        row.addWidget(self.prompt_service)
+        self.b_prompt = QtWidgets.QPushButton(tr("✏ Popis…"))
+        self.b_prompt.setToolTip(tr("Upravit popis obrázku zvolené scény (prázdný = napíše ho AI)"))
+        self.b_prompt.clicked.connect(self.edit_prompt)
+        self.b_draw = QtWidgets.QPushButton(tr("🖌 Nakreslit scénu"))
+        self.b_draw.setToolTip(tr("Nakreslí obrázek zvolené scény (znovu = jiný obrázek)"))
+        self.b_draw.clicked.connect(lambda: self.draw_scenes(all_missing=False))
+        self.b_draw_all = QtWidgets.QPushButton(tr("🖌 Nakreslit chybějící"))
+        self.b_draw_all.setToolTip(tr("Nakreslí obrázky všem scénám kapitoly, které nemají vlastní obrázek"))
+        self.b_draw_all.clicked.connect(lambda: self.draw_scenes(all_missing=True))
+        row.addStretch(1)
+        row2 = QtWidgets.QHBoxLayout()
+        box.addLayout(row2)
+        for w in (self.b_prompt, self.b_draw, self.b_draw_all):
+            row2.addWidget(w)
+        row2.addStretch(1)
+        self._engine_changed()
+        return box
+
+    def _engine_changed(self, *_):
+        sd = self.draw_engine.currentData() != "gemini"
+        self.prompt_label.setVisible(sd)
+        self.prompt_service.setVisible(sd)
+
+    def _prompt_kind(self) -> str:
+        return "gemini" if self.draw_engine.currentData() == "gemini" else "sd"
+
+    def edit_prompt(self):
+        k = self.scene_list.currentRow()
+        if k < 0:
+            return
+        sc = self.scenes[k]
+        cur = sc.get("prompt", "") if sc.get("prompt_for") == self._prompt_kind() else ""
+        text, ok = QtWidgets.QInputDialog.getMultiLineText(
+            self, tr("Popis obrázku"), tr("Co má být na obrázku scény {} (prázdné = popis napíše AI):").format(k + 1)
+            + ("\n" + tr("Pro Stable Diffusion pište anglicky.") if self._prompt_kind() == "sd" else ""), cur)
+        if not ok:
+            return
+        sc["prompt"], sc["prompt_for"] = text.strip(), self._prompt_kind()
+        if not sc["prompt"]:
+            sc.pop("prompt")
+            sc.pop("prompt_for")
+        self._save(k)
+
+    def _ai_complete(self):
+        import app as core
+        import book_writer as bw
+        from claude_client import DEFAULT_MODEL
+
+        cfg = self.win.cfg
+        svc = self.prompt_service.currentData()
+        engines = cfg.get("engines", {})
+        if svc == "claude":
+            c = engines.get("claude", {})
+            key = c.get("api_key") or os.environ.get("ANTHROPIC_API_KEY")
+            if not key:
+                raise iai.ImageError(tr("Chybí Claude API klíč – zadejte ho v Nastavení, nebo zvolte jinou AI pro "
+                                        "popis obrázku (Ollama je zdarma)."))
+            return bw.ClaudeBackend(key, c.get("model") or DEFAULT_MODEL, "čeština", self.append, self.cancel).complete
+        eng = core.make_engine(svc, "čeština", engines.get(svc, {}), "")
+        return lambda system, user, schema, max_tokens: eng._complete_json(
+            system, [{"text": user}], schema, max_tokens=max_tokens, temperature=0.4)
+
+    def _confirm_downloads(self, engine: str) -> bool:
+        if engine == "gemini":
+            if not ((self.win.cfg.get("engines") or {}).get("gemini") or {}).get("api_key"):
+                QtWidgets.QMessageBox.information(self, tr("Kreslit AI"), tr(
+                    "Pro kreslení přes Gemini zadejte klíč Gemini v Nastavení → Služby a klíče → Google Gemini."))
+                return False
+            return True
+        need = []
+        if not iai.sd_exe(engine):
+            need.append(tr("program Stable Diffusion (asi 20–30 MB)"))
+        if not iai.model_path(self.win.cfg).is_file():
+            need.append(tr("model SD-Turbo (několik GB, jednou)"))
+        if not need:
+            return True
+        return QtWidgets.QMessageBox.question(self, tr("Kreslit AI"), tr(
+            "Poprvé se stáhne: {}. Pak se kreslí zdarma a bez internetu ve vašem počítači. Pokračovat?").format(
+            ", ".join(need))) == QtWidgets.QMessageBox.Yes
+
+    def draw_scenes(self, all_missing: bool):
+        if self.busy:
+            return
+        if self.ci < 0 or not self.project or not self.scenes:
+            return
+        if all_missing:
+            todo = [k for k in range(len(self.scenes)) if film.needs_picture(self.scenes, k)]
+            if not todo:
+                QtWidgets.QMessageBox.information(self, tr("Kreslit AI"), tr("Všechny scény už mají vlastní obrázek."))
+                return
+        else:
+            todo = [max(0, self.scene_list.currentRow())]
+        engine, style, kind = self.draw_engine.currentData(), self.style.currentText(), self._prompt_kind()
+        cfg = self.win.cfg
+        cfg["draw_engine"], cfg["draw_style"] = engine, style
+        cfg["draw_prompt_service"] = self.prompt_service.currentData()
+        self.win.save_cfg()
+        if not self._confirm_downloads(engine):
+            return
+        try:
+            complete = self._ai_complete() if kind == "sd" and any(
+                not (self.scenes[k].get("prompt") and self.scenes[k].get("prompt_for") == kind) for k in todo) else None
+        except Exception as e:  # noqa: BLE001
+            QtWidgets.QMessageBox.warning(self, tr("Kreslit AI"), str(e))
+            return
+        proj, ci, scenes = self.project, self.ci, self.scenes
+        texts = {k: film.scene_text(proj, ci, scenes, k) for k in todo}
+        self._busy(True)
+
+        def work():
+            for n, k in enumerate(todo, 1):
+                if self.cancel.is_set():
+                    raise iai.ImageError(tr("Zastaveno."))
+                self.append(tr("🖌 Scéna {} ({} z {})…").format(k + 1, n, len(todo)))
+                sc = scenes[k]
+                prompt = sc.get("prompt") if sc.get("prompt_for") == kind else ""
+                if not prompt:
+                    prompt = (iai.gemini_scene_prompt(texts[k], proj, style) if kind == "gemini"
+                              else iai.scene_prompt(complete, texts[k], proj, style))
+                    if kind == "sd":
+                        self.append("   " + prompt)
+                data, ext = iai.draw(prompt, engine, cfg, self.append, self.cancel)
+                bridge().later(lambda k=k, data=data, ext=ext, prompt=prompt: self._drawn(ci, k, data, ext, prompt))
+                bridge().later(lambda n=n: self.bar.setValue(int(n / len(todo) * 1000)))
+
+        def done(_res, err):
+            self._busy(False)
+            self.append("✗ " + str(err) if err else tr("✓ Obrázky jsou hotové."))
+
+        run_bg(work, done, owner=self)
+
+    def _drawn(self, ci: int, k: int, data: bytes, ext: str, prompt: str):
+        if ci != self.ci or k >= len(self.scenes):
+            return
+        name = book_images.add_image(self.project, data, ext)
+        self.scenes[k].update({"image": name, "prompt": prompt, "prompt_for": self._prompt_kind()})
+        self._save(self.scene_list.currentRow() if self.scene_list.currentRow() >= 0 else k)
+
+    def _busy(self, on: bool):
+        self.busy = on
+        if on:
+            self.cancel.clear()
+            self.bar.setValue(0)
+        self.bar.setVisible(on)
+        for w in (self.b_draw, self.b_draw_all, self.b_prompt, self.b_add, self.b_del, self.b_reset, self.b_image,
+                  self.ch_list):
+            w.setEnabled(not on)
+        self.b_start.setText(tr("⏹ Zastavit") if on else tr("🎬 Vytvořit obrázkový film"))
+
     # ------------------------------------------------------------ výroba
     def chapters(self) -> list[int]:
         a, b = sorted((self.ch_from.value(), self.ch_to.value()))
@@ -350,12 +536,8 @@ class FilmPage(QtWidgets.QWidget):
             return
         proj, out_dir = self.project, self.ed.export_dir()
         size, subs, chapters = film.SIZES[self.size.currentData()], self.subs.isChecked(), self.chapters()
-        self.busy = True
-        self.cancel.clear()
-        self.b_start.setText(tr("⏹ Zastavit"))
+        self._busy(True)
         self.b_open.setVisible(False)
-        self.bar.setVisible(True)
-        self.bar.setValue(0)
         self.log.clear()
 
         def work():
@@ -364,8 +546,7 @@ class FilmPage(QtWidgets.QWidget):
                                   cancel=self.cancel)
 
         def done(files, err):
-            self.busy = False
-            self.b_start.setText(tr("🎬 Vytvořit obrázkový film"))
+            self._busy(False)
             if err:
                 self.log.appendPlainText("✗ " + str(err))
                 return

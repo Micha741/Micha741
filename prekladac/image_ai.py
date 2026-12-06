@@ -1,0 +1,315 @@
+"""Obrázky kreslené AI pro obrázkový film (a později komiks).
+
+Tři cesty:
+  • Stable Diffusion v počítači s grafickou kartou (stable-diffusion.cpp, sestavení Vulkan – NVIDIA, AMD i Intel),
+  • Stable Diffusion jen na procesoru (sestavení CPU – pro slabší počítač bez grafiky, pomalejší),
+  • Google Gemini v cloudu (stačí klíč Gemini, počítač nic nepočítá).
+Program stable-diffusion.cpp (sd-cli.exe) a model SD-Turbo se stáhnou při prvním použití.
+
+Popis obrázku (prompt) k textu scény napíše AI (Claude, Gemini, OpenAI-kompatibilní, Ollama) – pro Stable
+Diffusion anglicky; Gemini kreslí rovnou podle českého textu scény.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import random
+import ssl
+import subprocess
+import sys
+import tempfile
+import urllib.error
+import urllib.request
+import zipfile
+from pathlib import Path
+
+ENGINES = {  # klíč: (text v nabídce, nápověda)
+    "sd-gpu": ("Stable Diffusion – grafická karta (zdarma)",
+               "Kreslí ve vašem počítači na grafické kartě (NVIDIA, AMD i Intel přes Vulkan). Zdarma, bez internetu."),
+    "sd-cpu": ("Stable Diffusion – jen procesor (zdarma, pomalé)",
+               "Pro počítač bez grafické karty: kreslí procesorem, jeden obrázek trvá asi 1–5 minut. Zdarma."),
+    "gemini": ("Google Gemini – v cloudu (pro slabší PC)",
+               "Kreslí Google na svých serverech, počítač nic nepočítá. Potřebuje klíč Gemini (Nastavení → Služby "
+               "a klíče); obrázky se u Google mohou platit podle jeho ceníku."),
+}
+STYLES = {  # český název: anglický popis stylu pro Stable Diffusion
+    "Knižní ilustrace": "detailed storybook illustration, soft warm colors, painterly",
+    "Komiks": "comic book art, bold ink outlines, flat vivid colors, dynamic composition",
+    "Akvarel": "watercolor painting, soft edges, paper texture",
+    "Realistické": "cinematic film still, realistic, natural lighting, detailed",
+    "Anime": "anime style illustration, clean lines, vibrant colors",
+    "Kresba tužkou": "pencil sketch, graphite drawing, cross-hatching",
+}
+NEGATIVE = "text, letters, watermark, signature, blurry, deformed, extra fingers, extra limbs, ugly, low quality"
+
+SD_REPO_API = "https://api.github.com/repos/leejet/stable-diffusion.cpp/releases/latest"
+SD_ASSET = {"sd-gpu": "-bin-win-vulkan-x64.zip", "sd-cpu": "-bin-win-cpu-x64.zip"}
+MODEL_URL = "https://huggingface.co/stabilityai/sd-turbo/resolve/main/sd_turbo.safetensors"
+MODEL_NAME = "sd_turbo.safetensors"
+SD_SIZE = (768, 448)  # 16:9 zaokrouhleno na násobky 64 (model se učil na 512×512)
+GEMINI_IMAGE_MODEL = "gemini-2.5-flash-image"
+_NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+
+
+class ImageError(Exception):
+    pass
+
+
+# ------------------------------------------------------------------ Stable Diffusion (stable-diffusion.cpp)
+def sd_dir() -> Path:
+    base = os.environ.get("APPDATA") or os.path.expanduser("~")
+    return Path(base) / "Prekladac" / "stable-diffusion"
+
+
+def sd_exe(engine: str) -> Path | None:
+    d = sd_dir() / engine
+    if not d.is_dir():
+        return None
+    for name in ("sd-cli.exe", "sd.exe", "sd-cli", "sd"):
+        found = sorted(d.rglob(name))
+        if found:
+            return found[0]
+    return None
+
+
+def model_path(cfg: dict | None = None) -> Path:
+    own = (cfg or {}).get("sd_model")
+    return Path(own) if own else sd_dir() / "models" / MODEL_NAME
+
+
+def is_turbo(path: Path) -> bool:
+    return "turbo" in path.name.lower()
+
+
+def _urlopen(req, timeout):
+    from free_engines import _is_cert_error, ssl_contexts
+
+    last = None
+    for ctx in ssl_contexts():
+        try:
+            return urllib.request.urlopen(req, timeout=timeout, context=ctx)
+        except urllib.error.URLError as e:
+            if not _is_cert_error(e):
+                raise
+            last = e
+    raise last or ssl.SSLError("certifikát")
+
+
+def download_file(url: str, dst: Path, log=print, cancel=None, what: str = "soubor") -> Path:
+    """Stáhne velký soubor po kouscích přímo na disk; přerušené stahování příště pokračuje (.part)."""
+    from free_engines import USER_AGENT
+
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    part = dst.with_name(dst.name + ".part")
+    have = part.stat().st_size if part.exists() else 0
+    headers = {"User-Agent": USER_AGENT}
+    if have:
+        headers["Range"] = f"bytes={have}-"
+    try:
+        resp = _urlopen(urllib.request.Request(url, headers=headers), 120)
+    except urllib.error.HTTPError as e:
+        if e.code == 416 and have:  # už je celý
+            part.replace(dst)
+            return dst
+        if e.code in (401, 403):
+            raise ImageError(f"{what}: server stažení odmítl (HTTP {e.code}).") from e
+        raise ImageError(f"{what}: chyba při stahování (HTTP {e.code}).") from e
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+        raise ImageError(f"{what}: nepodařilo se stáhnout ({getattr(e, 'reason', e)}). Zkontrolujte internet.") from e
+    with resp:
+        if have and resp.status != 206:  # server neumí pokračovat → znovu od začátku
+            have = 0
+        total = int(resp.headers.get("Content-Length") or 0) + have
+        done, step = have, 0
+        with open(part, "ab" if have else "wb") as f:
+            while True:
+                if cancel is not None and cancel.is_set():
+                    raise ImageError("Zastaveno – stahování příště naváže.")
+                chunk = resp.read(1 << 20)
+                if not chunk:
+                    break
+                f.write(chunk)
+                done += len(chunk)
+                if total and done * 20 // total > step:
+                    step = done * 20 // total
+                    log(f"   {what}: {done / 1e9:.2f} z {total / 1e9:.2f} GB ({done * 100 // total} %)")
+    if total and done < total:
+        raise ImageError(f"{what}: stahování se přerušilo – zkuste to znovu, naváže se.")
+    part.replace(dst)
+    return dst
+
+
+def download_sd(engine: str, log=print) -> Path:
+    """Stáhne program stable-diffusion.cpp pro Windows (sestavení Vulkan nebo CPU, asi 20–30 MB)."""
+    from free_engines import http_request
+
+    info = json.loads(http_request(SD_REPO_API, timeout=60, service="Stable Diffusion", retries=2))
+    asset = next((a for a in info.get("assets") or [] if a.get("name", "").endswith(SD_ASSET[engine])), None)
+    if not asset:
+        raise ImageError("Na GitHubu není sestavení Stable Diffusion pro Windows – zkuste to později.")
+    log(f"Stahuji program Stable Diffusion ({asset['name']}, asi {asset.get('size', 0) // 1_000_000} MB)…")
+    data = http_request(asset["browser_download_url"], timeout=1200, service="Stable Diffusion", retries=2)
+    d = sd_dir() / engine
+    d.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        z = Path(tmp) / "sd.zip"
+        z.write_bytes(data)
+        with zipfile.ZipFile(z) as zf:
+            zf.extractall(d)
+    exe = sd_exe(engine)
+    if not exe:
+        raise ImageError("V balíčku Stable Diffusion chybí sd-cli.exe.")
+    (d / "verze.txt").write_text(info.get("tag_name", ""), encoding="utf-8")
+    log("  ✓ program Stable Diffusion je připravený")
+    return exe
+
+
+def ensure_sd(engine: str, cfg: dict | None, log=print, cancel=None) -> tuple[Path, Path]:
+    """(sd-cli.exe, model) – co chybí, stáhne."""
+    exe = sd_exe(engine) or download_sd(engine, log)
+    model = model_path(cfg)
+    if not model.is_file():
+        if (cfg or {}).get("sd_model"):
+            raise ImageError(f"Vlastní model nenalezen: {model}")
+        log("Stahuji model SD-Turbo (jednou, několik GB – může to trvat i hodinu)…")
+        download_file(MODEL_URL, model, log, cancel, "model SD-Turbo")
+        log("  ✓ model je připravený")
+    return exe, model
+
+
+def sd_command(exe: Path, model: Path, prompt: str, out: Path, engine: str, seed: int,
+               size: tuple[int, int] = SD_SIZE) -> list[str]:
+    turbo = is_turbo(model)
+    cmd = [str(exe), "-m", str(model), "-p", prompt, "-n", NEGATIVE, "-W", str(size[0]), "-H", str(size[1]),
+           "--steps", "4" if turbo else "24", "--cfg-scale", "1.0" if turbo else "7.0",
+           "--sampling-method", "euler_a", "-s", str(seed), "-o", str(out)]
+    if engine == "sd-cpu":
+        cmd += ["-t", str(max(1, (os.cpu_count() or 2) - 1))]
+    return cmd
+
+
+def sd_generate(prompt: str, engine: str, cfg: dict | None = None, log=print, cancel=None,
+                seed: int | None = None) -> bytes:
+    """Nakreslí obrázek Stable Diffusion a vrátí PNG."""
+    exe, model = ensure_sd(engine, cfg, log, cancel)
+    seed = random.randint(1, 2**31 - 1) if seed is None else seed
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "obrazek.png"
+        cmd = sd_command(exe, model, prompt, out, engine, seed)
+        proc = subprocess.Popen(cmd, cwd=str(exe.parent), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                creationflags=_NO_WINDOW)
+        try:
+            while proc.poll() is None:
+                if cancel is not None and cancel.is_set():
+                    proc.kill()
+                    raise ImageError("Zastaveno.")
+                try:
+                    proc.wait(timeout=0.5)
+                except subprocess.TimeoutExpired:
+                    pass
+            text = proc.stdout.read().decode("utf-8", "replace") if proc.stdout else ""
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+        if proc.returncode or not out.is_file():
+            tail = " ".join(text.strip().splitlines()[-3:])
+            hint = (" Grafická karta asi nepodporuje Vulkan nebo nemá dost paměti – zvolte „jen procesor“ nebo Gemini."
+                    if engine == "sd-gpu" else "")
+            raise ImageError(f"Stable Diffusion skončil chybou: {tail}{hint}")
+        return out.read_bytes()
+
+
+# ------------------------------------------------------------------ Gemini
+def _gemini_models(key: str) -> list[str]:
+    """Modely Gemini, které umí kreslit (název obsahuje „image“ a umí generateContent)."""
+    from free_engines import http_json
+
+    data = http_json("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",
+                     headers={"x-goog-api-key": key}, service="Gemini", retries=2)
+    out = [m["name"].split("/", 1)[-1] for m in data.get("models") or []
+           if "image" in m.get("name", "") and "generateContent" in (m.get("supportedGenerationMethods") or [])
+           and "imagen" not in m.get("name", "")]
+    return sorted(out, key=lambda n: ("flash" not in n, "preview" in n, n))
+
+
+def gemini_generate(prompt: str, key: str, model: str = "", aspect: str = "16:9") -> tuple[bytes, str]:
+    """Nakreslí obrázek modelem Gemini; vrátí (data, použitý model). Vyřazený model nahradí dostupným."""
+    from free_engines import EngineError, http_json
+
+    if not key:
+        raise ImageError("Gemini: chybí API klíč – Nastavení → Služby a klíče → Google Gemini.")
+    model = model or GEMINI_IMAGE_MODEL
+    body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": {"aspectRatio": aspect}}}
+    for attempt in range(2):
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        try:
+            data = http_json(url, data=body, headers={"x-goog-api-key": key}, service="Gemini", timeout=300,
+                             retries=3, backoff=(15, 30, 60))
+            break
+        except EngineError as e:
+            if attempt or "HTTP 404" not in str(e):
+                raise ImageError(str(e)) from e
+            models = [m for m in _gemini_models(key) if m != model]
+            if not models:
+                raise ImageError("Gemini: váš klíč nemá přístup k žádnému modelu, který kreslí obrázky.") from e
+            model = models[0]
+    for cand in data.get("candidates") or []:
+        for part in (cand.get("content") or {}).get("parts") or []:
+            inline = part.get("inlineData") or part.get("inline_data")
+            if inline and inline.get("data"):
+                return base64.b64decode(inline["data"]), model
+    reason = ((data.get("candidates") or [{}])[0].get("finishReason") or data.get("promptFeedback") or "")
+    raise ImageError(f"Gemini obrázek nenakreslil ({reason}). Zkuste upravit popis scény.")
+
+
+# ------------------------------------------------------------------ popis obrázku
+PROMPT_SCHEMA = {"type": "object", "properties": {"prompt": {"type": "string"}}, "required": ["prompt"]}
+PROMPT_SYSTEM = (
+    "You write prompts for a text-to-image model that illustrates a book. From the scene text pick ONE clear visual "
+    "moment and describe it as a picture: who is there (use the character descriptions so they look the same in "
+    "every picture – age, hair, clothes), what they do, the place, time of day and mood. No names, no dialogue, no "
+    "text or letters in the image. Return JSON {\"prompt\": ...}: one English paragraph, at most 60 words, comma "
+    "separated visual phrases.")
+
+
+def characters_text(project: dict) -> str:
+    chars = (project.get("outline") or {}).get("characters") or []
+    return "\n".join(f"- {c.get('name', '')}: {c.get('description', '')}" for c in chars if c.get("name"))
+
+
+def scene_prompt(complete, scene_text: str, project: dict, style: str) -> str:
+    """Anglický popis obrázku pro Stable Diffusion (napíše AI); styl se přidá na začátek."""
+    user = (f"Book: {(project.get('outline') or {}).get('title', '')}\n"
+            f"Characters:\n{characters_text(project) or '-'}\n\nScene text (may be Czech):\n{scene_text[:4000]}")
+    res = complete(PROMPT_SYSTEM, user, PROMPT_SCHEMA, 600)
+    prompt = (res or {}).get("prompt", "").strip()
+    if not prompt:
+        raise ImageError("AI nevrátila popis obrázku.")
+    return f"{STYLES.get(style, '')}, {prompt}".strip(", ")
+
+
+def gemini_scene_prompt(scene_text: str, project: dict, style: str) -> str:
+    """Zadání pro Gemini – rozumí česky, popis scény napíše sám."""
+    chars = characters_text(project)
+    return ("Nakresli jeden obrázek (ilustraci) k této scéně z knihy "
+            f"„{(project.get('outline') or {}).get('title', '')}“. Vyber jeden výrazný okamžik. Styl: {style} "
+            f"({STYLES.get(style, '')}). Na obrázku nesmí být žádný text ani písmena. Obrázek na šířku 16:9."
+            + (f"\nPostavy (ať vypadají na všech obrázcích stejně):\n{chars}" if chars else "")
+            + f"\n\nText scény:\n{scene_text[:4000]}")
+
+
+def draw(prompt: str, engine: str, cfg: dict, log=print, cancel=None) -> tuple[bytes, str]:
+    """Nakreslí obrázek zvolenou cestou a vrátí ho zmenšený pro knihu: (data, přípona)."""
+    import book_images
+
+    if engine == "gemini":
+        g = (cfg.get("engines") or {}).get("gemini") or {}
+        data, used = gemini_generate(prompt, g.get("api_key", ""), cfg.get("gemini_image_model", ""))
+        cfg["gemini_image_model"] = used
+    elif engine in SD_ASSET:
+        data = sd_generate(prompt, engine, cfg, log, cancel)
+    else:
+        raise ImageError(f"Neznámý způsob kreslení: {engine}")
+    return book_images.shrink(data)
