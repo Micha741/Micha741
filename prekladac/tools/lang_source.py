@@ -1355,6 +1355,8 @@ E += [
     ("(žádné návrhy)", "(no suggestions)", "(žiadne návrhy)", "(keine Vorschläge)"),
     ("⛶ Na celou obrazovku", "⛶ Full screen", "⛶ Na celú obrazovku", "⛶ Vollbild"),
     ("🗗 Zmenšit", "🗗 Restore", "🗗 Zmenšiť", "🗗 Verkleinern"),
+    ("🗑 Smazat uložené", "🗑 Delete saved", "🗑 Zmazať uložené", "🗑 Gespeicherte löschen"),
+    ("Uložené věty:", "Saved sentences:", "Uložené vety:", "Gespeicherte Sätze:"),
     ("↶ Zpět", "↶ Undo", "↶ Späť", "↶ Rückgängig"),
     ("↷ Znovu", "↷ Redo", "↷ Znova", "↷ Wiederholen"),
     ("✂ Vyjmout", "✂ Cut", "✂ Vystrihnúť", "✂ Ausschneiden"),

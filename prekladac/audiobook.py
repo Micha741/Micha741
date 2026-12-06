@@ -7,9 +7,13 @@ před namluvením ukáže počet znaků. Jirka běží v počítači, zdarma a b
 """
 from __future__ import annotations
 
+import hashlib
+import os
 import re
+import shutil
 import struct
 import tempfile
+import time
 import wave
 from pathlib import Path
 
@@ -203,8 +207,129 @@ def safe_name(s: str) -> str:
     return re.sub(r'[\\/:*?"<>|]+', "_", s or "kniha").strip().rstrip(".")[:70] or "kniha"
 
 
+# ------------------------------------------------------------------ mezipaměť namluvených vět
+# Každý namluvený kousek textu se uloží (podle hlasu, rychlosti a textu). Při novém namluvení po úpravě knihy
+# a u obrázkového filmu se služba (Azure, Google) volá jen pro změněné věty – nečerpá se znovu limit.
+CACHE_DAYS = 120  # nepoužité déle se smažou
+CACHE_STATS = {"cached": 0, "new": 0}  # znaky z mezipaměti / nově namluvené (od posledního reset_stats)
+
+
+def cache_dir() -> Path:
+    base = os.environ.get("APPDATA") or os.path.expanduser("~")
+    return Path(base) / "Prekladac" / "namluvene"
+
+
+def voice_ident(voice: str, rate: float) -> str | None:
+    """Otisk hlasu: jiný hlas, rychlost nebo přetrénovaný vlastní hlas = jiné nahrávky."""
+    import tts_win
+
+    v = all_voices().get(voice)
+    if not v:
+        return None
+    if v["kind"] == "piper":
+        model = Path(v.get("model_path") or str(tts_win.piper_model_path(v["model"])))
+        try:
+            st = model.stat()
+        except OSError:
+            return None
+        return f"piper|{model.name}|{st.st_size}|{int(st.st_mtime)}|{rate:.3f}"
+    return f"{v['kind']}|{v['voice']}|{rate:.3f}"
+
+
+def cache_path(ident: str, text: str) -> Path:
+    key = hashlib.sha1(f"{ident}\n{text}".encode("utf-8")).hexdigest()
+    return cache_dir() / key[:2] / f"{key}.wav"
+
+
+def cached_synth(fn, ident: str | None):
+    """Obal funkce text → WAV: hotovou větu vezme z mezipaměti, novou namluví a uloží."""
+    if not ident:
+        return fn
+
+    def synth(text: str, out: str):
+        f = cache_path(ident, text)
+        if f.is_file():
+            try:
+                shutil.copyfile(f, out)
+                os.utime(f)  # používaná věta se nesmaže jako stará
+                CACHE_STATS["cached"] += len(text)
+                return
+            except OSError:
+                pass
+        fn(text, out)
+        CACHE_STATS["new"] += len(text)
+        try:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            tmp = f.with_suffix(".tmp")
+            shutil.copyfile(out, tmp)
+            tmp.replace(f)
+        except OSError:
+            pass  # plný disk apod. – namluví se jen bez uložení
+
+    synth.ident = ident
+    return synth
+
+
+def reset_stats() -> None:
+    CACHE_STATS.update(cached=0, new=0)
+
+
+def stats_text() -> str:
+    c, n = CACHE_STATS["cached"], CACHE_STATS["new"]
+    if not c:
+        return ""
+    return (f"♻ Z uložených namluvených vět: {c:,} znaků (limit služby se nečerpá), nově namluveno: {n:,} znaků."
+            .replace(",", " "))
+
+
+def cache_size() -> int:
+    d = cache_dir()
+    return sum(f.stat().st_size for f in d.rglob("*.wav")) if d.is_dir() else 0
+
+
+def clear_cache(older_than_days: float | None = None) -> int:
+    """Smaže uložené věty (všechny, nebo nepoužité déle než older_than_days). Vrátí počet smazaných."""
+    d = cache_dir()
+    if not d.is_dir():
+        return 0
+    limit = time.time() - older_than_days * 86400 if older_than_days is not None else None
+    n = 0
+    for f in d.rglob("*.wav"):
+        try:
+            if limit is None or f.stat().st_mtime < limit:
+                f.unlink()
+                n += 1
+        except OSError:
+            pass
+    return n
+
+
+def pieces_for(title: str, paras: list[str], number: int) -> list[str]:
+    """Kousky textu tak, jak je chapter_pcm posílá hlasu (jeden hlas) – pro odhad, co už je uložené."""
+    import tts_win
+
+    out = [f"Kapitola {number}. {title}."] if number > 0 else []
+    for p in paras:
+        out += tts_win.split_for_voice(p, 1500)
+    return out
+
+
+def new_chars(project: dict, chapters: list[int], voice: str, rate: float) -> int | None:
+    """Kolik znaků vybraných kapitol hlas ještě nenamluvil (jen vypravěč). None = nejde odhadnout."""
+    ident = voice_ident(voice, rate)
+    if not ident:
+        return None
+    chs = chapter_texts(project)
+    return sum(len(t) for i in chapters if 0 <= i < len(chs)
+               for t in pieces_for(chs[i][0], chs[i][1], i + 1) if not cache_path(ident, t).is_file())
+
+
 def make_synth(voice: str, rate: float = 1.0, engines: dict | None = None):
-    """Funkce text → WAV pro zvolený hlas (jen Jirka, Vlasta, Antonín)."""
+    """Funkce text → WAV pro zvolený hlas; hotové věty bere z mezipaměti."""
+    return cached_synth(_make_synth(voice, rate, engines), voice_ident(voice, rate))
+
+
+def _make_synth(voice: str, rate: float = 1.0, engines: dict | None = None):
     import tts_win
 
     v = all_voices().get(voice)
@@ -261,6 +386,8 @@ def make_audiobook(project: dict, out_dir: str | Path, synth, chapters: list[int
     author = project.get("author", "")
     folder = Path(out_dir) / f"{safe_name(book)} – audiokniha"
     folder.mkdir(parents=True, exist_ok=True)
+    clear_cache(CACHE_DAYS)
+    reset_stats()
     files: list[Path] = []
     total = len(chs)
     for k, i in enumerate(idx):
@@ -287,4 +414,6 @@ def make_audiobook(project: dict, out_dir: str | Path, synth, chapters: list[int
         progress((k + 1) / len(idx))
     playlist = folder / f"{safe_name(book)}.m3u"
     playlist.write_text("#EXTM3U\n" + "".join(f"#EXTINF:-1,{f.stem}\n{f.name}\n" for f in files), encoding="utf-8")
+    if stats_text():
+        log(stats_text())
     return files

@@ -66,3 +66,38 @@ def test_cancel(tmp_path):
     ev.set()
     with pytest.raises(ab.AudiobookError, match="Zastaveno"):
         ab.make_audiobook(PROJ, tmp_path, tone_synth([]), cancel=ev, log=lambda *_: None)
+
+
+def test_cache_reuses_sentences_and_counts_only_new(tmp_path, monkeypatch):
+    """Namluvená věta se uloží: po úpravě textu se služba volá jen pro změněné věty, film použije hotové."""
+    import wave as wv
+
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    calls = []
+
+    def service(text, out):
+        calls.append(text)
+        with wv.open(out, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(16000)
+            w.writeframes(b"\x01\x00" * 1600)
+
+    monkeypatch.setattr(ab, "voice_ident", lambda voice, rate: f"test|{voice}|{rate:.3f}")
+    monkeypatch.setattr(ab, "_make_synth", lambda voice, rate=1.0, engines=None: service)
+    proj = {"outline": {"title": "Kniha", "chapters": [{"title": "Jedna"}]},
+            "chapters": [{"text": "První odstavec.\n\nDruhý odstavec."}]}
+    assert ab.new_chars(proj, [0], "vlasta", 1.0) == ab.count_chars(proj, [0]) + len("Kapitola 1. .")
+    synth = ab.make_synth("vlasta", 1.0)
+    ab.make_audiobook(proj, tmp_path / "out", synth, log=lambda m: None)
+    assert len(calls) == 3 and ab.new_chars(proj, [0], "vlasta", 1.0) == 0
+    proj["chapters"][0]["text"] = "První odstavec.\n\nDruhý odstavec upravený."
+    assert ab.new_chars(proj, [0], "vlasta", 1.0) == len("Druhý odstavec upravený.")
+    msgs = []
+    ab.make_audiobook(proj, tmp_path / "out", ab.make_synth("vlasta", 1.0), log=msgs.append)
+    assert calls[3:] == ["Druhý odstavec upravený."]                # jen změněná věta
+    assert "♻" in msgs[-1] and ab.CACHE_STATS["new"] == len("Druhý odstavec upravený.")
+    ab.make_synth("vlasta", 1.1)("První odstavec.", str(tmp_path / "x.wav"))
+    assert calls[-1] == "První odstavec."                           # jiná rychlost = nová nahrávka
+    assert ab.cache_size() > 0 and ab.clear_cache(older_than_days=1) == 0
+    assert ab.clear_cache() == 5 and ab.cache_size() == 0

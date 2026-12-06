@@ -101,6 +101,19 @@ class AudiobookDialog(QtWidgets.QDialog):
         self.folder = QtWidgets.QLabel(str(editor.export_dir()))
         self.folder.setObjectName("Hint")
         form.addRow(tr("Uloží se do:"), self.folder)
+        crow = QtWidgets.QHBoxLayout()
+        self.cache_info = QtWidgets.QLabel()
+        self.cache_info.setObjectName("Hint")
+        self.cache_info.setToolTip(tr("Každá namluvená věta se uloží. Po úpravě knihy se namluví jen změněné věty a "
+                                      "obrázkový film použije hotové namluvení – limit Azure / Google se nečerpá "
+                                      "znovu. Věty nepoužité {} dní se mažou samy.").format(ab.CACHE_DAYS))
+        crow.addWidget(self.cache_info, 1)
+        b_clear = QtWidgets.QPushButton(tr("🗑 Smazat uložené"))
+        b_clear.setToolTip(tr("Smaže uložené namluvené věty (uvolní místo na disku; další namluvení pak čerpá limit "
+                              "služby znovu)"))
+        b_clear.clicked.connect(self.clear_cache)
+        crow.addWidget(b_clear)
+        form.addRow(tr("Uložené věty:"), crow)
         lay.addLayout(form)
         self.info = label("", "Hint")
         lay.addWidget(self.info)
@@ -126,6 +139,8 @@ class AudiobookDialog(QtWidgets.QDialog):
         for b in (self.b_start, self.b_open, self.b_close):
             bb.addWidget(b)
         outer.addLayout(bb)  # tlačítka vždy vidět, mimo posuvník
+        self.rate.valueChanged.connect(self.update_info)
+        self._show_cache()
         self.update_info()
 
     def toggle_full(self):
@@ -418,12 +433,31 @@ class AudiobookDialog(QtWidgets.QDialog):
         a, b = sorted((self.ch_from.value(), self.ch_to.value()))
         return list(range(a - 1, b))
 
+    def _show_cache(self):
+        mb = ab.cache_size() / 1e6
+        self.cache_info.setText(tr("{} MB na disku – hotové věty se znovu nenamlouvají").format(
+            f"{mb:,.0f}".replace(",", " ")))
+
+    def clear_cache(self):
+        if QtWidgets.QMessageBox.question(self, tr("Audiokniha"), tr(
+                "Smazat uložené namluvené věty? Další namluvení (i obrázkový film) pak bude znovu čerpat limit Azure / "
+                "Google.")) != QtWidgets.QMessageBox.Yes:
+            return
+        ab.clear_cache()
+        self._show_cache()
+        self.update_info()
+
     def update_info(self, *_):
         chars = ab.count_chars(self.editor.project, self.chapters())
         minutes = chars / 15 / 60  # asi 15 znaků za sekundu
         text = tr("{} znaků, asi {} h {} min poslechu.").format(f"{chars:,}".replace(",", " "), int(minutes // 60),
                                                                int(minutes % 60))
         kind = self.voices[self.voice()]["kind"]
+        new = ab.new_chars(self.editor.project, self.chapters(), self.voice(), self.rate.value())
+        if new is not None and new < chars:
+            text += " " + tr("Už namluveno a uložené: {} znaků – nově se namluví jen asi {} znaků.").format(
+                f"{chars - new:,}".replace(",", " "), f"{new:,}".replace(",", " "))
+            chars = new
         if kind == "google":
             text += " " + tr("Google Chirp 3 HD se platí podle počtu znaků (ceník Google Cloud, měsíčně bývá část "
                              "zdarma) – je to nejpřirozenější, ale dražší hlas než Vlasta a Antonín.")
@@ -500,6 +534,8 @@ class AudiobookDialog(QtWidgets.QDialog):
                 return
             self.files = files
             self.log.appendPlainText(tr("✓ Hotovo: {} souborů ve složce {}").format(len(files), files[0].parent))
+            self._show_cache()
+            self.update_info()
             self.b_open.setVisible(True)
             try:
                 self.b_open.clicked.disconnect()
