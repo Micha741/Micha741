@@ -1690,3 +1690,58 @@ def test_description_from_docx(tmp_path):
     bw.build_docx(proj, src)
     text = book_import.description_from_file(src)
     assert "Text kapitoly 0." in text and "Text kapitoly 2." in text and "Bouře" in text
+
+
+def test_audiobook_dialog_cast_with_ai(qapp, tmp_path, monkeypatch):
+    """Audiokniha → Postavy jinými hlasy: postavy z osnovy, AI určí mluvčí, MP3 namluví více hlasů."""
+    import audiobook as ab
+    import cast as cs
+    from qt_audiobook import AudiobookDialog
+    from qt_editor import BookEditor
+
+    pytest.importorskip("lameenc")
+    import test_audiobook as ta
+
+    used = []
+
+    def fake_synth(voice, rate=1.0, engines=None):
+        inner = ta.tone_synth([])
+        return lambda text, out: (used.append(voice), inner(text, out))
+
+    monkeypatch.setattr(ab, "make_synth", fake_synth)
+    proj = {"language": "čeština", "outline": json.loads(json.dumps(OUTLINE)), "words": 1000,
+            "chapters": [{"text": "Bylo ráno.\n\n– Kam jdeš? – zeptala se Rozárka.\n\n– Domů.", "summary": ""}]}
+    proj["outline"]["chapters"] = proj["outline"]["chapters"][:1]
+    proj["outline"]["characters"] = [{"name": "Rozárka", "description": "statečná dívka"},
+                                     {"name": "Kazimír", "description": "malý drak"}]
+    p = tmp_path / "d.kniha.json"
+    bw.save_project(p, proj)
+    ed = BookEditor(proj, p, None, text_assist={}, save_options=lambda: None, app_cfg={"engines": {}})
+    dlg = AudiobookDialog(ed)
+    names = [dlg.table.item(r, 0).text() for r in range(dlg.table.rowCount())]
+    assert set(names) == {"Rozárka", "Kazimír"}                       # postavy z osnovy
+    assert not dlg.cast_box.isChecked()
+    monkeypatch.setattr(dlg, "_ai_complete", lambda: (lambda system, user, schema, max_tokens: {
+        "lines": [{"id": "1:0", "speaker": "Rozárka", "gender": "f"}, {"id": "2:0", "speaker": "Kazimír", "gender": "m"}]}))
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: QtWidgets.QMessageBox.Yes)
+    dlg.ai_cast()
+    for _ in range(300):
+        qapp.processEvents()
+        if not dlg.busy:
+            break
+        QtCore.QThread.msleep(10)
+    assert dlg.cast_box.isChecked() and ed.project["audio_cast"]["ai"]["0"]["map"] == {"1:0": "Rozárka", "2:0": "Kazimír"}
+    assert "Kapitol s mluvčími od AI: 1" in dlg.cast_info.text()
+    dlg.voice_buttons["jirka"].setChecked(True)
+    dlg.male.setCurrentIndex(dlg.male.findData("antonin"))
+    dlg.female.setCurrentIndex(dlg.female.findData("vlasta"))
+    dlg.start()
+    for _ in range(300):
+        qapp.processEvents()
+        if not dlg.busy:
+            break
+        QtCore.QThread.msleep(10)
+    assert len(dlg.files) == 1 and {"jirka", "vlasta", "antonin"} <= set(used)
+    assert cs.state(ed.project)["enabled"] and ed.app_cfg["audiobook_male"] == "antonin"
+    ed.dirty = False
+    ed.close()

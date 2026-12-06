@@ -24,3 +24,11 @@ Domluveno 5. 12. 2026. Integrovat až po vyzkoušení, jak Ollama funguje na po�
 ## Licence
 - Gemma (Gemma Terms of Use, ne OSI) – model do programu nevkládat, každý si ho stáhne sám.
 - Ollama MIT, Tailscale klienti BSD-3 (služba: bezplatný plán jen nekomerčně), Headscale BSD-3.
+
+---
+
+# Plán: obrázky, komiks a video (navazuje na vícehlasou audioknihu, domluveno 6. 12. 2026)
+1. Ilustrace ke kapitolám a scénám – AI rozdělí kapitolu na scény a napíše popisy obrázků; kreslí Gemini
+   (placené) nebo Stable Diffusion v počítači (zdarma, RTX 3050 ~10–30 s/obrázek). Potíž: stejný vzhled postav.
+2. Komiks – scény + texty do bublin (z repliky a mluvčích z vícehlasé audioknihy, modul cast.py).
+3. Video „živá kniha“ – ilustrace s pomalým přibližováním + vícehlasá audiokniha + titulky → MP4.
