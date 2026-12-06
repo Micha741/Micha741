@@ -2723,8 +2723,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.nav.setIconSize(QtCore.QSize(22, 22))
         self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.nav.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        for icon, text in (("🌍", "Překlad"), ("✍️", "Napsat knihu"), ("📖", "Čtečka"), ("⚙️", "Nastavení"),
-                           ("❓", "Nápověda")):
+        for icon, text in (("🌍", "Překlad"), ("✍️", "Napsat knihu"), ("📖", "Čtečka"), ("🎬", "Komiks a film"),
+                           ("⚙️", "Nastavení"), ("❓", "Nápověda")):
             it = QtWidgets.QListWidgetItem(emoji_icon(icon), text)
             it.setData(Qt.UserRole, text)
             self.nav.addItem(it)
@@ -2736,9 +2736,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.translate = TranslatePage(self)
         self.book = BookPage(self)
         self.reader_page = ReaderPage(self)
+        from qt_film import FilmPage
+
+        self.film_page = FilmPage(self)
         self.settings = SettingsPage(self)
         self.help_page = HelpPage(self)
-        for page in (self.translate, self.book, self.reader_page, self.settings, self.help_page):
+        for page in (self.translate, self.book, self.reader_page, self.film_page, self.settings, self.help_page):
             wrap = QtWidgets.QWidget()
             wl = QtWidgets.QVBoxLayout(wrap)
             wl.setContentsMargins(*((20, 12, 20, 12) if page is self.settings else (0, 0, 0, 0)))
@@ -2758,7 +2761,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def title(self) -> str:
         return f"{core.APP_NAME} – verze {VERSION}"
 
-    BOOK_ROW, READER_ROW, SETTINGS_ROW, HELP_ROW = 1, 2, 3, 4
+    BOOK_ROW, READER_ROW, FILM_ROW, SETTINGS_ROW, HELP_ROW = 1, 2, 3, 4, 5
 
     def _nav_changed(self, row: int):
         if row in (self.BOOK_ROW, self.READER_ROW) and self.editor is not None:
@@ -2767,6 +2770,8 @@ class MainWindow(QtWidgets.QMainWindow):
             self.editor.set_mode(row == self.READER_ROW)
             self.editor._update_title()
         else:
+            if row == self.FILM_ROW and not self.film_page.busy:
+                self.film_page.refresh()  # film z knihy, která je právě v okně knihy
             self.stack.setCurrentIndex(row)
             self.setWindowTitle(self.title())
 

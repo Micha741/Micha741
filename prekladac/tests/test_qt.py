@@ -113,9 +113,9 @@ def test_main_window_builds(qapp):
     import qt_main
 
     w = qt_main.MainWindow()
-    for i in range(5):
+    for i in range(6):
         w.nav.setCurrentRow(i)
-    assert w.stack.currentIndex() == 4
+    assert w.stack.currentIndex() == 5
     w.book.desc.setPlainText("krátce")
     w.close()
 
@@ -937,7 +937,7 @@ def test_reader_in_sidebar_opens_book_for_reading(qapp, tmp_path):
     win = qt_main.MainWindow()
     win.show()
     texts = [win.nav.item(i).text() for i in range(win.nav.count())]
-    assert texts == ["Překlad", "Napsat knihu", "Čtečka", "Nastavení", "Nápověda"]
+    assert texts == ["Překlad", "Napsat knihu", "Čtečka", "Komiks a film", "Nastavení", "Nápověda"]
     win.nav.setCurrentRow(win.READER_ROW)
     assert win.stack.currentWidget().findChild(qt_main.ReaderPage) is win.reader_page
     proj = {"language": "čeština", "outline": json.loads(json.dumps(OUTLINE)), "words": 1000,
@@ -1745,3 +1745,50 @@ def test_audiobook_dialog_cast_with_ai(qapp, tmp_path, monkeypatch):
     assert cs.state(ed.project)["enabled"] and ed.app_cfg["audiobook_male"] == "antonin"
     ed.dirty = False
     ed.close()
+
+
+def test_film_page_scenes_and_video(qapp, tmp_path, monkeypatch):
+    """Levý panel → Komiks a film: scény z obrázků knihy v okně knihy, změna obrázku, výroba videa."""
+    import shutil
+
+    import audiobook as ab
+    import qt_main
+    import test_film as tf
+    from qt_editor import BookEditor
+
+    monkeypatch.setattr(ab, "make_synth", lambda v, rate=1.0, engines=None: tf.silent_synth)
+    win = qt_main.MainWindow()
+    win.nav.setCurrentRow(win.FILM_ROW)
+    page = win.film_page
+    assert not page.body.isEnabled()                                # bez knihy nic
+    proj, a, b = tf.book()
+    proj.update({"language": "čeština", "words": 1000})
+    path = tmp_path / "f.kniha.json"
+    bw.save_project(path, proj)
+    ed = BookEditor(proj, path, None, text_assist={}, save_options=lambda: None, app_cfg=win.cfg)
+    win.show_editor(ed)
+    win.nav.setCurrentRow(win.FILM_ROW)
+    assert page.body.isEnabled() and page.scene_list.count() == 3
+    assert "titulní karta" in page.scene_list.item(0).text()
+    page._set_image(0, b)
+    assert ed.project["film"]["scenes"]["0"]["list"][0]["image"] == b and ed.dirty
+    page.remove_scene()                                             # první scénu odebrat nejde
+    page.scene_list.setCurrentRow(2)
+    page.remove_scene()
+    assert page.scene_list.count() == 2
+    page.reset_scenes()
+    assert page.scene_list.count() == 3
+    if not shutil.which("ffmpeg"):
+        return
+    monkeypatch.setattr(ed, "export_dir", lambda: tmp_path)
+    monkeypatch.setitem(film_sizes := __import__("film").SIZES, "720p", (320, 180))
+    page.start()
+    for _ in range(1000):
+        qapp.processEvents()
+        if not page.busy:
+            break
+        QtCore.QThread.msleep(10)
+    assert "✓ Hotovo: 1 videí" in page.log.toPlainText(), page.log.toPlainText()
+    assert (tmp_path / "Zkušební kniha – film" / "01 Začátek.mp4").is_file() and film_sizes
+    ed.dirty = False
+    win.close()
