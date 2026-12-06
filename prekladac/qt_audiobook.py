@@ -27,11 +27,21 @@ class AudiobookDialog(QtWidgets.QDialog):
         proj = editor.project
         self.setWindowTitle(tr("Audiokniha – {}").format(editor.outline.get("title") or tr("kniha")))
         # na menší obrazovce posuvník, tlačítko Maximalizovat roztáhne okno na celou obrazovku
-        self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint | Qt.WindowMinimizeButtonHint)
+        # Windows u dialogu tlačítko Maximalizovat neukáže – okno se proto chová jako běžné okno
+        self.setWindowFlags(Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint
+                            | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint)
+        self.setWindowModality(Qt.ApplicationModal)
         screen = (parent or editor).screen() if (parent or editor) is not None else None
-        avail = (screen or QtGui.QGuiApplication.primaryScreen()).availableGeometry()
-        self.resize(min(760, avail.width() - 40), min(700, avail.height() - 80))
+        self._avail = (screen or QtGui.QGuiApplication.primaryScreen()).availableGeometry()
+        self.resize(min(760, self._avail.width() - 40), min(700, self._avail.height() - 80))
         outer = QtWidgets.QVBoxLayout(self)
+        top = QtWidgets.QHBoxLayout()
+        top.addStretch(1)
+        self.b_full = QtWidgets.QPushButton(tr("⛶ Na celou obrazovku"))
+        self.b_full.setToolTip(tr("Roztáhnout okno na celou obrazovku (znovu = původní velikost)"))
+        self.b_full.clicked.connect(self.toggle_full)
+        top.addWidget(self.b_full)
+        outer.addLayout(top)
         inner = QtWidgets.QWidget()
         scroll = QtWidgets.QScrollArea()
         scroll.setWidgetResizable(True)
@@ -117,6 +127,26 @@ class AudiobookDialog(QtWidgets.QDialog):
             bb.addWidget(b)
         outer.addLayout(bb)  # tlačítka vždy vidět, mimo posuvník
         self.update_info()
+
+    def toggle_full(self):
+        if self.isMaximized():
+            self.showNormal()
+        else:
+            self.showMaximized()
+
+    def changeEvent(self, e):
+        super().changeEvent(e)
+        if e.type() == QtCore.QEvent.WindowStateChange:
+            self.b_full.setText(tr("🗗 Zmenšit") if self.isMaximized() else tr("⛶ Na celou obrazovku"))
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        if not self.isMaximized():  # celé okno i s tlačítky na obrazovce (ne pod hlavním panelem Windows)
+            g, a = self.frameGeometry(), self._avail
+            x = min(max(g.left(), a.left()), max(a.left(), a.right() - g.width()))
+            y = min(max(g.top(), a.top()), max(a.top(), a.bottom() - g.height()))
+            if (x, y) != (g.left(), g.top()):
+                self.move(x, y)
 
     # ------------------------------------------------------------ více hlasů
     SERVICES = {"Claude": "claude", "Google Gemini": "gemini", "OpenAI-kompatibilní": "openai",

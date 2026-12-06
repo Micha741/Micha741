@@ -60,6 +60,7 @@
 # Historie verzí
 
 **Nová verze**
+- Okno Audiokniha: nahoře tlačítko ⛶ Na celou obrazovku (znovu = původní velikost) a v liště okna i opravdové tlačítko Maximalizovat, které Windows u tohoto okna dřív neukázal; okno se při otevření posune tak, aby nezajelo pod hlavní panel Windows.
 
 **1.0.169 (6. 12. 2026)**
 - 💬 Komiks a 🎬 Obrázkový film: tlačítko ↶ Zpět (i Ctrl+Z) vrátí poslední změnu obrázků, panelů a scén (nahraný obrázek, fotky ze složky, odebrání, přesun, nakreslený obrázek…). Pravé tlačítko myši na panelu nebo scéně otevře nabídku: obrázek z knihy, ze souboru, 🗑 odebrat obrázek, 🖌 nakreslit AI, popis obrázku, nový / odebrat / posunout panel či scénu a Zpět.

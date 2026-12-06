@@ -1353,6 +1353,8 @@ E += [
     ("➕ Přidat do slovníku", "➕ Add to dictionary", "➕ Pridať do slovníka", "➕ Zum Wörterbuch hinzufügen"),
     ("Ignorovat všude", "Ignore everywhere", "Ignorovať všade", "Überall ignorieren"),
     ("(žádné návrhy)", "(no suggestions)", "(žiadne návrhy)", "(keine Vorschläge)"),
+    ("⛶ Na celou obrazovku", "⛶ Full screen", "⛶ Na celú obrazovku", "⛶ Vollbild"),
+    ("🗗 Zmenšit", "🗗 Restore", "🗗 Zmenšiť", "🗗 Verkleinern"),
     ("↶ Zpět", "↶ Undo", "↶ Späť", "↶ Rückgängig"),
     ("↷ Znovu", "↷ Redo", "↷ Znova", "↷ Wiederholen"),
     ("✂ Vyjmout", "✂ Cut", "✂ Vystrihnúť", "✂ Ausschneiden"),
