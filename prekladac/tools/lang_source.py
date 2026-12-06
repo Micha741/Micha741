@@ -1523,8 +1523,12 @@ E += [
      "Sťahujem program na čítanie nahlas Piper (asi 22 MB)…", "Lade das Vorleseprogramm Piper (etwa 22 MB)…"),
     ("Čtečka", "Reader", "Čítačka", "Lesen"),
     ("📖 Čtečka", "📖 Reader", "📖 Čítačka", "📖 Lesen"),
-    ("Komiks a film", "Comics and film", "Komiks a film", "Comic und Film"),
-    ("🎬 Komiks a film", "🎬 Comics and film", "🎬 Komiks a film", "🎬 Comic und Film"),
+    ("Média", "Media", "Médiá", "Medien"),
+    ("🎞 Média", "🎞 Media", "🎞 Médiá", "🎞 Medien"),
+    ("🎧 Audiokniha", "🎧 Audiobook", "🎧 Audiokniha", "🎧 Hörbuch"),
+    ("🎬 Obrázkový film", "🎬 Picture film", "🎬 Obrázkový film", "🎬 Bilderfilm"),
+    ("✂ Hotový film", "✂ Finished film", "✂ Hotový film", "✂ Fertiger Film"),
+    ("💬 Komiks", "💬 Comic", "💬 Komiks", "💬 Comic"),
     ("🎬 Vytvořit obrázkový film", "🎬 Create picture film", "🎬 Vytvoriť obrázkový film", "🎬 Bilderfilm erstellen"),
     ("Otevřete knihu a čtěte ji jako v e-čtečce: listování stránek, záložky, označování barvami s poznámkou, "
      "hledání, překlad slova, slovníček a čtení nahlas. Mezi čtením a úpravami knihy přepnete v levém panelu "

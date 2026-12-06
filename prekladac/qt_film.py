@@ -1,4 +1,4 @@
-"""Levý panel → 🎬 Komiks a film: obrázkový film (obrázková audiokniha) z knihy otevřené v okně knihy.
+"""Levý panel → 🎞 Média → 🎬 Obrázkový film: obrázkový film (obrázková audiokniha) z knihy otevřené v okně knihy.
 
 Kapitola = jedno video MP4: obrázky z knihy s pomalým pohybem kamery, hlas vypravěče (i postavy jinými hlasy)
 a titulky. Scény a jejich obrázky jde upravit; uloží se do knihy."""
@@ -53,7 +53,6 @@ class FilmPage(QtWidgets.QWidget):
         root.addWidget(scroll)
         outer = QtWidgets.QVBoxLayout(inner)
         outer.setContentsMargins(24, 18, 24, 12)
-        outer.addWidget(label("🎬 " + tr("Komiks a film"), "PageTitle", wrap=False))
         outer.addWidget(label("Obrázkový film = audiokniha s obrázky: každá kapitola se uloží jako video MP4, ve kterém "
                               "vypravěč čte text, obrázky z knihy se pomalu přibližují a prolínají a dole běží titulky. "
                               "Přehrajete ho v televizi, v telefonu nebo nahrajete na YouTube.", "Hint"))
@@ -164,6 +163,7 @@ class FilmPage(QtWidgets.QWidget):
         run.addWidget(self.b_start)
         bl.addLayout(run)
         self.folder: Path | None = None
+        self.on_done = None  # hotový film → záložka Hotový film (úpravy, jiný formát)
         self.refresh()
 
     # ------------------------------------------------------------ kniha
@@ -566,6 +566,8 @@ class FilmPage(QtWidgets.QWidget):
             self.folder = files[0].parent
             self.log.appendPlainText(tr("✓ Hotovo: {} videí ve složce {}").format(len(files), self.folder))
             self.b_open.setVisible(True)
+            if self.on_done:
+                self.on_done(self.folder)
 
         run_bg(work, done, owner=self)
 
