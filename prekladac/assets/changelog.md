@@ -60,6 +60,8 @@
 # Historie verzí
 
 **Nová verze**
+- 💬 Komiks a 🎬 Obrázkový film: tlačítko ↶ Zpět (i Ctrl+Z) vrátí poslední změnu obrázků, panelů a scén (nahraný obrázek, fotky ze složky, odebrání, přesun, nakreslený obrázek…). Pravé tlačítko myši na panelu nebo scéně otevře nabídku: obrázek z knihy, ze souboru, 🗑 odebrat obrázek, 🖌 nakreslit AI, popis obrázku, nový / odebrat / posunout panel či scénu a Zpět.
+- 🖌 Stable Diffusion: popis obrázku můžete psát česky – před kreslením se sám přeloží do angličtiny (Google Překladač zdarma; bez internetu se kreslí s původním textem).
 - Okno Audiokniha se vejde i na menší obrazovku: obsah má posuvník, tlačítka Namluvit a Zavřít jsou vždy vidět dole a okno jde tlačítkem Maximalizovat roztáhnout na celou obrazovku (tabulka postav pak ukáže víc řádků).
 
 **1.0.167 (6. 12. 2026)**

@@ -113,3 +113,26 @@ def test_download_resumes(tmp_path):
         assert dst.read_bytes() == blob and not (dst.parent / "model.safetensors.part").exists()
     finally:
         srv.shutdown()
+
+
+def test_czech_prompt_translated_for_stable_diffusion(monkeypatch):
+    import free_engines
+
+    assert iai.needs_english("Dívka stojí v lese u starého hradu")
+    assert not iai.needs_english("a girl standing in a forest, watercolor")
+    calls = []
+
+    def fake(self, text):
+        calls.append(text)
+        return "A girl stands in the forest"
+
+    monkeypatch.setattr(free_engines.GoogleFreeEngine, "_translate_one", fake)
+    assert iai.sd_prompt("Dívka stojí v lese", log=lambda m: None) == "A girl stands in the forest"
+    assert iai.sd_prompt("a cat on a roof", log=lambda m: None) == "a cat on a roof" and len(calls) == 1
+
+    def offline(self, text):
+        raise OSError("bez internetu")
+
+    monkeypatch.setattr(free_engines.GoogleFreeEngine, "_translate_one", offline)
+    msgs = []
+    assert iai.sd_prompt("Kočka na střeše", log=msgs.append) == "Kočka na střeše" and "⚠" in msgs[0]

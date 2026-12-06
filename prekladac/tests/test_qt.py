@@ -1772,6 +1772,9 @@ def test_film_page_scenes_and_video(qapp, tmp_path, monkeypatch):
     assert "titulní karta" in page.scene_list.item(0).text()
     page._set_image(0, b)
     assert ed.project["film"]["scenes"]["0"]["list"][0]["image"] == b and ed.dirty
+    page.undo()                                                     # ↶ Zpět
+    assert ed.project["film"]["scenes"]["0"]["list"][0]["image"] is None and not page.b_undo.isEnabled()
+    page._set_image(0, b)
     page.remove_scene()                                             # první scénu odebrat nejde
     page.scene_list.setCurrentRow(2)
     page.remove_scene()
@@ -1915,6 +1918,22 @@ def test_comic_page_script_pictures_and_export(qapp, tmp_path, monkeypatch):
     page.panel_list.setCurrentRow(0)
     page.photos_to_panels()
     assert all(p.get("image") for p in page.panels[:2]) and "2 fotek" in page.log.toPlainText()
+    page.undo()                                                     # ↶ Zpět: fotky zase pryč
+    n = len(page.panels)
+    assert not any(p.get("image") for p in page.panels)
+    page.undo()                                                     # i přidaný panel
+    assert len(page.panels) == n - 1 and not page.b_undo.isEnabled()
+    page.add_panel()
+    assert ed.project["comic"]["chapters"]["0"]["panels"][0]["caption"] == "Ráno ve městě."
+    page.panel_list.setCurrentRow(0)
+    page.photos_to_panels()
+    menu = page.context_menu(0)                                     # pravé tlačítko myši na panelu
+    texts = [x.text() for x in menu.actions() if x.text()]
+    assert "🗑 Odebrat obrázek" in texts and "↶ Zpět" in texts
+    page._set_image(0, None)                                        # pravé tlačítko → Odebrat obrázek
+    assert not page.panels[0].get("image")
+    page.undo()
+    assert page.panels[0].get("image")
     page.move_panel(1)
     assert page.panel_list.currentRow() == 1
     moved = []
