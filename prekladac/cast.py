@@ -15,8 +15,8 @@ import hashlib
 import re
 from collections import Counter
 
-DASH_START = re.compile(r"^\s*[–—―-]\s+")
-DASH_SPLIT = re.compile(r"\s+[–—―]\s+|\s+-\s+(?=\S)")
+DASH_START = re.compile(r"^\s*(?:[–—―]\s*|-\s+)(?=\S)")
+DASH_SPLIT = re.compile(r"\s+[–—―]\s*|\s+-\s+(?=\S)")
 QUOTES = re.compile(r"„([^“”\"]+)[“”\"]|“([^”]+)”|\"([^\"]+)\"|»([^«]+)«|«([^»]+)»")
 WORD = re.compile(r"[^\W\d_]+", re.U)
 
@@ -196,7 +196,13 @@ def attribute(paras: list[str], cast: dict[str, dict], ai_map: dict[str, str] | 
         if para_who is None and len(recent) >= 2:
             para_who = recent[-2]  # rozhovor dvou postav bez uvozovacích vět – střídají se
         for i in speech:
-            who = ai_map.get(f"{pi}:{i}", para_who)
+            own = None  # vlastní uvozovací věta hned za replikou („– Do města, – odpověděla Kateřina.“)
+            if len(speech) > 1 and i + 1 < len(segs) and segs[i + 1]["k"] == "n":
+                t = segs[i + 1]["t"]
+                own = _find_name(t, cast)
+                if not own and verb_gender(t) != "?" and (para_who or "").startswith("@"):
+                    own = "@" + verb_gender(t)
+            who = ai_map.get(f"{pi}:{i}", own or para_who)
             segs[i] = dict(segs[i], who=who)
         who = segs[speech[0]].get("who")
         if who and (not recent or recent[-1] != who):

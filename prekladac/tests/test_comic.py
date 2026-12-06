@@ -110,3 +110,23 @@ def test_list_photos_natural_order(tmp_path):
     for n in ("f10.jpg", "f2.png", "f1.JPG", "pozn.txt"):
         (tmp_path / n).write_bytes(_img((1, 2, 3), (10, 10)) if n != "pozn.txt" else b"x")
     assert [x.name for x in film.list_photos(tmp_path)] == ["f1.JPG", "f2.png", "f10.jpg"]
+
+
+def test_dialog_with_dashes_each_speaker_own_bubble():
+    paras = ["– Kam jdeš? – zeptal se Hasan. – Do města, – odpověděla Kateřina.", "—Počkej! —zavolal Hasan."]
+    panels = comic.auto_panels(paras, {"Hasan": {"gender": "m"}, "Kateřina": {"gender": "f"}})
+    assert [(b["who"], b["text"]) for b in panels[0]["bubbles"]] == [
+        ("Hasan", "Kam jdeš?"), ("Kateřina", "Do města."), ("Hasan", "Počkej!")]
+
+
+def test_ai_script_without_dialog_falls_back_to_bubbles():
+    p, _a, _b = book()
+    msgs = []
+
+    def lazy_ai(system, user, schema, max_tokens):              # AI dala rozhovor jen do vyprávění
+        assert "VŽDY do bubbles" in system
+        return {"panels": [{"caption": "Petr pozdravil.", "bubbles": [], "prompt": "a boy waving"}]}
+
+    panels = comic.ai_panels(["„Ahoj,“ řekl Petr.", "Pak odešel domů."], p, lazy_ai, "", log=msgs.append)
+    assert any(b["text"].startswith("Ahoj") for x in panels for b in x["bubbles"])
+    assert any("vynechala repliky" in m for m in msgs) and panels[0]["prompt"].endswith("a boy waving")

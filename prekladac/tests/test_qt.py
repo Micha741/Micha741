@@ -1846,7 +1846,7 @@ def test_film_page_draws_missing_pictures(qapp, tmp_path, monkeypatch):
     sc = ed.project["film"]["scenes"]["0"]["list"][0]
     assert sc["image"] not in (a, b) and sc["image"] in ed.project["images"] and sc["prompt_for"] == "sd"
     page.draw_engine.setCurrentIndex(page.draw_engine.findData("gemini"))   # Gemini: popis z českého textu
-    assert not page.prompt_service.isVisibleTo(page)
+    assert page.prompt_service.isVisibleTo(page)                    # AI píše i hromadné popisy
     page.scene_list.setCurrentRow(1)
     page.draw_scenes(all_missing=False)
     for _ in range(500):
@@ -1855,6 +1855,16 @@ def test_film_page_draws_missing_pictures(qapp, tmp_path, monkeypatch):
             break
         QtCore.QThread.msleep(10)
     assert drawn[-1][1] == "gemini" and "Druhý odstavec" in drawn[-1][0]
+    page.describe_all()                                             # 🤖 Napsat popisy celé kapitoly
+    for _ in range(500):
+        qapp.processEvents()
+        if not page.busy:
+            break
+        QtCore.QThread.msleep(10)
+    assert all(x.get("prompt_for") == "gemini" for x in page.scenes)
+    assert [x["prompt"].endswith("a forest") for x in page.scenes] == [True, False, True]  # hotový popis zůstal
+    page.scene_list.setCurrentRow(0)
+    assert "a forest" in page.scene_info.toPlainText()
     assert win.cfg["draw_engine"] == "gemini" and win.cfg["draw_style"] == "Komiks"
     ed.dirty = False
     win.close()
@@ -1952,6 +1962,24 @@ def test_comic_page_script_pictures_and_export(qapp, tmp_path, monkeypatch):
     assert page.panels[0].get("image")
     page.move_panel(1)
     assert page.panel_list.currentRow() == 1
+    for _ in range(6):                                              # víc panelů = víc stránek náhledu
+        page.add_panel()
+    seen = []
+
+    def browse():                                                   # 👁 Náhled: listování ◀ ▶
+        dlg = page._preview
+        seen.append(dlg.where.text())
+        assert not dlg.b_prev.isEnabled() and dlg.b_next.isEnabled()
+        dlg.b_next.click()
+        seen.append(dlg.where.text())
+        assert dlg.b_prev.isEnabled()
+        dlg.accept()
+
+    page.panel_list.setCurrentRow(0)
+    QtCore.QTimer.singleShot(0, browse)
+    page.preview()
+    assert "stránka 1 z 2" in seen[0] and "stránka 2 z 2" in seen[1]
+    assert page.panel_list.currentRow() > 0                         # vybraný panel z poslední stránky
     moved = []
     page.to_film = lambda: moved.append(True)
     page.make_film_scenes()

@@ -70,8 +70,8 @@ class AiDraw:
             self.prompt_service.addItem(text, key)
         self.prompt_service.setCurrentIndex(max(0, self.prompt_service.findData(
             cfg.get("draw_prompt_service") or cfg.get("book_service", "claude"))))
-        self.prompt_service.setToolTip(tr("AI, která z textu scény napíše anglický popis obrázku pro Stable "
-                                          "Diffusion (Ollama = zdarma v počítači)"))
+        self.prompt_service.setToolTip(tr("AI, která z textu scény napíše popis obrázku (Ollama = zdarma "
+                                          "v počítači)"))
         self.prompt_service.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.prompt_service.setMinimumContentsLength(10)
         row.addWidget(self.prompt_service, 1)
@@ -84,18 +84,71 @@ class AiDraw:
         self.b_draw_all = QtWidgets.QPushButton(tr("🖌 Nakreslit chybějící"))
         self.b_draw_all.setToolTip(tr("Nakreslí obrázky všude v kapitole, kde chybí vlastní obrázek"))
         self.b_draw_all.clicked.connect(lambda: self.draw_items(all_missing=True))
+        self.b_describe = QtWidgets.QPushButton(tr("🤖 Napsat popisy"))
+        self.b_describe.setToolTip(tr("AI napíše popis obrázku ke všem scénám / panelům kapitoly, které ho ještě "
+                                      "nemají – uvidíte ho, můžete upravit a pak jen kreslit"))
+        self.b_describe.clicked.connect(self.describe_all)
         row2 = QtWidgets.QHBoxLayout()
         box.addLayout(row2)
-        for w in (self.b_prompt, self.b_draw, self.b_draw_all):
+        for w in (self.b_prompt, self.b_describe, self.b_draw, self.b_draw_all):
             row2.addWidget(w)
         row2.addStretch(1)
         self._engine_changed()
         return box
 
     def _engine_changed(self, *_):
-        sd = self.draw_engine.currentData() != "gemini"
-        self.prompt_label.setVisible(sd)
-        self.prompt_service.setVisible(sd)
+        try:
+            k = self._draw_current()
+        except AttributeError:  # stránka se ještě staví
+            return
+        if k >= 0:
+            self._show_prompt(k)
+
+    def describe_all(self):
+        """Popisy obrázků pro celou kapitolu (jen kde chybí) – napíše je AI zvolená v „popis píše“."""
+        items = self._draw_items()
+        if self.busy or not self.project or not items:
+            return
+        kind = self._prompt_kind()
+        todo = [k for k, it in enumerate(items) if not (it.get("prompt") and it.get("prompt_for") == kind)]
+        if not todo:
+            QtWidgets.QMessageBox.information(self, tr("Popis obrázku"), tr("Všechny obrázky už popis mají."))
+            return
+        try:
+            complete = self._ai_complete()
+        except Exception as e:  # noqa: BLE001
+            QtWidgets.QMessageBox.warning(self, tr("Popis obrázku"), str(e))
+            return
+        cfg = self.win.cfg
+        cfg["draw_prompt_service"] = self.prompt_service.currentData()
+        self.win.save_cfg()
+        proj, key, style = self.project, self._draw_key(), self.style.currentText()
+        texts = {k: self._draw_text(k) for k in todo}
+        self._busy(True)
+
+        def work():
+            for n, k in enumerate(todo, 1):
+                if self.cancel.is_set():
+                    raise iai.ImageError(tr("Zastaveno."))
+                self.append(tr("🤖 Popis {} {} ({} z {})…").format(tr(self.DRAW_WHAT), k + 1, n, len(todo)))
+                prompt = iai.scene_prompt(complete, texts[k], proj, style)
+                bridge().later(lambda k=k, prompt=prompt: self._described(key, k, prompt, kind))
+                bridge().later(lambda n=n: self.bar.setValue(int(n / len(todo) * 1000)))
+
+        def done(_res, err):
+            self._busy(False)
+            self.append("✗ " + str(err) if err else tr("✓ Popisy obrázků jsou hotové – teď stačí 🖌 Nakreslit "
+                                                        "chybějící."))
+
+        run_bg(work, done, owner=self)
+
+    def _described(self, key, k: int, prompt: str, kind: str):
+        items = self._draw_items()
+        if key != self._draw_key() or k >= len(items):
+            return
+        items[k].update(prompt=prompt, prompt_for=kind)
+        cur = self._draw_current()
+        self._draw_save(cur if cur >= 0 else k)
 
     def _prompt_kind(self) -> str:
         return "gemini" if self.draw_engine.currentData() == "gemini" else "sd"
@@ -771,6 +824,9 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
             self.scene_list.addItem(it)
         self.scene_list.setCurrentRow(min(select, len(self.scenes) - 1))
 
+    def _show_prompt(self, k: int):
+        self.show_scene(k)
+
     def show_scene(self, k: int):
         if not (0 <= k < len(self.scenes)) or not self.project:
             self.scene_info.clear()
@@ -893,8 +949,8 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
             self.cancel.clear()
             self.bar.setValue(0)
         self.bar.setVisible(on)
-        for w in (self.b_draw, self.b_draw_all, self.b_prompt, self.b_add, self.b_del, self.b_reset, self.b_image,
-                  self.ch_list):
+        for w in (self.b_draw, self.b_draw_all, self.b_prompt, self.b_describe, self.b_add, self.b_del, self.b_reset,
+                  self.b_image, self.ch_list):
             w.setEnabled(not on)
         self._undo_buttons()
         self.b_start.setText(tr("⏹ Zastavit") if on else tr("🎬 Vytvořit obrázkový film"))
