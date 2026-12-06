@@ -78,26 +78,76 @@ def _silence(params: tuple, seconds: float) -> bytes:
     return b"\x00" * int(rate * seconds) * ch * width
 
 
-def chapter_pcm(title: str, paras: list[str], synth, number: int, cancel=None) -> tuple[tuple, bytes]:
-    """Namluví kapitolu (název + odstavce) a vrátí (parametry zvuku, PCM)."""
+SEG_PAUSE = 0.12  # mezi replikou a uvozovací větou (jiný hlas)
+TARGET_RMS = 3000.0  # hlasitost řeči při více hlasech (asi −21 dBFS) – hlasy různých služeb zní stejně nahlas
+
+
+def conform(src: tuple, pcm: bytes, dst: tuple) -> bytes:
+    """PCM jiného hlasu (jiná vzorkovací frekvence / kanály) → formát vypravěče (16 bitů)."""
+    import numpy as np
+
+    if src == dst:
+        return pcm
+    if src[1] != 2 or dst[1] != 2:
+        raise AudiobookError("Nepodporovaný formát zvuku.")
+    a = np.frombuffer(pcm, dtype="<i2").astype(np.float32)
+    if src[0] > 1:
+        a = a.reshape(-1, src[0]).mean(axis=1)
+    if src[2] != dst[2] and len(a):
+        n = max(1, int(round(len(a) * dst[2] / src[2])))
+        a = np.interp(np.linspace(0, len(a) - 1, n), np.arange(len(a)), a)
+    if dst[0] > 1:
+        a = np.repeat(a[:, None], dst[0], axis=1).ravel()
+    return np.clip(a, -32768, 32767).astype("<i2").tobytes()
+
+
+def level(pcm: bytes, target: float = TARGET_RMS) -> bytes:
+    """Srovná hlasitost úseku (hlasy Azure, Google a Piper mají každý jinou)."""
+    import numpy as np
+
+    a = np.frombuffer(pcm, dtype="<i2").astype(np.float32)
+    if not len(a):
+        return pcm
+    loud = a[np.abs(a) > 300]  # jen řeč, ne ticho mezi slovy
+    if len(loud) < 200:
+        return pcm
+    rms = float(np.sqrt(np.mean(loud ** 2)))
+    gain = min(3.0, max(0.4, target / max(rms, 1.0)))
+    return np.clip(a * gain, -32768, 32767).astype("<i2").tobytes()
+
+
+def chapter_pcm(title: str, paras: list[str], synth, number: int, cancel=None, rows=None,
+                voices: dict | None = None) -> tuple[tuple, bytes]:
+    """Namluví kapitolu (název + odstavce) a vrátí (parametry zvuku, PCM).
+    Více hlasů: rows = [[(text, klíč hlasu)]] po odstavcích, voices = {klíč hlasu: synth}."""
     import tts_win
 
     params, chunks = None, []
-    pieces: list[tuple[str, float]] = [(f"Kapitola {number}. {title}.", TITLE_PAUSE)]
-    for p in paras:
-        parts = tts_win.split_for_voice(p, 1500)  # Google má limit 5000 bajtů na požadavek
-        pieces += [(t, 0.15) for t in parts[:-1]] + [(parts[-1], PARA_PAUSE)]
+    pieces: list[tuple[str, float, object]] = [(f"Kapitola {number}. {title}.", TITLE_PAUSE, synth)] if number > 0 else []
+    if rows is None:
+        rows = [[(p, None)] for p in paras]
+    for row in rows:
+        for j, (text, key) in enumerate(row):
+            fn = (voices or {}).get(key, synth) if key else synth
+            parts = tts_win.split_for_voice(text, 1500)  # Google má limit 5000 bajtů na požadavek
+            last = PARA_PAUSE if j == len(row) - 1 else SEG_PAUSE
+            pieces += [(t, 0.15, fn) for t in parts[:-1]] + [(parts[-1], last, fn)]
+    multi = bool(voices) and len({id(fn) for _t, _p, fn in pieces}) > 1
     with tempfile.TemporaryDirectory() as tmp:
-        for k, (text, pause) in enumerate(pieces):
+        for k, (text, pause, fn) in enumerate(pieces):
             if cancel is not None and cancel.is_set():
                 raise AudiobookError("Zastaveno.")
             out = str(Path(tmp) / f"{k}.wav")
-            synth(text, out)
+            fn(text, out)
             pr, pcm = _read_wav(out)
             if params is None:
                 params = pr
             elif pr != params:
-                raise AudiobookError("Hlas vrátil zvuk v jiném formátu – zkuste to znovu.")
+                if not multi:
+                    raise AudiobookError("Hlas vrátil zvuk v jiném formátu – zkuste to znovu.")
+                pcm = conform(pr, pcm, params)
+            if multi:
+                pcm = level(pcm)
             chunks += [pcm, _silence(params, pause)]
     return params, b"".join(chunks)
 
@@ -171,8 +221,10 @@ def make_synth(voice: str, rate: float = 1.0, engines: dict | None = None):
 
 
 def make_audiobook(project: dict, out_dir: str | Path, synth, chapters: list[int] | None = None, bitrate: int = 96,
-                   cover: bytes | None = None, log=print, progress=lambda f: None, cancel=None) -> list[Path]:
-    """Namluví vybrané kapitoly do MP3 (jedna kapitola = jeden soubor) a uloží seznam skladeb. Vrátí soubory."""
+                   cover: bytes | None = None, log=print, progress=lambda f: None, cancel=None,
+                   voices: dict | None = None, plan=None) -> list[Path]:
+    """Namluví vybrané kapitoly do MP3 (jedna kapitola = jeden soubor) a uloží seznam skladeb. Vrátí soubory.
+    Více hlasů: voices = {klíč: synth}, plan(index kapitoly, odstavce) → [[(text, klíč hlasu)]]."""
     chs = chapter_texts(project)
     idx = [i for i in (chapters if chapters is not None else range(len(chs))) if 0 <= i < len(chs) and chs[i][1]]
     if not idx:
@@ -186,7 +238,8 @@ def make_audiobook(project: dict, out_dir: str | Path, synth, chapters: list[int
     for k, i in enumerate(idx):
         title, paras = chs[i]
         log(f"🎧 Kapitola {i + 1}/{total}: {title}…")
-        params, pcm = chapter_pcm(title, paras, synth, i + 1, cancel)
+        rows = plan(i, paras) if plan else None
+        params, pcm = chapter_pcm(title, paras, synth, i + 1, cancel, rows, voices)
         mp3 = encode_mp3(params, pcm, bitrate)
         name = f"{i + 1:02d} {safe_name(title)}"
         if mp3 is None:

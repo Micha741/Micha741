@@ -1,4 +1,5 @@
-"""Okno knihy → Kniha → 🎧 Audiokniha: kapitoly do MP3 hlasem Jirka, Vlasta nebo Antonín."""
+"""Okno knihy → Kniha → 🎧 Audiokniha: kapitoly do MP3 hlasem Jirka, Vlasta nebo Antonín – volitelně více hlasy
+(vypravěč + postavy v dialozích, mluvčí určí program nebo AI)."""
 from __future__ import annotations
 
 import os
@@ -9,6 +10,7 @@ from PySide6 import QtCore, QtWidgets
 
 import audiobook as ab
 import book_images
+import cast as cs
 from i18n import tr
 from qt_common import label, run_bg
 from qt_common import bridge
@@ -23,17 +25,20 @@ class AudiobookDialog(QtWidgets.QDialog):
         editor.store_current()
         proj = editor.project
         self.setWindowTitle(tr("Audiokniha – {}").format(editor.outline.get("title") or tr("kniha")))
-        self.resize(620, 520)
+        self.resize(760, 700)
         lay = QtWidgets.QVBoxLayout(self)
         lay.addWidget(label("Každá kapitola se uloží jako jeden soubor MP3 (s názvem kapitoly, autorem, knihou "
                             "a obálkou) a k nim seznam skladeb .m3u – přehrajete v telefonu, v autě i v počítači.", "Hint"))
-        vbox = QtWidgets.QGroupBox(tr("Hlas"))
+        vbox = QtWidgets.QGroupBox(tr("Hlas (vypravěč)"))
         vg = QtWidgets.QVBoxLayout(vbox)
+        grid = QtWidgets.QGridLayout()  # dva sloupce – okno se vejde i na menší obrazovku
+        vg.addLayout(grid)
         self.voice_buttons: dict[str, QtWidgets.QRadioButton] = {}
         self.voices = ab.all_voices()
-        for key, v in self.voices.items():
+        for k, (key, v) in enumerate(self.voices.items()):
             rb = QtWidgets.QRadioButton(f"{v['name']} – {tr(v['info'])}")
-            vg.addWidget(rb)
+            rb.setToolTip(rb.text())
+            grid.addWidget(rb, k // 2, k % 2)
             self.voice_buttons[key] = rb
         sample_row = QtWidgets.QHBoxLayout()
         self.b_sample = QtWidgets.QPushButton(tr("▶ Ukázka hlasu"))
@@ -45,6 +50,7 @@ class AudiobookDialog(QtWidgets.QDialog):
         last = (editor.app_cfg or {}).get("audiobook_voice", "jirka")
         self.voice_buttons.get(last, self.voice_buttons["jirka"]).setChecked(True)
         lay.addWidget(vbox)
+        lay.addWidget(self._cast_box(proj))
         form = QtWidgets.QFormLayout()
         self.rate = QtWidgets.QDoubleSpinBox()
         self.rate.setRange(0.7, 1.5)
@@ -98,6 +104,269 @@ class AudiobookDialog(QtWidgets.QDialog):
             bb.addWidget(b)
         lay.addLayout(bb)
         self.update_info()
+
+    # ------------------------------------------------------------ více hlasů
+    SERVICES = {"Claude": "claude", "Google Gemini": "gemini", "OpenAI-kompatibilní": "openai",
+                "Ollama (v počítači)": "ollama"}
+
+    def _cast_box(self, proj) -> QtWidgets.QGroupBox:
+        cfg = self.editor.app_cfg or {}
+        self.cast = cs.state(proj)
+        box = QtWidgets.QGroupBox(tr("Postavy v dialozích jinými hlasy  "))
+        box.setCheckable(True)
+        box.setChecked(self.cast["enabled"])
+        box.toggled.connect(self._cast_toggled)
+        self.cast_box = box
+        g = QtWidgets.QGridLayout(box)
+        g.addWidget(label("Vypravěč čte text, postavy svoje repliky. Kdo mluví, pozná program podle uvozovací věty "
+                          "(„řekla Marie“) – přesněji to určí AI. Postavy z osnovy knihy se načtou samy.", "Hint"),
+                    0, 0, 1, 4)
+        self.male, self.female = QtWidgets.QComboBox(), QtWidgets.QComboBox()
+        for cb, key, default in ((self.male, "male", "antonin"), (self.female, "female", "vlasta")):
+            for k, v in self.voices.items():
+                cb.addItem(v["name"], k)
+            cb.setCurrentIndex(max(0, cb.findData(self.cast[key] or cfg.get(f"audiobook_{key}", default))))
+            cb.currentIndexChanged.connect(self._cast_changed)
+        g.addWidget(QtWidgets.QLabel(tr("Mužské postavy:")), 1, 0)
+        g.addWidget(self.male, 1, 1)
+        g.addWidget(QtWidgets.QLabel(tr("Ženské postavy:")), 1, 2)
+        g.addWidget(self.female, 1, 3)
+        self.table = QtWidgets.QTableWidget(0, 4)
+        self.table.setHorizontalHeaderLabels([tr("Postava"), tr("Pohlaví"), tr("Replik"), tr("Hlas")])
+        self.table.verticalHeader().setVisible(False)
+        hh = self.table.horizontalHeader()
+        hh.setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
+        hh.setSectionResizeMode(1, QtWidgets.QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(2, QtWidgets.QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(3, QtWidgets.QHeaderView.Fixed)
+        self.table.setColumnWidth(3, 190)
+        self.table.setMinimumHeight(140)
+        g.addWidget(self.table, 2, 0, 1, 4)
+        row = QtWidgets.QHBoxLayout()
+        b_find = QtWidgets.QPushButton(tr("🔍 Najít postavy"))
+        b_find.setToolTip(tr("Najde postavy v textu podle uvozovacích vět (zdarma, bez internetu)"))
+        b_find.clicked.connect(self.find_cast)
+        self.b_ai = QtWidgets.QPushButton(tr("🤖 Určit mluvčí pomocí AI"))
+        self.b_ai.setToolTip(tr("AI projde zvolené kapitoly a ke každé replice určí postavu – i tam, kde chybí "
+                                "„řekl“. Výsledek se uloží do knihy."))
+        self.b_ai.clicked.connect(self.ai_cast)
+        self.ai_service = QtWidgets.QComboBox()
+        for text, key in self.SERVICES.items():
+            self.ai_service.addItem(text, key)
+        self.ai_service.setCurrentIndex(max(0, self.ai_service.findData(cfg.get("book_service", "claude"))))
+        self.b_cast_sample = QtWidgets.QPushButton(tr("▶ Ukázka s postavami"))
+        self.b_cast_sample.setToolTip(tr("Přečte první rozhovor ve zvolených kapitolách všemi hlasy"))
+        self.b_cast_sample.clicked.connect(self.play_cast_sample)
+        for w in (b_find, self.b_ai, self.ai_service, self.b_cast_sample):
+            row.addWidget(w)
+        row.addStretch(1)
+        g.addLayout(row, 3, 0, 1, 4)
+        self.cast_info = label("", "Hint")
+        g.addWidget(self.cast_info, 4, 0, 1, 4)
+        self.fill_table()
+        return box
+
+    def _chapter_list(self):
+        chs = ab.chapter_texts(self.editor.project)
+        return [p for _t, p in chs]
+
+    def fill_table(self):
+        chapters = self._chapter_list()
+        ai = {ci: m for ci in range(len(chapters)) if (m := cs.ai_map_for(self.cast, ci, chapters[ci]))}
+        st = cs.stats(chapters, self.cast["chars"], ai)
+        self.table.blockSignals(True)
+        self.table.setRowCount(0)
+        names = sorted(self.cast["chars"], key=lambda n: -st["by"].get(n, 0))
+        for name in names:
+            info = self.cast["chars"][name]
+            r = self.table.rowCount()
+            self.table.insertRow(r)
+            it = QtWidgets.QTableWidgetItem(name)
+            it.setFlags(it.flags() & ~QtCore.Qt.ItemIsEditable)
+            self.table.setItem(r, 0, it)
+            gcb = QtWidgets.QComboBox()
+            for text, key in ((tr("muž"), "m"), (tr("žena"), "f"), ("?", "?")):
+                gcb.addItem(text, key)
+            gcb.setCurrentIndex(max(0, gcb.findData(info.get("gender", "?"))))
+            gcb.currentIndexChanged.connect(lambda _i, n=name, w=gcb: self._set_char(n, "gender", w.currentData()))
+            self.table.setCellWidget(r, 1, gcb)
+            cnt = QtWidgets.QTableWidgetItem(str(st["by"].get(name, 0)))
+            cnt.setFlags(cnt.flags() & ~QtCore.Qt.ItemIsEditable)
+            self.table.setItem(r, 2, cnt)
+            vcb = QtWidgets.QComboBox()
+            vcb.addItem(tr("podle pohlaví"), "")
+            vcb.addItem(tr("vypravěč"), cs.NARRATOR)
+            for k, v in self.voices.items():
+                vcb.addItem(v["name"], k)
+            vcb.setCurrentIndex(max(0, vcb.findData(info.get("voice", ""))))
+            vcb.currentIndexChanged.connect(lambda _i, n=name, w=vcb: self._set_char(n, "voice", w.currentData()))
+            self.table.setCellWidget(r, 3, vcb)
+        self.table.blockSignals(False)
+        generic = st["by"].get("@m", 0) + st["by"].get("@f", 0)
+        self.cast_info.setText(tr("Přímá řeč: {} replik – {} postavám, {} jen podle pohlaví, {} neurčených (čte "
+                                  "vypravěč). Kapitol s mluvčími od AI: {}.").format(
+            st["lines"], st["lines"] - generic - st["unknown"], generic, st["unknown"], len(ai)))
+
+    def _set_char(self, name, key, value):
+        self.cast["chars"].setdefault(name, {})[key] = value
+        self._cast_changed()
+
+    def _cast_toggled(self, on):
+        self.cast["enabled"] = on
+        self._cast_changed()
+
+    def _cast_changed(self, *_):
+        self.cast["male"], self.cast["female"] = self.male.currentData(), self.female.currentData()
+        cs.save_state(self.editor.project, self.cast)
+        self.editor.dirty = True
+        if hasattr(self, "info"):
+            self.update_info()
+
+    def find_cast(self):
+        self.cast["chars"] = cs.find_characters(self._chapter_list(), self.cast["chars"])
+        self._cast_changed()
+        self.fill_table()
+
+    def _ai_complete(self):
+        import app as core
+        import book_writer as bw
+        from claude_client import DEFAULT_MODEL
+
+        cfg = self.editor.app_cfg or {}
+        svc = self.ai_service.currentData()
+        engines = cfg.get("engines", {})
+        if svc == "claude":
+            c = engines.get("claude", {})
+            key = c.get("api_key") or os.environ.get("ANTHROPIC_API_KEY")
+            if not key:
+                raise ab.AudiobookError(tr("Chybí Claude API klíč – zadejte ho v Nastavení."))
+            backend = bw.ClaudeBackend(key, c.get("model") or DEFAULT_MODEL, "čeština", self.append, self.cancel)
+            return backend.complete
+        eng = core.make_engine(svc, "čeština", engines.get(svc, {}), "")
+        return lambda system, user, schema, max_tokens: eng._complete_json(
+            system, [{"text": user}], schema, max_tokens=max_tokens, temperature=0.1)
+
+    def ai_cast(self):
+        try:
+            complete = self._ai_complete()
+        except Exception as e:  # noqa: BLE001
+            QtWidgets.QMessageBox.warning(self, tr("Určit mluvčí"), str(e))
+            return
+        chapters = self._chapter_list()
+        idx = [i for i in self.chapters() if i < len(chapters) and chapters[i]]
+        todo = [i for i in idx if cs.ai_map_for(self.cast, i, chapters[i]) is None]
+        if not todo:
+            QtWidgets.QMessageBox.information(self, tr("Určit mluvčí"), tr(
+                "Zvolené kapitoly už mají mluvčí určené pomocí AI (a jejich text se od té doby nezměnil)."))
+            return
+        chars = sum(len(p) for i in todo for p in chapters[i])
+        if QtWidgets.QMessageBox.question(self, tr("Určit mluvčí"), tr(
+                "AI projde {} kapitol (asi {} znaků textu) službou {}.\nU placené služby se platí podle "
+                "množství textu (zhruba jako překlad stejného textu). Pokračovat?").format(
+                len(todo), f"{chars:,}".replace(",", " "), self.ai_service.currentText())) \
+                != QtWidgets.QMessageBox.Yes:
+            return
+        self.busy = True
+        self.cancel.clear()
+        self.b_ai.setEnabled(False)
+        self.b_start.setEnabled(False)
+        self.b_close.setText(tr("Zastavit"))
+        self.bar.setVisible(True)
+        self.bar.setValue(0)
+        cast_now = dict(self.cast["chars"])
+
+        def work():
+            results = {}
+            for k, i in enumerate(todo):
+                if self.cancel.is_set():
+                    break
+                self.append(tr("🤖 Kapitola {}: určuji mluvčí…").format(i + 1))
+                amap, new = cs.ai_attribute(chapters[i], cast_now, complete, self.append, self.cancel)
+                cast_now.update(new)
+                results[i] = amap
+                bridge().later(lambda f=(k + 1) / len(todo): self.bar.setValue(int(f * 1000)))
+            return results, cast_now
+
+        def done(res, err):
+            self.busy = False
+            self.b_ai.setEnabled(True)
+            self.b_start.setEnabled(True)
+            self.b_close.setText(tr("Zavřít"))
+            if err:
+                self.log.appendPlainText("✗ " + str(err))
+            if res:
+                results, chars = res
+                for i, amap in results.items():
+                    self.cast["ai"][str(i)] = {"hash": cs.text_hash(chapters[i]), "map": amap}
+                for n, v in chars.items():
+                    self.cast["chars"].setdefault(n, v)
+                self.cast_box.setChecked(True)
+                self._cast_changed()
+                self.fill_table()
+                self.log.appendPlainText(tr("✓ Mluvčí určeni v {} kapitolách – zkontrolujte hlasy postav.").format(
+                    len(results)))
+
+        run_bg(work, done, owner=self)
+
+    def voice_set(self, cfg, force: bool = False):
+        """(synth vypravěče, {klíč: synth} pro všechny použité hlasy, plán) – plán None = jeden hlas."""
+        narrator, rate = self.voice(), self.rate.value()
+        synth = ab.make_synth(narrator, rate, cfg.get("engines", {}))
+        if not (force or self.cast_box.isChecked()):
+            return synth, None, None
+        roles = cs.roles_for(self.cast, narrator)
+        keys = {roles["male"], roles["female"], *roles["chars"].values()} - {narrator, cs.NARRATOR, ""}
+        voices = {narrator: synth}
+        for k in keys:
+            voices[k] = ab.make_synth(k, rate, cfg.get("engines", {}))
+        return synth, voices, cs.make_plan(self.cast, narrator)
+
+    def play_cast_sample(self):
+        import tempfile
+        import wave
+
+        cfg = self.editor.app_cfg if self.editor.app_cfg is not None else {}
+        try:
+            synth, voices, plan = self.voice_set(cfg, force=True)
+        except ab.AudiobookError as e:
+            QtWidgets.QMessageBox.warning(self, tr("Ukázka"), str(e))
+            return
+        chapters = self._chapter_list()
+        pick = None
+        for ci in self.chapters():
+            paras = chapters[ci] if ci < len(chapters) else []
+            first = next((k for k, p in enumerate(paras) if any(s["k"] == "s" for s in cs.split_paragraph(p))), None)
+            if first is not None:
+                pick = (ci, paras[max(0, first - 1):first + 5])
+                break
+        if pick is None:
+            QtWidgets.QMessageBox.information(self, tr("Ukázka"), tr("Ve zvolených kapitolách není přímá řeč."))
+            return
+        ci, paras = pick
+        out = str(Path(tempfile.gettempdir()) / "prekladac-ukazka-postavy.wav")
+        self.b_cast_sample.setEnabled(False)
+
+        def work():
+            params, pcm = ab.chapter_pcm("", paras, synth, 0, self.cancel, plan(ci, paras), voices)
+            with wave.open(out, "wb") as w:
+                w.setnchannels(params[0])
+                w.setsampwidth(params[1])
+                w.setframerate(params[2])
+                w.writeframes(pcm)
+
+        def done(_res, err):
+            self.b_cast_sample.setEnabled(True)
+            if err:
+                QtWidgets.QMessageBox.warning(self, tr("Ukázka"), str(err))
+                return
+            try:
+                import tts_win
+
+                tts_win.WavPlayer().play(out)
+            except Exception as e:  # noqa: BLE001 – přehrávání jen ve Windows
+                self.log.appendPlainText(tr("Ukázku nejde přehrát: {}").format(e))
+
+        run_bg(work, done, owner=self)
 
     def voice(self) -> str:
         return next(k for k, rb in self.voice_buttons.items() if rb.isChecked())
@@ -158,8 +427,9 @@ class AudiobookDialog(QtWidgets.QDialog):
         cfg = self.editor.app_cfg if self.editor.app_cfg is not None else {}
         voice, rate = self.voice(), self.rate.value()
         cfg["audiobook_voice"], cfg["audiobook_rate"] = voice, rate
+        cfg["audiobook_male"], cfg["audiobook_female"] = self.male.currentData(), self.female.currentData()
         try:
-            synth = ab.make_synth(voice, rate, cfg.get("engines", {}))
+            synth, voices, plan = self.voice_set(cfg)
         except ab.AudiobookError as e:
             QtWidgets.QMessageBox.warning(self, tr("Audiokniha"), str(e))
             return
@@ -176,7 +446,7 @@ class AudiobookDialog(QtWidgets.QDialog):
         def work():
             return ab.make_audiobook(proj, out_dir, synth, self.chapters(), self.bitrate.currentData(), cover,
                                      log=self.append, progress=lambda f: bridge().later(lambda: self.bar.setValue(int(f * 1000))),
-                                     cancel=self.cancel)
+                                     cancel=self.cancel, voices=voices, plan=plan)
 
         def done(files, err):
             self.busy = False
