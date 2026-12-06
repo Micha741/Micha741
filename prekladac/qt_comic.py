@@ -76,7 +76,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         self.ch_list = QtWidgets.QListWidget()
         self.ch_list.setMaximumWidth(220)
         self.ch_list.currentRowChanged.connect(self.show_chapter)
-        pg.addWidget(self.ch_list, 0, 0, 3, 1)
+        pg.addWidget(self.ch_list, 0, 0, 4, 1)
         self.panel_list = QtWidgets.QListWidget()
         self.panel_list.setIconSize(QtCore.QSize(*THUMB))
         self.panel_list.setWordWrap(True)
@@ -91,6 +91,10 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         self.text.setMaximumHeight(110)
         self.text.textChanged.connect(self._text_edited)
         pg.addWidget(self.text, 1, 1)
+        self.prompt_info = label("", "Hint")
+        self.prompt_info.setToolTip(tr("Popis obrázku panelu – ✏ Popis… ukáže text panelu, popis napíše AI nebo ho "
+                                       "upravíte"))
+        pg.addWidget(self.prompt_info, 2, 1)
         brow = QtWidgets.QHBoxLayout()
         self.b_ai = QtWidgets.QPushButton(tr("🤖 Scénář pomocí AI"))
         self.b_ai.setToolTip(tr("AI zkrátí text kapitoly do panelů, rozdělí repliky do bublin a popíše obrázky"))
@@ -123,9 +127,9 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         for b in (self.b_add, self.b_del, self.b_up, self.b_down, self.b_preview, self.b_undo):
             brow2.addWidget(b)
         brow2.addStretch(1)
-        pg.addLayout(brow, 2, 1)
-        pg.addLayout(brow2, 3, 1)
-        pg.addLayout(self._ai_row(cfg), 4, 0, 1, 2)
+        pg.addLayout(brow, 3, 1)
+        pg.addLayout(brow2, 4, 1)
+        pg.addLayout(self._ai_row(cfg), 5, 0, 1, 2)
         pg.setColumnStretch(1, 1)
         bl.addWidget(pbox, 1)
 
@@ -245,6 +249,11 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         self.text.setPlainText(comic.panel_text(self.panels[k]) if 0 <= k < len(self.panels) else "")
         self.text.blockSignals(False)
         self.text.setEnabled(0 <= k < len(self.panels))
+        p = self.panels[k] if 0 <= k < len(self.panels) else {}
+        prompt = p.get("prompt") if p.get("prompt_for") == self._prompt_kind() else ""
+        self.prompt_info.setText(tr("🖼 Popis obrázku: {}").format(
+            (prompt[:200] + "…" if len(prompt) > 200 else prompt) if prompt
+            else tr("napíše AI z textu panelu při kreslení")) if p else "")
 
     def _text_edited(self):
         k = self.panel_list.currentRow()
