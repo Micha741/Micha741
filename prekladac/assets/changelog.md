@@ -61,6 +61,8 @@
 
 **Nová verze**
 - 🖼 Obrázkový film: pod seznamem scén je text vybrané scény z knihy a její popis obrázku (jako text panelu u komiksu). ✏ Popis… v obrázkovém filmu i komiksu ukáže text z knihy (vypravěč a repliky) a nabídne 📋 Vložit text z knihy, 🤖 Napsat popis AI (popis napíše hned, jde upravit) a 🖌 Uložit a nakreslit – nic se nemusí vypisovat ani kopírovat. Prázdný popis dál znamená, že ho AI napíše sama při kreslení.
+
+**1.0.171 (6. 12. 2026)**
 - ♻ Audiokniha a obrázkový film si pamatují namluvené věty: po úpravě knihy se při novém namluvení volá Azure / Google jen pro změněné věty a obrázkový film použije hotové namluvení z audioknihy – limit služby se nečerpá znovu (platí pro každý hlas zvlášť, i pro postavy jinými hlasy; jiná rychlost řeči = nové namluvení). Okno Audiokniha ukáže, kolik znaků je už namluvených a kolik se namluví nově, kolik místa uložené věty zabírají a tlačítkem 🗑 Smazat uložené je smaže; věty nepoužité 120 dní se mažou samy. Na konci namlouvání je v záznamu, kolik znaků se vzalo z uložených.
 - Okno Audiokniha: nahoře tlačítko ⛶ Na celou obrazovku (znovu = původní velikost) a v liště okna i opravdové tlačítko Maximalizovat, které Windows u tohoto okna dřív neukázal; okno se při otevření posune tak, aby nezajelo pod hlavní panel Windows.
 
