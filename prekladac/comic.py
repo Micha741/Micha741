@@ -100,7 +100,8 @@ AI_SYSTEM = (
     "postavy, text = zkrácená replika, nejvýš 3 bubliny po 20 slovech), prompt = anglický popis obrazu pro generátor "
     "obrázků (kdo je na obrázku a jak vypadá podle popisu postav, co dělá, prostředí, nálada; bez jmen a bez textu, "
     "nejvýš 50 slov). Zachovej děj i důležité repliky, vynech popisy, které ukáže obrázek. Asi jeden panel na "
-    "80–150 slov textu. Texty piš v jazyce knihy.")
+    "80–150 slov textu. Texty piš v jazyce knihy. Přímá řeč (v uvozovkách „…“ nebo po pomlčce –) patří VŽDY do "
+    "bubbles, nikdy do caption; caption je jen vyprávění. Když úryvek obsahuje rozhovor, musí mít panely bubliny.")
 AI_CHARS = 6000
 
 
@@ -125,7 +126,16 @@ def ai_panels(paras: list[str], project: dict, complete, style: str = "", log=pr
         user = (f"Kniha: {(project.get('outline') or {}).get('title', '')}\nPostavy:\n{chars or '-'}\n\n"
                 "Úryvek:\n" + "\n\n".join(part))
         res = complete(AI_SYSTEM, user, AI_SCHEMA, 8000) or {}
-        for p in res.get("panels") or []:
+        got = res.get("panels") or []
+        speech = any(seg["k"] == "s" for para in cs.chapter_segments(part) for seg in para)
+        if speech and not any(p.get("bubbles") for p in got):
+            # AI dala rozhovor jen do vyprávění – část se rozdělí bez AI (repliky do bublin), popisy obrázků zůstanou
+            log("   ⚠ AI vynechala repliky – tuto část rozděluji bez AI, aby rozhovory byly v bublinách")
+            fallback = auto_panels(part, cs.state(project)["chars"])
+            prompts = [p.get("prompt") for p in got if p.get("prompt")]
+            got = [{**fp, "prompt": prompts[min(len(prompts) - 1, i * len(prompts) // max(1, len(fallback)))]
+                    if prompts else ""} for i, fp in enumerate(fallback)]
+        for p in got:
             bubbles = [{"who": (b.get("who") or "").strip(), "text": (b.get("text") or "").strip()}
                        for b in p.get("bubbles") or [] if (b.get("text") or "").strip()]
             prompt = (p.get("prompt") or "").strip()
