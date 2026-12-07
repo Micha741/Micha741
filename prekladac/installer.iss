@@ -77,7 +77,76 @@ Filename: "{app}\Prekladac.exe"; Description: "Spustit Překladač"; Flags: nowa
 Filename: "{app}\Prekladac.exe"; Flags: nowait runasoriginaluser; Check: RelaunchAfterUpdate
 
 [Code]
+const
+  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6C0D3E52-6B54-4C0B-9F1E-5F0E8F4B7A11}_is1';
+
+var
+  IsUpdate: Boolean;   // Překladač už je nainstalovaný → okno píše „Aktualizace“ místo „Instalace“
+  OldVersion: String;
+
 function RelaunchAfterUpdate(): Boolean;
 begin
   Result := ExpandConstant('{param:relaunch|0}') = '1';
+end;
+
+function FindInstalled(var Ver: String): Boolean;
+begin
+  Result := RegQueryStringValue(HKLM64, UninstallKey, 'DisplayVersion', Ver)
+    or RegQueryStringValue(HKLM32, UninstallKey, 'DisplayVersion', Ver)
+    or RegQueryStringValue(HKCU, UninstallKey, 'DisplayVersion', Ver);
+end;
+
+function InitializeSetup(): Boolean;
+begin
+  OldVersion := '';
+  IsUpdate := FindInstalled(OldVersion);
+  Result := True;
+end;
+
+procedure InitializeWizard();
+begin
+  if IsUpdate then
+    WizardForm.Caption := 'Aktualizace – Překladač knih a dokumentů';
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  // licence se při aktualizaci znovu nepotvrzuje
+  Result := IsUpdate and (PageID = wpLicense);
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+var
+  FromTo: String;
+begin
+  if not IsUpdate then
+    exit;
+  WizardForm.Caption := 'Aktualizace – Překladač knih a dokumentů';
+  if OldVersion <> '' then
+    FromTo := 'z verze ' + OldVersion + ' na verzi {#AppVersion}'
+  else
+    FromTo := 'na verzi {#AppVersion}';
+  case CurPageID of
+    wpSelectTasks:
+      begin
+        WizardForm.PageNameLabel.Caption := 'Aktualizace Překladače';
+        WizardForm.PageDescriptionLabel.Caption := 'Překladač se aktualizuje ' + FromTo + '. Knihy, nastavení a klíče zůstanou.';
+      end;
+    wpReady:
+      begin
+        WizardForm.PageNameLabel.Caption := 'Připraveno k aktualizaci';
+        WizardForm.PageDescriptionLabel.Caption := 'Překladač se aktualizuje ' + FromTo + '.';
+        WizardForm.NextButton.Caption := 'Aktualizovat';
+      end;
+    wpInstalling:
+      begin
+        WizardForm.PageNameLabel.Caption := 'Probíhá aktualizace';
+        WizardForm.PageDescriptionLabel.Caption := 'Počkejte, než se Překladač aktualizuje ' + FromTo + '.';
+      end;
+    wpFinished:
+      begin
+        WizardForm.FinishedHeadingLabel.Caption := 'Aktualizace dokončena';
+        WizardForm.FinishedLabel.Caption := 'Překladač je aktualizovaný ' + FromTo + '. Knihy, nastavení a klíče zůstaly beze změny.';
+      end;
+  end;
 end;
