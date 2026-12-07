@@ -190,16 +190,47 @@ def sd_command(exe: Path, model: Path, prompt: str, out: Path, engine: str, seed
     return cmd
 
 
+SD_STEP = re.compile(r"(\d+)/(\d+)")
+
+
+def sd_progress(text: str) -> tuple[int, int] | None:
+    """Poslední krok kreslení „3/4“ z výstupu sd-cli (ukazatel průběhu přepisuje řádek znakem \\r)."""
+    for part in reversed(re.split(r"[\r\n]+", text)):
+        m = SD_STEP.search(part)
+        if m and "|" in part and 0 < int(m.group(2)) <= 1000:
+            return int(m.group(1)), int(m.group(2))
+    return None
+
+
 def sd_generate(prompt: str, engine: str, cfg: dict | None = None, log=print, cancel=None,
                 seed: int | None = None) -> bytes:
-    """Nakreslí obrázek Stable Diffusion a vrátí PNG."""
+    """Nakreslí obrázek Stable Diffusion a vrátí PNG; průběh (načítání modelu, kroky, čas) píše do záznamu."""
+    import threading
+    import time
+
     exe, model = ensure_sd(engine, cfg, log, cancel)
     seed = random.randint(1, 2**31 - 1) if seed is None else seed
+    log("   Stable Diffusion kreslí ({}) – načítá model, první obrázek trvá déle{}…".format(
+        "grafická karta" if engine == "sd-gpu" else "jen procesor",
+        "" if engine == "sd-gpu" else ", na procesoru i několik minut"))
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "obrazek.png"
         cmd = sd_command(exe, model, prompt, out, engine, seed)
         proc = subprocess.Popen(cmd, cwd=str(exe.parent), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 creationflags=_NO_WINDOW)
+        chunks: list[bytes] = []
+
+        def read():
+            while True:
+                b = proc.stdout.read1(4096) if hasattr(proc.stdout, "read1") else proc.stdout.read(4096)
+                if not b:
+                    break
+                chunks.append(b)
+
+        reader = threading.Thread(target=read, daemon=True)
+        reader.start()
+        start = last_note = time.monotonic()
+        last_step = None
         try:
             while proc.poll() is None:
                 if cancel is not None and cancel.is_set():
@@ -209,15 +240,25 @@ def sd_generate(prompt: str, engine: str, cfg: dict | None = None, log=print, ca
                     proc.wait(timeout=0.5)
                 except subprocess.TimeoutExpired:
                     pass
-            text = proc.stdout.read().decode("utf-8", "replace") if proc.stdout else ""
+                now = time.monotonic()
+                step = sd_progress(b"".join(chunks)[-2000:].decode("utf-8", "replace"))
+                if step and step != last_step:
+                    last_step, last_note = step, now
+                    log(f"   krok {step[0]} z {step[1]} ({int(now - start)} s)")
+                elif now - last_note >= 15:
+                    last_note = now
+                    log(f"   … pořád kreslí ({int(now - start)} s)")
         finally:
             if proc.poll() is None:
                 proc.kill()
+            reader.join(timeout=5)
+        text = b"".join(chunks).decode("utf-8", "replace")
         if proc.returncode or not out.is_file():
             tail = " ".join(text.strip().splitlines()[-3:])
             hint = (" Grafická karta asi nepodporuje Vulkan nebo nemá dost paměti – zvolte „jen procesor“ nebo Gemini."
                     if engine == "sd-gpu" else "")
             raise ImageError(f"Stable Diffusion skončil chybou: {tail}{hint}")
+        log(f"   ✓ nakresleno za {int(time.monotonic() - start)} s")
         return out.read_bytes()
 
 

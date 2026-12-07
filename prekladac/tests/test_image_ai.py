@@ -38,12 +38,15 @@ def test_sd_generate_runs_program(tmp_path, monkeypatch):
     exe.parent.mkdir(parents=True)
     src = tmp_path / "hotovo.png"
     src.write_bytes(png())
-    exe.write_text(f'#!/bin/sh\nwhile [ "$1" != "-o" ]; do shift; done\ncp "{src}" "$2"\necho hotovo\n')
+    exe.write_text(f'#!/bin/sh\nprintf "  |==>   | 1/4 - 1.0s/it\\r"\nsleep 1\nprintf "  |====> | 4/4 - 1.0s/it\\n"\n'
+                   f'while [ "$1" != "-o" ]; do shift; done\ncp "{src}" "$2"\necho hotovo\n')
     exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
     model = iai.model_path()
     model.parent.mkdir(parents=True)
     model.write_bytes(b"x")
-    assert iai.sd_generate("a cat", "sd-cpu", {}) == png()
+    logs = []
+    assert iai.sd_generate("a cat", "sd-cpu", {}, log=logs.append) == png()
+    assert any("krok" in m and "z 4" in m for m in logs) and "nakresleno" in logs[-1]  # průběh je vidět
     data, ext = iai.draw("a cat", "sd-cpu", {})
     assert ext in ("jpg", "png") and data
     exe.write_text("#!/bin/sh\necho 'ggml_vulkan: no device'\nexit 1\n")
