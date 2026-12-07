@@ -162,23 +162,27 @@ def test_gemini_image_overloaded_tries_other_model(monkeypatch):
 
 def test_sd_generate_long_output_does_not_hang(tmp_path, monkeypatch):
     """sd-cli vypisuje při načítání modelu hodně textu – program ho musí číst průběžně, jinak se kreslení zasekne
-    (plná roura: sd-cli čeká na zápis, 0 % procesoru)."""
+    (plná roura: sd-cli čeká na zápis, 0 % procesoru). Falešný sd-cli je Python – běží i ve Windows."""
+    import threading
+
     monkeypatch.setenv("APPDATA", str(tmp_path))
-    exe = iai.sd_dir() / "sd-cpu" / "sd-cli"
+    exe = iai.sd_dir() / "sd-cpu" / "sd-cli.exe"
     exe.parent.mkdir(parents=True)
-    src = tmp_path / "hotovo.png"
-    src.write_bytes(png())
-    exe.write_text('#!/bin/sh\nyes "load tensor model.diffusion_model.input_blocks" | head -c 3000000\n'
-                   f'while [ "$1" != "-o" ]; do shift; done\ncp "{src}" "$2"\n')
-    exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+    exe.write_bytes(b"")
     model = iai.model_path()
     model.parent.mkdir(parents=True)
     model.write_bytes(b"x")
-    import threading
-
-    res = {}
-    t = threading.Thread(target=lambda: res.setdefault("png", iai.sd_generate("a cat", "sd-cpu", {}, log=lambda m: None)),
+    src = tmp_path / "hotovo.png"
+    src.write_bytes(png())
+    script = ("import shutil, sys\n"
+              "for i in range(60000): print('load tensor model.diffusion_model.input_blocks', i)\n"
+              "sys.stdout.write('  |====> | 4/4 - 1.0s/it\\n')\n"
+              f"shutil.copyfile({str(src)!r}, sys.argv[1])\n")
+    monkeypatch.setattr(iai, "sd_command", lambda exe, model, prompt, out, *a, **k: [sys.executable, "-c", script,
+                                                                                    str(out)])
+    res, logs = {}, []
+    t = threading.Thread(target=lambda: res.setdefault("png", iai.sd_generate("a cat", "sd-cpu", {}, log=logs.append)),
                          daemon=True)
     t.start()
-    t.join(30)
-    assert res.get("png") == png()
+    t.join(60)
+    assert res.get("png") == png() and any("4 z 4" in m for m in logs)
