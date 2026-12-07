@@ -631,6 +631,22 @@ def to_gemini_schema(schema: dict) -> dict:
     return out
 
 
+def gemini_overloaded(e: Exception) -> bool:
+    """Chyba „Gemini je přetížená“ (HTTP 500/502/503/504/529 i po opakování) – pomůže jiný model."""
+    return "přetížená" in str(e)
+
+
+def gemini_text_models(key: str) -> list[str]:
+    """Textové modely Gemini (generateContent), nejdřív rychlé „flash“, bez obrázkových, hlasových a náhledových."""
+    data = http_json("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",
+                     headers={"x-goog-api-key": key}, service="Gemini", retries=1)
+    skip = ("image", "tts", "audio", "live", "embedding", "imagen", "veo", "aqa", "learnlm", "gemma", "robotics")
+    out = [m["name"].split("/", 1)[-1] for m in data.get("models") or []
+           if "generateContent" in (m.get("supportedGenerationMethods") or [])
+           and m.get("name", "").startswith("models/gemini") and not any(x in m.get("name", "") for x in skip)]
+    return sorted(out, key=lambda n: ("flash" not in n, "preview" in n or "exp" in n, "lite" in n, n))
+
+
 class GeminiEngine(_LLMEngine):
     name = "Google Gemini"
     workers = 1  # bezplatná úroveň má nízký limit požadavků za minutu
@@ -668,7 +684,8 @@ class GeminiEngine(_LLMEngine):
     _REPLACEMENT_RE = re.compile(r"use models/([\w.\-]+)")
 
     def _generate(self, body: dict) -> dict:
-        """generateContent; když Google model vyřadil a v chybě doporučí nástupce, přejde na něj sám."""
+        """generateContent; když Google model vyřadil a v chybě doporučí nástupce, přejde na něj sám.
+        Když je model přetížený (HTTP 503…) i po opakování, zkusí jiný model Gemini."""
         for attempt in range(2):
             url = (f"https://generativelanguage.googleapis.com/v1beta/models/"
                    f"{urllib.parse.quote(self.model)}:generateContent")
@@ -676,11 +693,32 @@ class GeminiEngine(_LLMEngine):
                 return http_json(url, data=body, headers={"x-goog-api-key": self.key}, service="Gemini",
                                  timeout=600, retries=5, backoff=(15, 30, 60, 60, 90))
             except EngineError as e:
+                if gemini_overloaded(e):
+                    return self._generate_other_model(body, e)
                 m = self._REPLACEMENT_RE.search(str(e)) if "HTTP 404" in str(e) else None
                 if attempt or not m or m.group(1) == self.model:
                     raise
                 self.model = m.group(1)
         raise AssertionError("unreachable")
+
+    def _generate_other_model(self, body: dict, err: EngineError) -> dict:
+        try:
+            others = [m for m in gemini_text_models(self.key) if m != self.model][:3]
+        except EngineError:
+            raise err from None
+        for model in others:
+            url = (f"https://generativelanguage.googleapis.com/v1beta/models/"
+                   f"{urllib.parse.quote(model)}:generateContent")
+            try:
+                data = http_json(url, data=body, headers={"x-goog-api-key": self.key}, service="Gemini",
+                                 timeout=600, retries=1, backoff=(10,))
+            except EngineError as e:
+                if gemini_overloaded(e) or "HTTP 404" in str(e) or "HTTP 400" in str(e):
+                    continue
+                raise
+            self.model = model  # další požadavky rovnou na model, který odpovídá
+            return data
+        raise err
 
     # --- OCR přes Gemini
     def _blocks(self, part: dict) -> list[dict]:

@@ -452,3 +452,28 @@ def test_ollama_waits_after_outage_mid_book(monkeypatch):
     monkeypatch.setattr(fe, "http_json", lambda url, **kw: (_ for _ in ()).throw(fe.EngineError("spojení odmítnuto")))
     with pytest.raises(fe.EngineError):
         eng2._complete_json("s", [{"text": "x"}], {"type": "object"})
+
+
+def test_gemini_overloaded_tries_other_model(monkeypatch):
+    """Gemini přetížené (HTTP 503 i po opakování): zkusí jiný textový model a pak u něj zůstane."""
+    import free_engines
+    from free_engines import EngineError, GeminiEngine
+    calls = []
+    busy = EngineError("Gemini: služba je přetížená nebo mimo provoz (HTTP 503). Zkuste to za chvíli znovu.")
+
+    def fake(url, **k):
+        calls.append(url)
+        if url.endswith("pageSize=1000"):
+            return {"models": [{"name": f"models/{n}", "supportedGenerationMethods": ["generateContent"]}
+                               for n in ("gemini-3.8-flash", "gemini-3.8-flash-image", "gemini-3.8-pro",
+                                         "gemini-3.8-flash-lite")]}
+        if "gemini-3.8-flash:" in url or "flash-lite" in url:
+            raise busy
+        return {"candidates": [{"content": {"parts": [{"text": '{"ok": true}'}]}}], "usageMetadata": {}}
+    monkeypatch.setattr(free_engines, "http_json", fake)
+    e = GeminiEngine("cs", "key")
+    assert e._complete_json("s", [{"text": "t"}], {"type": "object"}) == {"ok": True}
+    assert e.model == "gemini-3.8-pro" and not any("image" in c for c in calls[1:])
+    monkeypatch.setattr(free_engines, "http_json", lambda url, **k: (_ for _ in ()).throw(busy))
+    with pytest.raises(EngineError, match="přetížená"):
+        GeminiEngine("cs", "key")._complete_json("s", [{"text": "t"}], {"type": "object"})

@@ -42,10 +42,19 @@ def all_voices() -> dict:
     import tts_win
 
     out = dict(VOICES)
+    jirka = tts_win.piper_model_path(VOICES["jirka"]["model"]).resolve()
     for v in tts_win.custom_piper_voices():
         key = "vlastni:" + Path(v["model"]).stem
         out[key] = {"name": v["label"].split(" (")[0], "info": "vlastní hlas, bez internetu, zdarma", "kind": "piper",
                     "model_path": v["model"]}
+    if tts_win.piper_exe() is not None:  # další stažené hlasy Piper (slovenská Lili, ručně stažené…)
+        for v in tts_win.piper_installed():
+            model = Path(v["model"])
+            if model.resolve() == jirka or model.parent.name == "vlastni":
+                continue
+            out["piper:" + model.stem] = {"name": v["label"].split(" (")[0],
+                                          "info": "Piper, bez internetu, zdarma", "kind": "piper",
+                                          "model_path": str(model)}
     return out
 PARA_PAUSE, TITLE_PAUSE = 0.45, 1.0  # sekundy ticha za odstavcem a za názvem kapitoly
 

@@ -60,6 +60,20 @@
 # Historie verzí
 
 **Nová verze**
+- 🎧 Audiokniha nabízí všechny hlasy Piper v počítači: kromě Jirky a importovaných vlastních hlasů i slovenskou Lili a hlasy stažené ručně do složky hlasů Piper (s .onnx.json). V okně Audiokniha je tlačítko 📥 Přidat hlas Piper (.onnx)… – hlas se hned objeví mezi vypravěči i u postav.
+- 🧪 Vyzkoušet (Komiks a Obrázkový film): nakreslí jeden zkušební obrázek zvolenou cestou (Stable Diffusion grafickou kartou / procesorem, nebo Gemini) a ukáže ho i s časem – hned je vidět, jestli kreslení funguje; do knihy se nic nepřidá.
+- Gemini přetížené (HTTP 503): když Google ani po opakování neodpovídá, program sám zkusí jiný model Gemini – při psaní popisů, scénáře i textu a při kreslení obrázků (v záznamu je, kterým modelem kreslil). Chyba se ukáže, jen když neodpoví žádný.
+- 🖱 Pravé tlačítko na panelu / scéně: nahoře 🖌 Nakreslit panel (scénu) AI a 🖌 Nakreslit všechny chybějící (s počtem), pod tím popis a obrázek.
+- Komiks a obrázkový film: seznam kapitol je užší (dlouhý název se zkrátí „…“, celý ho ukáže bublina po najetí myší) – panelům a scénám zbude víc místa.
+- 🖌 Oprava: Stable Diffusion se mohl při kreslení zaseknout (sd-cli.exe běžel s 0 % procesoru a obrázek nikdy nepřišel) – program nečetl jeho výpis a ten se zaplnil. Teď se výpis čte průběžně.
+- 🖌 Stable Diffusion ukazuje průběh kreslení: po „model je připravený“ je v záznamu, že kreslí (grafickou kartou / procesorem), jednotlivé kroky („krok 2 z 4“), každých 15 s „pořád kreslí (… s)“ a nakonec za kolik sekund byl obrázek hotový – dřív to vypadalo, že nic nedělá.
+- 🖱 Komiks a obrázkový film: seznam panelů / scén už neposkakuje – po kliknutí pravým tlačítkem, vložení nebo odebrání obrázku a úpravě zůstane na stejném místě, takže pod myší je pořád ten panel, se kterým pracujete. Seznam se posouvá plynule, ne po celých políčkách. Panely se přesouvají jen šipkami ⬆ ⬇ (o jedno místo, seznam zůstane stát); šipka, kterou panel posunout nejde (první výš, poslední níž), je zašedlá.
+- 💾 Komiks, obrázkový film a hlasy audioknihy se ukládají samy: chvíli po každé změně (panel, bublina, obrázek, popis, scéna, hlas postavy) se kniha uloží – už se nic neztratí, i když nikdo neklikne na Uložit.
+- 📂 Když znovu otevřete hotovou knihu (DOCX, EPUB…), ze které už máte uložený projekt s úpravami, komiksem nebo filmem, program nabídne otevřít tento projekt – dřív vznikl nový projekt „kniha (2)“ bez vaší práce. Starší rozdělaný komiks tak najdete v souboru *.kniha.json vedle knihy.
+- 🖼 Komiks a obrázkový film: pole Popis obrázku je přímo u vybraného panelu / scény – stačí kliknout na další a psát, ukládá se samo (prázdné = popis napíše AI z textu při kreslení). U filmu je pod ním text scény z knihy.
+- 👁 Náhled komiksu: velké šipky ‹ › jsou po stranách stránky uprostřed výšky, jako při listování knihou (dál fungují i šipky na klávesnici a mezerník).
+
+**1.0.175 (6. 12. 2026)**
 - 💬 Komiks → 👁 Náhled: tlačítka ◀ Předchozí / Další ▶ (i šipky ← →, PageUp/PageDown, mezerník) listují stránkami bez zavírání okna, na konci kapitoly pokračují další kapitolou; nahoře je číslo kapitoly a stránka X z Y, okno jde maximalizovat. Po zavření se vybere panel ze stránky, na které jste skončili.
 - 🤖 Napsat popisy (Obrázkový film i Komiks): AI napíše popis obrázku ke všem scénám / panelům kapitoly, které ho ještě nemají – popis je hned vidět u scény (pod textem z knihy) i u panelu, jde upravit a pak stačí 🖌 Nakreslit chybějící. Výběr „popis píše“ (Claude, Gemini, OpenAI-kompatibilní, Ollama) je teď vidět i při kreslení přes Gemini.
 - 💬 Komiks: repliky postav se spolehlivěji dostanou do bublin. Když 🤖 Scénář pomocí AI dá rozhovor jen do rámečku vypravěče, program tu část rozdělí sám (repliky do bublin) a v záznamu na to upozorní; AI má navíc jasnější pokyn. Rozhovor s pomlčkami („– Kam jdeš? – zeptal se Hasan. – Do města, – odpověděla Kateřina.“) dá každou repliku správné postavě a pozná i pomlčku bez mezery („—Počkej!“) – platí i pro vícehlasou audioknihu.

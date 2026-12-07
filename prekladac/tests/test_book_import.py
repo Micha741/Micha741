@@ -83,3 +83,18 @@ def test_needs_calibre_and_project_path(tmp_path):
         raise AssertionError("bez Calibre má přijít srozumitelná chyba")
     (tmp_path / "kniha.kniha.json").write_text("{}", encoding="utf-8")
     assert bi.project_path_for(tmp_path / "kniha.docx").name == "kniha (2).kniha.json"
+
+
+def test_existing_projects(tmp_path):
+    """Kniha, ze které už vznikl projekt (s komiksem, úpravami…): najde se, nejnovější první."""
+    import os
+
+    src = tmp_path / "kniha.docx"
+    src.write_bytes(b"x")
+    assert bi.existing_projects(src) == []
+    a, b = tmp_path / "kniha.kniha.json", tmp_path / "kniha (2).kniha.json"
+    a.write_text("{}", encoding="utf-8")
+    b.write_text("{}", encoding="utf-8")
+    (tmp_path / "jina.kniha.json").write_text("{}", encoding="utf-8")
+    os.utime(a, (1, 1))
+    assert bi.existing_projects(src) == [b, a]

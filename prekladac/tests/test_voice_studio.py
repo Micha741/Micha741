@@ -137,3 +137,24 @@ def test_dataset_normalizes_takes_export_and_existing(tmp_path):
     with zipfile.ZipFile(out) as z, wave.open(io.BytesIO(z.read("Hlas/wavs/0003.wav")), "rb") as w:
         assert abs(vs.speech_level(w.readframes(w.getnframes())) - lvl) < 0.5   # v ZIPu srovnané
     assert ds.normalize_all() == 49 and ds.normalize_all() == 0
+
+
+def test_other_piper_voices_in_audiobook(tmp_path, monkeypatch):
+    """Ručně stažený hlas Piper ve složce voices a slovenská Lili se ukážou i v audioknize."""
+    import audiobook as ab
+    import tts_win
+
+    voices = tts_win.piper_dir() / "voices"
+    fake_voice(voices, "cs_CZ-jirka-medium")                        # Jirka je v nabídce vždy, jen jednou
+    fake_voice(voices, "sk_SK-lili-medium")
+    other = fake_voice(voices / "dalsi", "cs_CZ-hana-medium")
+    (voices / "bez-nastaveni.onnx").write_bytes(b"x")               # bez .onnx.json nejde použít
+    monkeypatch.setattr(tts_win, "piper_exe", lambda: tmp_path / "piper.exe")
+    assert [v["model"] for v in tts_win.other_piper_voices()] == [str(other)]
+    all_v = ab.all_voices()
+    assert "piper:cs_CZ-hana-medium" in all_v and "piper:sk_SK-lili-medium" in all_v
+    assert not any(k.startswith("piper:cs_CZ-jirka") for k in all_v) and "jirka" in all_v
+    calls = []
+    monkeypatch.setattr(tts_win, "piper_synthesize", lambda text, model, rate, out, timeout=300: calls.append(model))
+    ab.make_synth("piper:cs_CZ-hana-medium")("Ahoj.", str(tmp_path / "o.wav"))
+    assert calls == [str(other)]

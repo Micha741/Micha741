@@ -709,6 +709,9 @@ class BookEditor(QtWidgets.QMainWindow):
         self._pending_timer = QtCore.QTimer(self)  # odložené uložení, když se ukládalo před chvílí
         self._pending_timer.setSingleShot(True)
         self._pending_timer.timeout.connect(self._autosave_now)
+        self._side_timer = QtCore.QTimer(self)  # komiks, film, hlasy: uložit chvíli po změně
+        self._side_timer.setSingleShot(True)
+        self._side_timer.timeout.connect(self._autosave_now)
         self.text.cursorPositionChanged.connect(self._sync_toolbar)
         self.text.selectionChanged.connect(self._apply_painter)
         self.refresh_list()
@@ -2570,6 +2573,14 @@ class BookEditor(QtWidgets.QMainWindow):
                 self._pending_timer.start(int(wait * 1000) + 50)
             return
         QtCore.QTimer.singleShot(0, self._autosave_now)  # až po vložení znaku do textu
+
+    def mark_changed(self):
+        """Změna mimo text knihy (komiks, obrázkový film, hlasy audioknihy): kniha se sama uloží za chvíli –
+        nic se neztratí, ani když nikdo neklikne na Uložit."""
+        self.dirty = True
+        self.saved.setText("● neuloženo")
+        self._update_title()
+        self._side_timer.start(1500)
 
     def _autosave_now(self):
         if not self.dirty:

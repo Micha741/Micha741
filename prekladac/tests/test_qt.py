@@ -1775,7 +1775,15 @@ def test_film_page_scenes_and_video(qapp, tmp_path, monkeypatch):
     page.undo()                                                     # ↶ Zpět
     assert ed.project["film"]["scenes"]["0"]["list"][0]["image"] is None and not page.b_undo.isEnabled()
     page.scene_list.setCurrentRow(1)
-    assert "Druhý odstavec" in page.scene_info.toPlainText() and "napíše AI" in page.scene_info.toPlainText()
+    assert "Druhý odstavec" in page.scene_info.toPlainText() and page.prompt_edit.toPlainText() == ""
+    page.prompt_edit.setPlainText("vlastní popis")                  # popis se píše rovnou do pole
+    assert ed.project["film"]["scenes"]["0"]["list"][1]["prompt"] == "vlastní popis"
+    page.scene_list.setCurrentRow(2)
+    assert page.prompt_edit.isEnabled() and page.prompt_edit.toPlainText() == ""   # další scéna: pole je aktivní
+    page.scene_list.setCurrentRow(1)
+    assert page.prompt_edit.toPlainText() == "vlastní popis"
+    page.prompt_edit.clear()
+    assert "prompt" not in ed.project["film"]["scenes"]["0"]["list"][1]
 
     def fill_prompt():                                              # ✏ Popis…: vložit text z knihy a uložit
         dlg = page._prompt_dialog
@@ -1788,7 +1796,7 @@ def test_film_page_scenes_and_video(qapp, tmp_path, monkeypatch):
     page.edit_prompt()
     sc = ed.project["film"]["scenes"]["0"]["list"][1]
     assert sc["prompt"].startswith("Druhý odstavec") and sc["prompt_for"] == page._prompt_kind()
-    assert "🖼 Popis obrázku: Druhý odstavec" in page.scene_info.toPlainText()
+    assert page.prompt_edit.toPlainText().startswith("Druhý odstavec")
     page.scene_list.setCurrentRow(0)
     page._set_image(0, b)
     page.remove_scene()                                             # první scénu odebrat nejde
@@ -1845,6 +1853,19 @@ def test_film_page_draws_missing_pictures(qapp, tmp_path, monkeypatch):
     assert drawn == [("comic book art, bold ink outlines, flat vivid colors, dynamic composition, a forest", "sd-cpu")]
     sc = ed.project["film"]["scenes"]["0"]["list"][0]
     assert sc["image"] not in (a, b) and sc["image"] in ed.project["images"] and sc["prompt_for"] == "sd"
+    n_images = len(ed.project["images"])
+    closer = QtCore.QTimer()                                        # 🧪 Vyzkoušet: zkušební obrázek v okně
+    closer.timeout.connect(lambda: getattr(page, "_test_dialog", None) and page._test_dialog.accept())
+    closer.start(20)
+    page.test_draw()
+    for _ in range(500):
+        qapp.processEvents()
+        if not page.busy and getattr(page, "_test_dialog", None):
+            break
+        QtCore.QThread.msleep(10)
+    closer.stop()
+    assert drawn[-1] == (page.TEST_PROMPT, "sd-cpu") and "Kreslení funguje" in page.log.toPlainText()
+    assert len(ed.project["images"]) == n_images                    # do knihy se nic nepřidalo
     page.draw_engine.setCurrentIndex(page.draw_engine.findData("gemini"))   # Gemini: popis z českého textu
     assert page.prompt_service.isVisibleTo(page)                    # AI píše i hromadné popisy
     page.scene_list.setCurrentRow(1)
@@ -1864,7 +1885,7 @@ def test_film_page_draws_missing_pictures(qapp, tmp_path, monkeypatch):
     assert all(x.get("prompt_for") == "gemini" for x in page.scenes)
     assert [x["prompt"].endswith("a forest") for x in page.scenes] == [True, False, True]  # hotový popis zůstal
     page.scene_list.setCurrentRow(0)
-    assert "a forest" in page.scene_info.toPlainText()
+    assert "a forest" in page.prompt_edit.toPlainText()
     assert win.cfg["draw_engine"] == "gemini" and win.cfg["draw_style"] == "Komiks"
     ed.dirty = False
     win.close()
@@ -1936,6 +1957,18 @@ def test_comic_page_script_pictures_and_export(qapp, tmp_path, monkeypatch):
     assert saved["caption"] == "Ráno ve městě." and saved["bubbles"] == [{"who": "Petr", "text": "Ahoj!"}]
     page.add_panel()
     assert page.panel_list.count() == len(page.panels) and page.panel_list.currentRow() == 1
+    page.prompt_edit.setPlainText("hrad v mlze")                    # popis obrázku rovnou u panelu
+    assert page.panels[1]["prompt"] == "hrad v mlze" and page.panels[1]["prompt_for"] == page._prompt_kind()
+    page.panel_list.setCurrentRow(0)
+    assert page.prompt_edit.isEnabled() and page.prompt_edit.toPlainText() == ""
+    page.panel_list.setCurrentRow(1)
+    assert page.prompt_edit.toPlainText() == "hrad v mlze"
+    for _ in range(300):                                            # komiks se uloží sám (bez tlačítka Uložit)
+        qapp.processEvents()
+        if not ed.dirty:
+            break
+        QtCore.QThread.msleep(10)
+    assert not ed.dirty and bw.load_project(ed.path)["comic"]["chapters"]["0"]["panels"][1]["prompt"] == "hrad v mlze"
     photos = tmp_path / "fotky"
     photos.mkdir()
     for n in ("1.jpg", "2.jpg"):
@@ -1955,7 +1988,8 @@ def test_comic_page_script_pictures_and_export(qapp, tmp_path, monkeypatch):
     page.photos_to_panels()
     menu = page.context_menu(0)                                     # pravé tlačítko myši na panelu
     texts = [x.text() for x in menu.actions() if x.text()]
-    assert "🗑 Odebrat obrázek" in texts and "↶ Zpět" in texts
+    assert "🗑 Odebrat obrázek" in texts and "↶ Zpět" in texts and texts[0] == "🖌 Nakreslit panel (AI)"
+    assert any(t.startswith("🖌 Nakreslit všechny chybějící") for t in texts)
     page._set_image(0, None)                                        # pravé tlačítko → Odebrat obrázek
     assert not page.panels[0].get("image")
     page.undo()
@@ -2036,4 +2070,42 @@ def test_film_from_audiobook_and_photos(qapp, tmp_path, monkeypatch):
         QtCore.QThread.msleep(10)
     assert "✓ Hotovo: 1 videí" in box.log.toPlainText(), box.log.toPlainText()
     assert (tmp_path / "Moje audiokniha – film" / "01 Začátek.mp4").is_file() and loaded
+    win.close()
+
+
+def test_comic_list_keeps_scroll(qapp, tmp_path):
+    """Pravé tlačítko ani vložení obrázku neposune seznam panelů – pod myší zůstane stejný panel."""
+    import qt_main
+    import test_film as tf
+    from qt_editor import BookEditor
+
+    win = qt_main.MainWindow()
+    win.resize(1000, 560)
+    win.show()
+    proj, _a, b = tf.book()
+    ed = BookEditor(proj, tmp_path / "f.kniha.json", None, text_assist={}, save_options=lambda: None, app_cfg=win.cfg)
+    win.show_editor(ed)
+    win.nav.setCurrentRow(win.MEDIA_ROW)
+    page = win.media_page.comic
+    page.panels = [{"caption": f"Panel {i}", "bubbles": [], "image": None} for i in range(12)]
+    page.fill(0)
+    lst = page.panel_list
+    lst.doItemsLayout()
+    lst.verticalScrollBar().setValue(150)
+    qapp.processEvents()
+    pos = QtCore.QPoint(80, lst.viewport().height() - 8)
+    k = lst.row(lst.itemAt(pos))
+    page.context_menu = lambda _k: type("M", (), {"exec": lambda self, p: None})()
+    page._context_menu(pos)
+    assert lst.currentRow() == k and lst.verticalScrollBar().value() == 150
+    page._set_image(k, b)
+    qapp.processEvents()
+    assert lst.verticalScrollBar().value() == 150 and lst.row(lst.itemAt(pos)) == k
+    page.b_up.click()                                               # ⬆ posune panel o jedno místo, seznam stojí
+    assert lst.currentRow() == k - 1 and page.panels[k - 1]["image"] == b and lst.verticalScrollBar().value() == 150
+    lst.setCurrentRow(0)
+    assert not page.b_up.isEnabled() and page.b_down.isEnabled()
+    lst.setCurrentRow(len(page.panels) - 1)
+    assert page.b_up.isEnabled() and not page.b_down.isEnabled()
+    ed.dirty = False
     win.close()

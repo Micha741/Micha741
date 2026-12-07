@@ -38,12 +38,15 @@ def test_sd_generate_runs_program(tmp_path, monkeypatch):
     exe.parent.mkdir(parents=True)
     src = tmp_path / "hotovo.png"
     src.write_bytes(png())
-    exe.write_text(f'#!/bin/sh\nwhile [ "$1" != "-o" ]; do shift; done\ncp "{src}" "$2"\necho hotovo\n')
+    exe.write_text(f'#!/bin/sh\nprintf "  |==>   | 1/4 - 1.0s/it\\r"\nsleep 1\nprintf "  |====> | 4/4 - 1.0s/it\\n"\n'
+                   f'while [ "$1" != "-o" ]; do shift; done\ncp "{src}" "$2"\necho hotovo\n')
     exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
     model = iai.model_path()
     model.parent.mkdir(parents=True)
     model.write_bytes(b"x")
-    assert iai.sd_generate("a cat", "sd-cpu", {}) == png()
+    logs = []
+    assert iai.sd_generate("a cat", "sd-cpu", {}, log=logs.append) == png()
+    assert any("krok" in m and "z 4" in m for m in logs) and "nakresleno" in logs[-1]  # průběh je vidět
     data, ext = iai.draw("a cat", "sd-cpu", {})
     assert ext in ("jpg", "png") and data
     exe.write_text("#!/bin/sh\necho 'ggml_vulkan: no device'\nexit 1\n")
@@ -136,3 +139,50 @@ def test_czech_prompt_translated_for_stable_diffusion(monkeypatch):
     monkeypatch.setattr(free_engines.GoogleFreeEngine, "_translate_one", offline)
     msgs = []
     assert iai.sd_prompt("Kočka na střeše", log=msgs.append) == "Kočka na střeše" and "⚠" in msgs[0]
+
+
+def test_gemini_image_overloaded_tries_other_model(monkeypatch):
+    import free_engines
+
+    def fake(url, **kw):
+        if url.endswith("/models?pageSize=1000"):
+            return {"models": [{"name": f"models/{n}", "supportedGenerationMethods": ["generateContent"]}
+                               for n in ("gemini-9-flash-image", "gemini-9-pro-image")]}
+        if "gemini-9-flash-image" in url:
+            raise free_engines.EngineError("Gemini: služba je přetížená nebo mimo provoz (HTTP 503).")
+        return {"candidates": [{"content": {"parts": [{"inlineData": {
+            "mimeType": "image/png", "data": base64.b64encode(png()).decode()}}]}}]}
+
+    monkeypatch.setattr(free_engines, "http_json", fake)
+    logs = []
+    cfg = {"engines": {"gemini": {"api_key": "k"}}, "gemini_image_model": "gemini-9-flash-image"}
+    data, _ext = iai.draw("kočka", "gemini", cfg, log=logs.append)
+    assert data and cfg["gemini_image_model"] == "gemini-9-pro-image" and "přetížené" in logs[0]
+
+
+def test_sd_generate_long_output_does_not_hang(tmp_path, monkeypatch):
+    """sd-cli vypisuje při načítání modelu hodně textu – program ho musí číst průběžně, jinak se kreslení zasekne
+    (plná roura: sd-cli čeká na zápis, 0 % procesoru). Falešný sd-cli je Python – běží i ve Windows."""
+    import threading
+
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    exe = iai.sd_dir() / "sd-cpu" / "sd-cli.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"")
+    model = iai.model_path()
+    model.parent.mkdir(parents=True)
+    model.write_bytes(b"x")
+    src = tmp_path / "hotovo.png"
+    src.write_bytes(png())
+    script = ("import shutil, sys\n"
+              "for i in range(60000): print('load tensor model.diffusion_model.input_blocks', i)\n"
+              "sys.stdout.write('  |====> | 4/4 - 1.0s/it\\n')\n"
+              f"shutil.copyfile({str(src)!r}, sys.argv[1])\n")
+    monkeypatch.setattr(iai, "sd_command", lambda exe, model, prompt, out, *a, **k: [sys.executable, "-c", script,
+                                                                                    str(out)])
+    res, logs = {}, []
+    t = threading.Thread(target=lambda: res.setdefault("png", iai.sd_generate("a cat", "sd-cpu", {}, log=logs.append)),
+                         daemon=True)
+    t.start()
+    t.join(60)
+    assert res.get("png") == png() and any("4 z 4" in m for m in logs)

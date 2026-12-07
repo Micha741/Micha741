@@ -88,13 +88,62 @@ class AiDraw:
         self.b_describe.setToolTip(tr("AI napíše popis obrázku ke všem scénám / panelům kapitoly, které ho ještě "
                                       "nemají – uvidíte ho, můžete upravit a pak jen kreslit"))
         self.b_describe.clicked.connect(self.describe_all)
+        self.b_test = QtWidgets.QPushButton(tr("🧪 Vyzkoušet"))
+        self.b_test.setToolTip(tr("Nakreslí jeden zkušební obrázek zvolenou cestou (do knihy se nedá) a ukáže, "
+                                  "jestli kreslení funguje a jak dlouho trvá"))
+        self.b_test.clicked.connect(self.test_draw)
         row2 = QtWidgets.QHBoxLayout()
         box.addLayout(row2)
-        for w in (self.b_prompt, self.b_describe, self.b_draw, self.b_draw_all):
+        for w in (self.b_prompt, self.b_describe, self.b_draw, self.b_draw_all, self.b_test):
             row2.addWidget(w)
         row2.addStretch(1)
         self._engine_changed()
         return box
+
+    TEST_PROMPT = "a red apple on a wooden table, soft daylight, simple illustration"
+
+    def test_draw(self):
+        """🧪 Vyzkoušet: jeden zkušební obrázek – funguje Stable Diffusion / Gemini a jak rychle?"""
+        import time
+
+        if self.busy:
+            return
+        engine = self.draw_engine.currentData()
+        name = self.draw_engine.currentText()
+        if not self._confirm_downloads(engine):
+            return
+        cfg = self.win.cfg
+        self._busy(True)
+        self.append(tr("🧪 Zkouším kreslit: {}…").format(name))
+        start = time.monotonic()
+
+        def done(res, err):
+            self._busy(False)
+            secs = int(time.monotonic() - start)
+            if err:
+                self.append("✗ " + str(err))
+                QtWidgets.QMessageBox.warning(self, tr("Vyzkoušet kreslení"), tr(
+                    "Kreslení nefunguje ({}):\n{}").format(name, err))
+                return
+            self.append(tr("✓ Kreslení funguje: {} – obrázek za {} s.").format(name, secs))
+            dlg = QtWidgets.QDialog(self)
+            dlg.setWindowTitle(tr("Vyzkoušet kreslení"))
+            lay = QtWidgets.QVBoxLayout(dlg)
+            lay.addWidget(label(tr("✓ Kreslení funguje: <b>{}</b><br>Zkušební obrázek byl hotový za {} s "
+                                   "(první obrázek trvá déle – načítá se model).").format(name, secs)))
+            pic = QtWidgets.QLabel()
+            pm = QtGui.QPixmap()
+            pm.loadFromData(res[0])
+            pic.setPixmap(pm.scaled(480, 320, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            pic.setAlignment(Qt.AlignCenter)
+            lay.addWidget(pic)
+            bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok)
+            bb.accepted.connect(dlg.accept)
+            lay.addWidget(bb)
+            self._test_dialog = dlg  # pro testy
+            dlg.exec()
+
+        run_bg(lambda: iai.draw(self.TEST_PROMPT, engine, cfg, self.append, self.cancel), done, owner=self)
 
     def _engine_changed(self, *_):
         try:
@@ -152,6 +201,42 @@ class AiDraw:
 
     def _prompt_kind(self) -> str:
         return "gemini" if self.draw_engine.currentData() == "gemini" else "sd"
+
+    def _make_prompt_edit(self) -> QtWidgets.QPlainTextEdit:
+        """Pole „Popis obrázku“ u vybrané scény / panelu – píše se rovnou, po kliknutí na další se ukáže jeho popis."""
+        ed = QtWidgets.QPlainTextEdit()
+        ed.setPlaceholderText(tr("🖼 Popis obrázku – pište rovnou sem (i česky). Prázdné = popis napíše AI z textu "
+                                 "při kreslení."))
+        ed.setToolTip(tr("Popis obrázku vybrané položky: co má být na obrázku. Ukládá se samo; ✏ Popis… nabídne "
+                         "text z knihy a popis od AI."))
+        ed.setMaximumHeight(80)
+        ed.textChanged.connect(self._prompt_edited)
+        self.prompt_edit = ed
+        return ed
+
+    def _set_prompt_edit(self, k: int):
+        items = self._draw_items() if self.project else []
+        sc = items[k] if 0 <= k < len(items) else None
+        self.prompt_edit.blockSignals(True)
+        self.prompt_edit.setPlainText(sc.get("prompt", "") if sc and sc.get("prompt_for") == self._prompt_kind()
+                                      else "")
+        self.prompt_edit.blockSignals(False)
+        self.prompt_edit.setEnabled(sc is not None)
+
+    def _prompt_edited(self):
+        items = self._draw_items() if self.project else []
+        k = self._draw_current()
+        if not 0 <= k < len(items):
+            return
+        sc, kind = items[k], self._prompt_kind()
+        text = self.prompt_edit.toPlainText().strip()
+        if text:
+            sc["prompt"], sc["prompt_for"] = text, kind
+        elif sc.get("prompt_for") == kind:
+            sc.pop("prompt", None)
+            sc.pop("prompt_for", None)
+        self._store_items()
+        self._snap = copy.deepcopy(items)  # psaní popisu vrací Ctrl+Z v poli
 
     def edit_prompt(self):
         """Popis obrázku: nahoře text scény / panelu z knihy, pod ním popis – vložit text, nechat napsat AI, nakreslit."""
@@ -347,6 +432,8 @@ class ItemEditMixin:
 
     def _edit_setup(self):
         lst = self._list_widget()
+        lst.setVerticalScrollMode(QtWidgets.QAbstractItemView.ScrollPerPixel)  # neposkakuje po celých položkách
+        lst.verticalScrollBar().setSingleStep(24)
         lst.setContextMenuPolicy(Qt.CustomContextMenu)
         lst.customContextMenuRequested.connect(self._context_menu)
         sc = QtGui.QShortcut(QtGui.QKeySequence.Undo, lst)
@@ -356,6 +443,22 @@ class ItemEditMixin:
         self.b_undo.clicked.connect(self.undo)
         self._undo, self._snap = [], []
         self.b_undo.setEnabled(False)
+
+    def _keep_scroll(self, fill, select: int):
+        """Znovu naplní seznam po změně (obrázek, popis…) a nechá ho na stejném místě – neposkočí nahoru."""
+        lst = self._list_widget()
+        bar = lst.verticalScrollBar()
+        pos = bar.value()
+        lst.setAutoScroll(False)
+        try:
+            fill(select)
+        finally:
+            lst.setAutoScroll(True)
+        lst.doItemsLayout()
+        bar.setValue(pos)
+        it = lst.currentItem()
+        if it is not None and not lst.visualItemRect(it).intersects(lst.viewport().rect()):
+            lst.scrollToItem(it)  # vybraná položka mimo dohled (např. nový panel na konci)
 
     def _undo_reset(self):
         self._undo = []
@@ -399,15 +502,27 @@ class ItemEditMixin:
         lst = self._list_widget()
         it = lst.itemAt(pos)
         if it is not None:
+            lst.setAutoScroll(False)  # seznam se pod myší neposune – položka zůstane, kde je
             lst.setCurrentItem(it)
+            lst.setAutoScroll(True)
         self.context_menu(lst.currentRow()).exec(lst.viewport().mapToGlobal(pos))
 
     def context_menu(self, k: int) -> QtWidgets.QMenu:
         menu = QtWidgets.QMenu(self)
         if 0 <= k < len(self._draw_items()):
-            self._image_actions(menu, k)
-            menu.addAction(tr("🖌 Nakreslit AI"), lambda: self.draw_items(all_missing=False))
+            what = tr(self.DRAW_WHAT_4)
+            a = menu.addAction(tr("🖌 Nakreslit {} (AI)").format(what), lambda: self.draw_items(all_missing=False))
+            a.setToolTip(tr("Nakreslí obrázek podle popisu – nebo podle textu z knihy, když popis chybí"))
+            f = a.font()
+            f.setBold(True)
+            a.setFont(f)
+            missing = sum(1 for i in range(len(self._draw_items())) if self._draw_missing(i))
+            b = menu.addAction(tr("🖌 Nakreslit všechny chybějící ({})").format(missing),
+                               lambda: self.draw_items(all_missing=True))
+            b.setEnabled(missing > 0)
             menu.addAction(tr("✏ Popis obrázku…"), self.edit_prompt)
+            menu.addSeparator()
+            self._image_actions(menu, k)
             menu.addSeparator()
         self._item_actions(menu, k)
         menu.addSeparator()
@@ -627,7 +742,9 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         sbox = QtWidgets.QGroupBox(tr("Scény a obrázky"))
         sg = QtWidgets.QGridLayout(sbox)
         self.ch_list = QtWidgets.QListWidget()
-        self.ch_list.setMaximumWidth(260)
+        self.ch_list.setMaximumWidth(150)  # úzký – víc místa pro panely; celý název ukáže bublina
+        self.ch_list.setTextElideMode(Qt.ElideRight)
+        self.ch_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.ch_list.currentRowChanged.connect(self.show_chapter)
         sg.addWidget(self.ch_list, 0, 0, 3, 1)
         self.scene_list = QtWidgets.QListWidget()
@@ -641,9 +758,13 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         self.scene_info = QtWidgets.QPlainTextEdit()
         self.scene_info.setReadOnly(True)
         self.scene_info.setMaximumHeight(110)
-        self.scene_info.setToolTip(tr("Text scény z knihy – z něj AI napíše popis obrázku (✏ Popis… ho ukáže "
-                                      "a jde upravit)"))
-        sg.addWidget(self.scene_info, 1, 1)
+        self.scene_info.setToolTip(tr("Text scény z knihy – z něj AI napíše popis obrázku, když pole Popis "
+                                      "obrázku necháte prázdné"))
+        info = QtWidgets.QVBoxLayout()
+        info.setContentsMargins(0, 0, 0, 0)
+        info.addWidget(self._make_prompt_edit())
+        info.addWidget(self.scene_info)
+        sg.addLayout(info, 1, 1)
         brow = QtWidgets.QHBoxLayout()
         self.b_image = QtWidgets.QPushButton(tr("🖼 Změnit obrázek…"))
         self.b_image.setToolTip(tr("Obrázek scény: z knihy, ze souboru, nebo titulní karta s názvem kapitoly"))
@@ -757,6 +878,7 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         self.ch_list.clear()
         for i, t in enumerate(names):
             self.ch_list.addItem(f"{i + 1}. {t}")
+            self.ch_list.item(i).setToolTip(f"{i + 1}. {t}")
         self.ch_list.blockSignals(False)
         for sb in (self.ch_from, self.ch_to):
             sb.blockSignals(True)
@@ -828,20 +950,18 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         self.show_scene(k)
 
     def show_scene(self, k: int):
+        self._set_prompt_edit(k)
         if not (0 <= k < len(self.scenes)) or not self.project:
             self.scene_info.clear()
             return
-        sc = self.scenes[k]
-        prompt = sc.get("prompt") if sc.get("prompt_for") == self._prompt_kind() else ""
-        self.scene_info.setPlainText(
-            tr("🖼 Popis obrázku: {}").format(prompt or tr("napíše AI z textu scény při kreslení"))
-            + "\n\n" + film.scene_text(self.project, self.ci, self.scenes, k))
+        self.scene_info.setPlainText(tr("📖 Text scény z knihy:") + "\n" + film.scene_text(self.project, self.ci,
+                                                                                         self.scenes, k))
 
     def _save(self, select: int = 0):
         self._undo_record()
         film.save_scenes(self.project, self.ci, self.scenes)
-        self.ed.dirty = True
-        self.fill_scenes(select)
+        self.ed.mark_changed()
+        self._keep_scroll(self.fill_scenes, select)
 
     def pick_image(self):
         k = self.scene_list.currentRow()
@@ -855,11 +975,15 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
     def _list_widget(self):
         return self.scene_list
 
+    def _store_items(self):
+        film.save_scenes(self.project, self.ci, self.scenes)
+        self.ed.mark_changed()
+
     def _set_items(self, items: list[dict], select: int = 0):
         self.scenes = items
         film.save_scenes(self.project, self.ci, self.scenes)
-        self.ed.dirty = True
-        self.fill_scenes(select)
+        self.ed.mark_changed()
+        self._keep_scroll(self.fill_scenes, select)
 
     def _image_actions(self, menu, k: int):
         self._image_menu(menu, k, tr("🗑 Odebrat obrázek (titulní karta)"))
@@ -949,7 +1073,7 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
             self.cancel.clear()
             self.bar.setValue(0)
         self.bar.setVisible(on)
-        for w in (self.b_draw, self.b_draw_all, self.b_prompt, self.b_describe, self.b_add, self.b_del, self.b_reset,
+        for w in (self.b_draw, self.b_draw_all, self.b_prompt, self.b_describe, self.b_test, self.b_add, self.b_del, self.b_reset,
                   self.b_image, self.ch_list):
             w.setEnabled(not on)
         self._undo_buttons()

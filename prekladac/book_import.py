@@ -235,6 +235,21 @@ def project_path_for(source: str | Path) -> Path:
     return p
 
 
+def existing_projects(source: str | Path) -> list[Path]:
+    """Projekty, které už z této knihy vznikly dřív (kniha.kniha.json, kniha (2).kniha.json…), nejnovější první –
+    v nich jsou úpravy, komiks, obrázkový film… Nové načtení knihy by je nepřevzalo."""
+    import re
+
+    source = Path(source)
+    stem = source.name[: -len(source.suffix)] if source.suffix else source.name
+    pat = re.compile(re.escape(stem) + r"(?: \(\d+\))?" + re.escape(PROJECT_SUFFIX) + "$", re.IGNORECASE)
+    try:
+        found = [p for p in source.parent.iterdir() if p.is_file() and pat.fullmatch(p.name)]
+    except OSError:
+        return []
+    return sorted(found, key=lambda p: p.stat().st_mtime, reverse=True)
+
+
 DESCRIPTION_MAX_WORDS = 8000  # delší soubor je spíš hotová kniha než popis (zadání)
 
 
