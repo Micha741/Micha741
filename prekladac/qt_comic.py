@@ -91,10 +91,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         self.text.setMaximumHeight(110)
         self.text.textChanged.connect(self._text_edited)
         pg.addWidget(self.text, 1, 1)
-        self.prompt_info = label("", "Hint")
-        self.prompt_info.setToolTip(tr("Popis obrázku panelu – ✏ Popis… ukáže text panelu, popis napíše AI nebo ho "
-                                       "upravíte"))
-        pg.addWidget(self.prompt_info, 2, 1)
+        pg.addWidget(self._make_prompt_edit(), 2, 1)
         brow = QtWidgets.QHBoxLayout()
         self.b_ai = QtWidgets.QPushButton(tr("🤖 Scénář pomocí AI"))
         self.b_ai.setToolTip(tr("AI zkrátí text kapitoly do panelů, rozdělí repliky do bublin a popíše obrázky"))
@@ -252,11 +249,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         self.text.setPlainText(comic.panel_text(self.panels[k]) if 0 <= k < len(self.panels) else "")
         self.text.blockSignals(False)
         self.text.setEnabled(0 <= k < len(self.panels))
-        p = self.panels[k] if 0 <= k < len(self.panels) else {}
-        prompt = p.get("prompt") if p.get("prompt_for") == self._prompt_kind() else ""
-        self.prompt_info.setText(tr("🖼 Popis obrázku: {}").format(
-            (prompt[:200] + "…" if len(prompt) > 200 else prompt) if prompt
-            else tr("napíše AI z textu panelu při kreslení")) if p else "")
+        self._set_prompt_edit(k)
 
     def _text_edited(self):
         k = self.panel_list.currentRow()
@@ -265,7 +258,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         p = self.panels[k]
         p["caption"], p["bubbles"] = comic.parse_panel_text(self.text.toPlainText())
         comic.save_panels(self.project, self.ci, self.panels)
-        self.ed.dirty = True
+        self.ed.mark_changed()
         self._snap = copy.deepcopy(self.panels)  # psaní textu vrací Ctrl+Z v textovém poli
         it = self.panel_list.item(k)
         text = comic.panel_text(p)
@@ -274,7 +267,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
     def _save(self, select: int = 0):
         self._undo_record()
         comic.save_panels(self.project, self.ci, self.panels)
-        self.ed.dirty = True
+        self.ed.mark_changed()
         self.fill(select)
 
     # ------------------------------------------------------------ scénář
@@ -355,10 +348,14 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
     def _list_widget(self):
         return self.panel_list
 
+    def _store_items(self):
+        comic.save_panels(self.project, self.ci, self.panels)
+        self.ed.mark_changed()
+
     def _set_items(self, items: list[dict], select: int = 0):
         self.panels = items
         comic.save_panels(self.project, self.ci, self.panels)
-        self.ed.dirty = True
+        self.ed.mark_changed()
         self.fill(select)
 
     def _image_actions(self, menu, k: int):
@@ -509,7 +506,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         if not done:
             QtWidgets.QMessageBox.information(self, tr("Komiks"), tr("Panely vybraných kapitol zatím nemají obrázky."))
             return
-        self.ed.dirty = True
+        self.ed.mark_changed()
         self.log.appendPlainText(tr("✓ Scény filmu podle komiksu: {} kapitol.").format(done))
         if self.to_film:
             self.to_film()
@@ -579,21 +576,21 @@ class ComicPreview(QtWidgets.QDialog):
         self.setWindowFlags(Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint
                             | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint)
         lay = QtWidgets.QVBoxLayout(self)
+        book = QtWidgets.QHBoxLayout()  # šipky po stranách stránky uprostřed výšky – jako při listování knihou
+        self.b_prev = self._arrow("‹", tr("Předchozí stránka (←)"), -1)
+        self.b_next = self._arrow("›", tr("Další stránka (→, mezerník)"), 1)
         self.image = QtWidgets.QLabel()
         self.image.setAlignment(Qt.AlignCenter)
-        lay.addWidget(self.image, 1)
+        book.addWidget(self.b_prev, 0, Qt.AlignVCenter)
+        book.addWidget(self.image, 1)
+        book.addWidget(self.b_next, 0, Qt.AlignVCenter)
+        lay.addLayout(book, 1)
         row = QtWidgets.QHBoxLayout()
-        self.b_prev = QtWidgets.QPushButton(tr("◀ Předchozí"))
-        self.b_prev.clicked.connect(lambda: self.go(-1))
         self.where = QtWidgets.QLabel()
         self.where.setAlignment(Qt.AlignCenter)
-        self.b_next = QtWidgets.QPushButton(tr("Další ▶"))
-        self.b_next.clicked.connect(lambda: self.go(1))
         b_close = QtWidgets.QPushButton(tr("Zavřít"))
         b_close.clicked.connect(self.accept)
-        row.addWidget(self.b_prev)
         row.addWidget(self.where, 1)
-        row.addWidget(self.b_next)
         row.addWidget(b_close)
         lay.addLayout(row)
         for keys, d in (((Qt.Key_Left, Qt.Key_PageUp), -1), ((Qt.Key_Right, Qt.Key_PageDown, Qt.Key_Space), 1)):
@@ -602,6 +599,19 @@ class ComicPreview(QtWidgets.QDialog):
                 sc.activated.connect(lambda d=d: self.go(d))
         self.h = max(400, int(QtGui.QGuiApplication.primaryScreen().availableGeometry().height() * 0.8))
         self.show_page()
+
+    def _arrow(self, text: str, tip: str, d: int) -> QtWidgets.QPushButton:
+        b = QtWidgets.QPushButton(text)
+        b.setToolTip(tip)
+        b.setFixedSize(56, 120)
+        b.setCursor(Qt.PointingHandCursor)
+        b.setFocusPolicy(Qt.NoFocus)  # šipky na klávesnici listují dál
+        b.setStyleSheet("QPushButton{font-size:40px;font-weight:bold;border-radius:12px;"
+                        "background:rgba(128,128,128,40);border:none}"
+                        "QPushButton:hover{background:rgba(128,128,128,90)}"
+                        "QPushButton:disabled{color:rgba(128,128,128,60);background:transparent}")
+        b.clicked.connect(lambda: self.go(d))
+        return b
 
     def _panels(self, ci: int) -> list[dict]:
         return self.page.panels if ci == self.page.ci else comic.panels_for(self.page.project, ci)

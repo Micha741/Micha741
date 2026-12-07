@@ -153,6 +153,42 @@ class AiDraw:
     def _prompt_kind(self) -> str:
         return "gemini" if self.draw_engine.currentData() == "gemini" else "sd"
 
+    def _make_prompt_edit(self) -> QtWidgets.QPlainTextEdit:
+        """Pole „Popis obrázku“ u vybrané scény / panelu – píše se rovnou, po kliknutí na další se ukáže jeho popis."""
+        ed = QtWidgets.QPlainTextEdit()
+        ed.setPlaceholderText(tr("🖼 Popis obrázku – pište rovnou sem (i česky). Prázdné = popis napíše AI z textu "
+                                 "při kreslení."))
+        ed.setToolTip(tr("Popis obrázku vybrané položky: co má být na obrázku. Ukládá se samo; ✏ Popis… nabídne "
+                         "text z knihy a popis od AI."))
+        ed.setMaximumHeight(80)
+        ed.textChanged.connect(self._prompt_edited)
+        self.prompt_edit = ed
+        return ed
+
+    def _set_prompt_edit(self, k: int):
+        items = self._draw_items() if self.project else []
+        sc = items[k] if 0 <= k < len(items) else None
+        self.prompt_edit.blockSignals(True)
+        self.prompt_edit.setPlainText(sc.get("prompt", "") if sc and sc.get("prompt_for") == self._prompt_kind()
+                                      else "")
+        self.prompt_edit.blockSignals(False)
+        self.prompt_edit.setEnabled(sc is not None)
+
+    def _prompt_edited(self):
+        items = self._draw_items() if self.project else []
+        k = self._draw_current()
+        if not 0 <= k < len(items):
+            return
+        sc, kind = items[k], self._prompt_kind()
+        text = self.prompt_edit.toPlainText().strip()
+        if text:
+            sc["prompt"], sc["prompt_for"] = text, kind
+        elif sc.get("prompt_for") == kind:
+            sc.pop("prompt", None)
+            sc.pop("prompt_for", None)
+        self._store_items()
+        self._snap = copy.deepcopy(items)  # psaní popisu vrací Ctrl+Z v poli
+
     def edit_prompt(self):
         """Popis obrázku: nahoře text scény / panelu z knihy, pod ním popis – vložit text, nechat napsat AI, nakreslit."""
         k = self._draw_current()
@@ -641,9 +677,13 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         self.scene_info = QtWidgets.QPlainTextEdit()
         self.scene_info.setReadOnly(True)
         self.scene_info.setMaximumHeight(110)
-        self.scene_info.setToolTip(tr("Text scény z knihy – z něj AI napíše popis obrázku (✏ Popis… ho ukáže "
-                                      "a jde upravit)"))
-        sg.addWidget(self.scene_info, 1, 1)
+        self.scene_info.setToolTip(tr("Text scény z knihy – z něj AI napíše popis obrázku, když pole Popis "
+                                      "obrázku necháte prázdné"))
+        info = QtWidgets.QVBoxLayout()
+        info.setContentsMargins(0, 0, 0, 0)
+        info.addWidget(self._make_prompt_edit())
+        info.addWidget(self.scene_info)
+        sg.addLayout(info, 1, 1)
         brow = QtWidgets.QHBoxLayout()
         self.b_image = QtWidgets.QPushButton(tr("🖼 Změnit obrázek…"))
         self.b_image.setToolTip(tr("Obrázek scény: z knihy, ze souboru, nebo titulní karta s názvem kapitoly"))
@@ -828,19 +868,17 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         self.show_scene(k)
 
     def show_scene(self, k: int):
+        self._set_prompt_edit(k)
         if not (0 <= k < len(self.scenes)) or not self.project:
             self.scene_info.clear()
             return
-        sc = self.scenes[k]
-        prompt = sc.get("prompt") if sc.get("prompt_for") == self._prompt_kind() else ""
-        self.scene_info.setPlainText(
-            tr("🖼 Popis obrázku: {}").format(prompt or tr("napíše AI z textu scény při kreslení"))
-            + "\n\n" + film.scene_text(self.project, self.ci, self.scenes, k))
+        self.scene_info.setPlainText(tr("📖 Text scény z knihy:") + "\n" + film.scene_text(self.project, self.ci,
+                                                                                         self.scenes, k))
 
     def _save(self, select: int = 0):
         self._undo_record()
         film.save_scenes(self.project, self.ci, self.scenes)
-        self.ed.dirty = True
+        self.ed.mark_changed()
         self.fill_scenes(select)
 
     def pick_image(self):
@@ -855,10 +893,14 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
     def _list_widget(self):
         return self.scene_list
 
+    def _store_items(self):
+        film.save_scenes(self.project, self.ci, self.scenes)
+        self.ed.mark_changed()
+
     def _set_items(self, items: list[dict], select: int = 0):
         self.scenes = items
         film.save_scenes(self.project, self.ci, self.scenes)
-        self.ed.dirty = True
+        self.ed.mark_changed()
         self.fill_scenes(select)
 
     def _image_actions(self, menu, k: int):

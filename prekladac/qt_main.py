@@ -143,6 +143,28 @@ def primary(text: str) -> QtWidgets.QPushButton:
     return b
 
 
+def ask_existing_project(parent, f) -> str | None | bool:
+    """Kniha (DOCX, EPUB…), ze které už dřív vznikl projekt s úpravami (komiks, film, obrázky…): nabídne ho otevřít.
+    Vrátí cestu k projektu, None = načíst knihu znovu ze souboru, False = zrušeno."""
+    import book_import
+
+    found = book_import.existing_projects(f)
+    if not found:
+        return None
+    box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Question, "Otevřít knihu", (
+        "K této knize už máte uložený projekt s vašimi úpravami (text, komiks, obrázkový film, obrázky…):\n{}\n\n"
+        "Otevřít ho? Když knihu načtete znovu ze souboru, vznikne nový projekt bez těchto úprav.").format(found[0]),
+        parent=parent)
+    b_open = box.addButton("📂 Otevřít uložený projekt", QtWidgets.QMessageBox.AcceptRole)
+    b_new = box.addButton("Načíst znovu ze souboru", QtWidgets.QMessageBox.DestructiveRole)
+    box.addButton(QtWidgets.QMessageBox.Cancel)
+    box.setDefaultButton(b_open)
+    box.exec()
+    if box.clickedButton() is b_open:
+        return str(found[0])
+    return None if box.clickedButton() is b_new else False
+
+
 class LogView(QtWidgets.QPlainTextEdit):
     appended = QtCore.Signal(str)
 
@@ -1421,6 +1443,15 @@ class BookPage(QtWidgets.QWidget):
 
         if self.win.editor is not None and not self.win.close_editor():
             return
+        old = ask_existing_project(self, f)
+        if old is False:
+            return
+        if old:
+            if not self.load_path(old):
+                return
+            if then is not None:
+                then()
+            return
         if not ask_pdf_passwords(self, [f]):
             return
         self.logv.log(f"Otevírám knihu {Path(f).name} – rozděluji na kapitoly…")
@@ -1781,6 +1812,15 @@ class ReaderPage(QtWidgets.QWidget):
         if book_import.is_project(f):
             try:
                 show((bw.load_project(f), f), None)
+            except Exception as e:  # noqa: BLE001
+                show(None, e)
+            return
+        old = ask_existing_project(self, f)
+        if old is False:
+            return
+        if old:
+            try:
+                show((bw.load_project(old), old), None)
             except Exception as e:  # noqa: BLE001
                 show(None, e)
             return

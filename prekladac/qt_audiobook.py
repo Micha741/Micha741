@@ -276,7 +276,7 @@ class AudiobookDialog(QtWidgets.QDialog):
     def _cast_changed(self, *_):
         self.cast["male"], self.cast["female"] = self.male.currentData(), self.female.currentData()
         cs.save_state(self.editor.project, self.cast)
-        self.editor.dirty = True
+        self.editor.mark_changed()
         if hasattr(self, "info"):
             self.update_info()
 
