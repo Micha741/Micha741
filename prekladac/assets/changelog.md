@@ -60,6 +60,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.188 (7. 12. 2026)**
 - 📚 Psaní knihy jde nechat běžet bez hlídání (třeba přes noc): když se odpověď modelu usekne (chyba „Unterminated string…“ – hlavně menší model v Ollamě narazil na limit délky nebo se zacyklil), program kapitolu zkusí napsat až 3×. Když se ani tak nepovede, přeskočí ji, napíše zbytek knihy a přeskočenou kapitolu dopíše na konci. Kdyby nevyšla ani tehdy, ostatní kapitoly zůstanou hotové a další „2. Napsat knihu“ dopíše jen chybějící. Limit délky odpovědi se teď vždy vejde do paměti modelu.
 
 **1.0.185 (7. 12. 2026)**
