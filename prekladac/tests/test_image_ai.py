@@ -139,3 +139,22 @@ def test_czech_prompt_translated_for_stable_diffusion(monkeypatch):
     monkeypatch.setattr(free_engines.GoogleFreeEngine, "_translate_one", offline)
     msgs = []
     assert iai.sd_prompt("Kočka na střeše", log=msgs.append) == "Kočka na střeše" and "⚠" in msgs[0]
+
+
+def test_gemini_image_overloaded_tries_other_model(monkeypatch):
+    import free_engines
+
+    def fake(url, **kw):
+        if url.endswith("/models?pageSize=1000"):
+            return {"models": [{"name": f"models/{n}", "supportedGenerationMethods": ["generateContent"]}
+                               for n in ("gemini-9-flash-image", "gemini-9-pro-image")]}
+        if "gemini-9-flash-image" in url:
+            raise free_engines.EngineError("Gemini: služba je přetížená nebo mimo provoz (HTTP 503).")
+        return {"candidates": [{"content": {"parts": [{"inlineData": {
+            "mimeType": "image/png", "data": base64.b64encode(png()).decode()}}]}}]}
+
+    monkeypatch.setattr(free_engines, "http_json", fake)
+    logs = []
+    cfg = {"engines": {"gemini": {"api_key": "k"}}, "gemini_image_model": "gemini-9-flash-image"}
+    data, _ext = iai.draw("kočka", "gemini", cfg, log=logs.append)
+    assert data and cfg["gemini_image_model"] == "gemini-9-pro-image" and "přetížené" in logs[0]

@@ -88,13 +88,62 @@ class AiDraw:
         self.b_describe.setToolTip(tr("AI napíše popis obrázku ke všem scénám / panelům kapitoly, které ho ještě "
                                       "nemají – uvidíte ho, můžete upravit a pak jen kreslit"))
         self.b_describe.clicked.connect(self.describe_all)
+        self.b_test = QtWidgets.QPushButton(tr("🧪 Vyzkoušet"))
+        self.b_test.setToolTip(tr("Nakreslí jeden zkušební obrázek zvolenou cestou (do knihy se nedá) a ukáže, "
+                                  "jestli kreslení funguje a jak dlouho trvá"))
+        self.b_test.clicked.connect(self.test_draw)
         row2 = QtWidgets.QHBoxLayout()
         box.addLayout(row2)
-        for w in (self.b_prompt, self.b_describe, self.b_draw, self.b_draw_all):
+        for w in (self.b_prompt, self.b_describe, self.b_draw, self.b_draw_all, self.b_test):
             row2.addWidget(w)
         row2.addStretch(1)
         self._engine_changed()
         return box
+
+    TEST_PROMPT = "a red apple on a wooden table, soft daylight, simple illustration"
+
+    def test_draw(self):
+        """🧪 Vyzkoušet: jeden zkušební obrázek – funguje Stable Diffusion / Gemini a jak rychle?"""
+        import time
+
+        if self.busy:
+            return
+        engine = self.draw_engine.currentData()
+        name = self.draw_engine.currentText()
+        if not self._confirm_downloads(engine):
+            return
+        cfg = self.win.cfg
+        self._busy(True)
+        self.append(tr("🧪 Zkouším kreslit: {}…").format(name))
+        start = time.monotonic()
+
+        def done(res, err):
+            self._busy(False)
+            secs = int(time.monotonic() - start)
+            if err:
+                self.append("✗ " + str(err))
+                QtWidgets.QMessageBox.warning(self, tr("Vyzkoušet kreslení"), tr(
+                    "Kreslení nefunguje ({}):\n{}").format(name, err))
+                return
+            self.append(tr("✓ Kreslení funguje: {} – obrázek za {} s.").format(name, secs))
+            dlg = QtWidgets.QDialog(self)
+            dlg.setWindowTitle(tr("Vyzkoušet kreslení"))
+            lay = QtWidgets.QVBoxLayout(dlg)
+            lay.addWidget(label(tr("✓ Kreslení funguje: <b>{}</b><br>Zkušební obrázek byl hotový za {} s "
+                                   "(první obrázek trvá déle – načítá se model).").format(name, secs)))
+            pic = QtWidgets.QLabel()
+            pm = QtGui.QPixmap()
+            pm.loadFromData(res[0])
+            pic.setPixmap(pm.scaled(480, 320, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            pic.setAlignment(Qt.AlignCenter)
+            lay.addWidget(pic)
+            bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok)
+            bb.accepted.connect(dlg.accept)
+            lay.addWidget(bb)
+            self._test_dialog = dlg  # pro testy
+            dlg.exec()
+
+        run_bg(lambda: iai.draw(self.TEST_PROMPT, engine, cfg, self.append, self.cancel), done, owner=self)
 
     def _engine_changed(self, *_):
         try:
@@ -1024,7 +1073,7 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
             self.cancel.clear()
             self.bar.setValue(0)
         self.bar.setVisible(on)
-        for w in (self.b_draw, self.b_draw_all, self.b_prompt, self.b_describe, self.b_add, self.b_del, self.b_reset,
+        for w in (self.b_draw, self.b_draw_all, self.b_prompt, self.b_describe, self.b_test, self.b_add, self.b_del, self.b_reset,
                   self.b_image, self.ch_list):
             w.setEnabled(not on)
         self._undo_buttons()

@@ -60,6 +60,8 @@
 # Historie verzí
 
 **Nová verze**
+- 🧪 Vyzkoušet (Komiks a Obrázkový film): nakreslí jeden zkušební obrázek zvolenou cestou (Stable Diffusion grafickou kartou / procesorem, nebo Gemini) a ukáže ho i s časem – hned je vidět, jestli kreslení funguje; do knihy se nic nepřidá.
+- Gemini přetížené (HTTP 503): když Google ani po opakování neodpovídá, program sám zkusí jiný model Gemini – při psaní popisů, scénáře i textu a při kreslení obrázků (v záznamu je, kterým modelem kreslil). Chyba se ukáže, jen když neodpoví žádný.
 - 🖱 Pravé tlačítko na panelu / scéně: nahoře 🖌 Nakreslit panel (scénu) AI a 🖌 Nakreslit všechny chybějící (s počtem), pod tím popis a obrázek.
 - Komiks a obrázkový film: seznam kapitol je užší (dlouhý název se zkrátí „…“, celý ho ukáže bublina po najetí myší) – panelům a scénám zbude víc místa.
 - 🖌 Stable Diffusion ukazuje průběh kreslení: po „model je připravený“ je v záznamu, že kreslí (grafickou kartou / procesorem), jednotlivé kroky („krok 2 z 4“), každých 15 s „pořád kreslí (… s)“ a nakonec za kolik sekund byl obrázek hotový – dřív to vypadalo, že nic nedělá.

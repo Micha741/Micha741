@@ -1853,6 +1853,19 @@ def test_film_page_draws_missing_pictures(qapp, tmp_path, monkeypatch):
     assert drawn == [("comic book art, bold ink outlines, flat vivid colors, dynamic composition, a forest", "sd-cpu")]
     sc = ed.project["film"]["scenes"]["0"]["list"][0]
     assert sc["image"] not in (a, b) and sc["image"] in ed.project["images"] and sc["prompt_for"] == "sd"
+    n_images = len(ed.project["images"])
+    closer = QtCore.QTimer()                                        # 🧪 Vyzkoušet: zkušební obrázek v okně
+    closer.timeout.connect(lambda: getattr(page, "_test_dialog", None) and page._test_dialog.accept())
+    closer.start(20)
+    page.test_draw()
+    for _ in range(500):
+        qapp.processEvents()
+        if not page.busy and getattr(page, "_test_dialog", None):
+            break
+        QtCore.QThread.msleep(10)
+    closer.stop()
+    assert drawn[-1] == (page.TEST_PROMPT, "sd-cpu") and "Kreslení funguje" in page.log.toPlainText()
+    assert len(ed.project["images"]) == n_images                    # do knihy se nic nepřidalo
     page.draw_engine.setCurrentIndex(page.draw_engine.findData("gemini"))   # Gemini: popis z českého textu
     assert page.prompt_service.isVisibleTo(page)                    # AI píše i hromadné popisy
     page.scene_list.setCurrentRow(1)

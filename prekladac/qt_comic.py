@@ -437,7 +437,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
             self.cancel.clear()
             self.bar.setValue(0)
         self.bar.setVisible(on)
-        for w in (self.b_draw, self.b_draw_all, self.b_prompt, self.b_describe, self.b_ai, self.b_split, self.b_image,
+        for w in (self.b_draw, self.b_draw_all, self.b_prompt, self.b_describe, self.b_test, self.b_ai, self.b_split, self.b_image,
                   self.b_photos,
                   self.b_add, self.b_del, self.b_up, self.b_down, self.b_film, self.b_whisper, self.b_book,
                   self.ch_list, self.text):

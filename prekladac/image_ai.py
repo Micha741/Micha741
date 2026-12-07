@@ -275,9 +275,32 @@ def _gemini_models(key: str) -> list[str]:
     return sorted(out, key=lambda n: ("flash" not in n, "preview" in n, n))
 
 
-def gemini_generate(prompt: str, key: str, model: str = "", aspect: str = "16:9") -> tuple[bytes, str]:
-    """Nakreslí obrázek modelem Gemini; vrátí (data, použitý model). Vyřazený model nahradí dostupným."""
-    from free_engines import EngineError, http_json
+def _gemini_other_model(url: str, body: dict, key: str, model: str, err, log) -> tuple[dict, str]:
+    """Kreslicí model Gemini je přetížený: zkusí jiné kreslicí modely; když neodpoví žádný, vrátí původní chybu."""
+    from free_engines import EngineError, gemini_overloaded, http_json
+
+    try:
+        others = [m for m in _gemini_models(key) if m != model][:3]
+    except EngineError:
+        raise ImageError(str(err)) from err
+    for other in others:
+        if log:
+            log(f"   Gemini {model} je přetížené – zkouším {other}…")
+        try:
+            data = http_json(url.replace(f"/models/{model}:", f"/models/{other}:"), data=body,
+                             headers={"x-goog-api-key": key}, service="Gemini", timeout=300, retries=1, backoff=(10,))
+        except EngineError as e:
+            if gemini_overloaded(e) or "HTTP 404" in str(e) or "HTTP 400" in str(e):
+                continue
+            raise ImageError(str(e)) from e
+        return data, other
+    raise ImageError(str(err)) from err
+
+
+def gemini_generate(prompt: str, key: str, model: str = "", aspect: str = "16:9", log=None) -> tuple[bytes, str]:
+    """Nakreslí obrázek modelem Gemini; vrátí (data, použitý model). Vyřazený model nahradí dostupným,
+    přetížený (HTTP 503…) zkusí nahradit jiným kreslicím modelem Gemini."""
+    from free_engines import EngineError, gemini_overloaded, http_json
 
     if not key:
         raise ImageError("Gemini: chybí API klíč – Nastavení → Služby a klíče → Google Gemini.")
@@ -291,6 +314,9 @@ def gemini_generate(prompt: str, key: str, model: str = "", aspect: str = "16:9"
                              retries=3, backoff=(15, 30, 60))
             break
         except EngineError as e:
+            if gemini_overloaded(e):
+                data, model = _gemini_other_model(url, body, key, model, e, log)
+                break
             if attempt or "HTTP 404" not in str(e):
                 raise ImageError(str(e)) from e
             models = [m for m in _gemini_models(key) if m != model]
@@ -384,7 +410,7 @@ def draw(prompt: str, engine: str, cfg: dict, log=print, cancel=None) -> tuple[b
 
     if engine == "gemini":
         g = (cfg.get("engines") or {}).get("gemini") or {}
-        data, used = gemini_generate(prompt, g.get("api_key", ""), cfg.get("gemini_image_model", ""))
+        data, used = gemini_generate(prompt, g.get("api_key", ""), cfg.get("gemini_image_model", ""), log=log)
         cfg["gemini_image_model"] = used
     elif engine in SD_ASSET:
         data = sd_generate(sd_prompt(prompt, log), engine, cfg, log, cancel)
