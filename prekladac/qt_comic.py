@@ -422,6 +422,9 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
     def _draw_text(self, k: int) -> str:
         return comic.panel_source_text(self.panels[k])
 
+    def _draw_context(self, k: int) -> str:
+        return comic.panel_context(self.panels, k)
+
     def _draw_missing(self, k: int) -> bool:
         return not self.panels[k].get("image")
 

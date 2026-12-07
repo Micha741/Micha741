@@ -83,6 +83,19 @@ def is_turbo(path: Path) -> bool:
     return "turbo" in path.name.lower()
 
 
+def is_xl(path: Path) -> bool:
+    """Model SDXL (učil se na 1024×1024) – kreslí větší obrázek, jinak vychází rozmazaně a mimo."""
+    return "xl" in path.name.lower()
+
+
+SD_SIZE_XL = (1024, 576)
+
+
+def model_label(cfg: dict | None = None) -> str:
+    own = (cfg or {}).get("sd_model")
+    return Path(own).name if own else "sd-turbo (výchozí, rychlý)"
+
+
 def _urlopen(req, timeout):
     from free_engines import _is_cert_error, ssl_contexts
 
@@ -180,8 +193,9 @@ def ensure_sd(engine: str, cfg: dict | None, log=print, cancel=None) -> tuple[Pa
 
 
 def sd_command(exe: Path, model: Path, prompt: str, out: Path, engine: str, seed: int,
-               size: tuple[int, int] = SD_SIZE) -> list[str]:
+               size: tuple[int, int] | None = None) -> list[str]:
     turbo = is_turbo(model)
+    size = size or (SD_SIZE_XL if is_xl(model) and not turbo else SD_SIZE)
     cmd = [str(exe), "-m", str(model), "-p", prompt, "-n", NEGATIVE, "-W", str(size[0]), "-H", str(size[1]),
            "--steps", "4" if turbo else "24", "--cfg-scale", "1.0" if turbo else "7.0",
            "--sampling-method", "euler_a", "-s", str(seed), "-o", str(out)]
@@ -335,11 +349,15 @@ def gemini_generate(prompt: str, key: str, model: str = "", aspect: str = "16:9"
 # ------------------------------------------------------------------ popis obrázku
 PROMPT_SCHEMA = {"type": "object", "properties": {"prompt": {"type": "string"}}, "required": ["prompt"]}
 PROMPT_SYSTEM = (
-    "You write prompts for a text-to-image model that illustrates a book. From the scene text pick ONE clear visual "
-    "moment and describe it as a picture: who is there (use the character descriptions so they look the same in "
-    "every picture – age, hair, clothes), what they do, the place, time of day and mood. No names, no dialogue, no "
-    "text or letters in the image. Return JSON {\"prompt\": ...}: one English paragraph, at most 60 words, comma "
-    "separated visual phrases.")
+    "You write prompts for a text-to-image model (Stable Diffusion) that illustrates a book. Draw the CURRENT "
+    "scene text; the story context only tells you where the scene happens and who is there. Pick ONE clear visual "
+    "moment. Start with the main subject and what they do (e.g. \"a young girl with red braids running through a "
+    "dark forest\"), then the place, time of day, light and mood. Describe people by their look from the character "
+    "descriptions (age, hair, clothes) so they look the same in every picture. Only things a camera can see – no "
+    "names, no feelings or story explanations, no dialogue, no text or letters. Return JSON {\"prompt\": ...}: "
+    "one English line, at most 40 words, comma separated visual phrases, most important first. If the reader "
+    "gives a wish for the picture, follow it exactly (it wins over the scene text) and add the rest – people, "
+    "place, light – from the scene and the story context.")
 
 
 def characters_text(project: dict) -> str:
@@ -347,25 +365,46 @@ def characters_text(project: dict) -> str:
     return "\n".join(f"- {c.get('name', '')}: {c.get('description', '')}" for c in chars if c.get("name"))
 
 
-def scene_prompt(complete, scene_text: str, project: dict, style: str) -> str:
-    """Anglický popis obrázku pro Stable Diffusion (napíše AI); styl se přidá na začátek."""
+def with_style(prompt: str, style: str) -> str:
+    """Styl až za popis: Stable Diffusion dbá nejvíc na začátek zadání, tam patří postava a děj."""
+    return f"{prompt.strip().rstrip('.,')}, {STYLES.get(style, '')}".strip(", ")
+
+
+def is_ai_prompt(item: dict) -> bool:
+    """Popis napsala AI (hotové anglické zadání). Jinak je to přání čtenáře, které AI spojí s dějem."""
+    p = item.get("prompt") or ""
+    return bool(item.get("prompt_ai")) or any(v and v in p for v in STYLES.values())
+
+
+def scene_prompt(complete, scene_text: str, project: dict, style: str, context: str = "", wish: str = "") -> str:
+    """Anglický popis obrázku pro Stable Diffusion (napíše AI); styl se přidá na konec.
+
+    context = okolní děj (předchozí políčka/scéna) – aby AI věděla, kde se scéna odehrává a kdo v ní je."""
     user = (f"Book: {(project.get('outline') or {}).get('title', '')}\n"
-            f"Characters:\n{characters_text(project) or '-'}\n\nScene text (may be Czech):\n{scene_text[:4000]}")
+            f"Characters:\n{characters_text(project) or '-'}\n\n"
+            + (f"Story context before this scene (do not draw, only for place and people):\n{context[-2500:]}\n\n"
+               if context.strip() else "")
+            + f"CURRENT scene text to draw (may be Czech):\n{scene_text[:4000]}"
+            + (f"\n\nReader's wish for this picture (may be Czech, follow it):\n{wish[:1500]}" if wish.strip() else ""))
     res = complete(PROMPT_SYSTEM, user, PROMPT_SCHEMA, 600)
     prompt = (res or {}).get("prompt", "").strip()
     if not prompt:
         raise ImageError("AI nevrátila popis obrázku.")
-    return f"{STYLES.get(style, '')}, {prompt}".strip(", ")
+    return with_style(prompt, style)
 
 
-def gemini_scene_prompt(scene_text: str, project: dict, style: str) -> str:
+def gemini_scene_prompt(scene_text: str, project: dict, style: str, context: str = "", wish: str = "") -> str:
     """Zadání pro Gemini – rozumí česky, popis scény napíše sám."""
     chars = characters_text(project)
     return ("Nakresli jeden obrázek (ilustraci) k této scéně z knihy "
             f"„{(project.get('outline') or {}).get('title', '')}“. Vyber jeden výrazný okamžik. Styl: {style} "
             f"({STYLES.get(style, '')}). Na obrázku nesmí být žádný text ani písmena. Obrázek na šířku 16:9."
             + (f"\nPostavy (ať vypadají na všech obrázcích stejně):\n{chars}" if chars else "")
-            + f"\n\nText scény:\n{scene_text[:4000]}")
+            + (f"\n\nPředchozí děj (jen pro představu, kde a s kým se scéna odehrává – nekresli ho):\n"
+               f"{context[-2500:]}" if context.strip() else "")
+            + f"\n\nText scény:\n{scene_text[:4000]}"
+            + (f"\n\nPřání čtenáře k obrázku (dodrž ho, zbytek doplň podle scény):\n{wish[:1500]}"
+               if wish.strip() else ""))
 
 
 # ------------------------------------------------------------------ překlad popisu pro Stable Diffusion

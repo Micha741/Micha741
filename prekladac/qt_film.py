@@ -39,6 +39,10 @@ class AiDraw:
     DRAW_WHAT = "obrázek"
     DRAW_WHAT_4 = "obrázek"
 
+    def _draw_context(self, k: int) -> str:
+        """Děj před obrázkem k (pro AI, která píše popis) – stránka ho může dodat."""
+        return ""
+
     SERVICES = {"Claude": "claude", "Google Gemini": "gemini", "OpenAI-kompatibilní": "openai",
                 "Ollama (v počítači)": "ollama"}
 
@@ -92,9 +96,12 @@ class AiDraw:
         self.b_test.setToolTip(tr("Nakreslí jeden zkušební obrázek zvolenou cestou (do knihy se nedá) a ukáže, "
                                   "jestli kreslení funguje a jak dlouho trvá"))
         self.b_test.clicked.connect(self.test_draw)
+        self.b_model = QtWidgets.QPushButton(tr("🧩 Model…"))
+        self.b_model.clicked.connect(self.choose_model)
+        self._model_tip()
         row2 = QtWidgets.QHBoxLayout()
         box.addLayout(row2)
-        for w in (self.b_prompt, self.b_describe, self.b_draw, self.b_draw_all, self.b_test):
+        for w in (self.b_prompt, self.b_describe, self.b_draw, self.b_draw_all, self.b_test, self.b_model):
             row2.addWidget(w)
         row2.addStretch(1)
         self._engine_changed()
@@ -145,7 +152,40 @@ class AiDraw:
 
         run_bg(lambda: iai.draw(self.TEST_PROMPT, engine, cfg, self.append, self.cancel), done, owner=self)
 
+    def _model_tip(self):
+        self.b_model.setToolTip(tr("Model Stable Diffusion: {}\nVýchozí sd-turbo je rychlý, ale složitější scény "
+                                   "kreslí hůř. Můžete vybrat lepší stažený model (.safetensors, .gguf, .ckpt), "
+                                   "např. DreamShaper 8.").format(iai.model_label(self.win.cfg)))
+
+    def choose_model(self, path: str | None = None):
+        """🧩 Model…: vlastní model Stable Diffusion ze souboru, nebo zpět výchozí sd-turbo."""
+        cfg = self.win.cfg
+        if path is None:
+            menu = QtWidgets.QMenu(self)
+            a_file = menu.addAction(tr("📂 Vybrat soubor modelu…"))
+            a_def = menu.addAction(tr("↺ Výchozí sd-turbo (rychlý)"))
+            a_def.setEnabled(bool(cfg.get("sd_model")))
+            act = menu.exec(self.b_model.mapToGlobal(self.b_model.rect().bottomLeft()))
+            if act is a_def:
+                path = ""
+            elif act is a_file:
+                path, _f = QtWidgets.QFileDialog.getOpenFileName(
+                    self, tr("Model Stable Diffusion"), str(Path(cfg.get("sd_model") or iai.sd_dir()).parent),
+                    tr("Model Stable Diffusion (*.safetensors *.gguf *.ckpt)"))
+                if not path:
+                    return
+            else:
+                return
+        if path:
+            cfg["sd_model"] = path
+        else:
+            cfg.pop("sd_model", None)
+        self.win.save_cfg()
+        self._model_tip()
+        self.append(tr("🧩 Model pro kreslení: {}").format(iai.model_label(cfg)))
+
     def _engine_changed(self, *_):
+        self.b_model.setVisible(self.draw_engine.currentData() in iai.SD_ASSET)
         try:
             k = self._draw_current()
         except AttributeError:  # stránka se ještě staví
@@ -173,6 +213,7 @@ class AiDraw:
         self.win.save_cfg()
         proj, key, style = self.project, self._draw_key(), self.style.currentText()
         texts = {k: self._draw_text(k) for k in todo}
+        ctxs = {k: self._draw_context(k) for k in todo}
         self._busy(True)
 
         def work():
@@ -180,7 +221,7 @@ class AiDraw:
                 if self.cancel.is_set():
                     raise iai.ImageError(tr("Zastaveno."))
                 self.append(tr("🤖 Popis {} {} ({} z {})…").format(tr(self.DRAW_WHAT), k + 1, n, len(todo)))
-                prompt = iai.scene_prompt(complete, texts[k], proj, style)
+                prompt = iai.scene_prompt(complete, texts[k], proj, style, ctxs[k])
                 bridge().later(lambda k=k, prompt=prompt: self._described(key, k, prompt, kind))
                 bridge().later(lambda n=n: self.bar.setValue(int(n / len(todo) * 1000)))
 
@@ -195,7 +236,7 @@ class AiDraw:
         items = self._draw_items()
         if key != self._draw_key() or k >= len(items):
             return
-        items[k].update(prompt=prompt, prompt_for=kind)
+        items[k].update(prompt=prompt, prompt_for=kind, prompt_ai=True)
         cur = self._draw_current()
         self._draw_save(cur if cur >= 0 else k)
 
@@ -231,10 +272,12 @@ class AiDraw:
         sc, kind = items[k], self._prompt_kind()
         text = self.prompt_edit.toPlainText().strip()
         if text:
+            if text != sc.get("prompt"):
+                sc.pop("prompt_ai", None)  # vlastní popis = přání, AI ho při kreslení spojí s dějem
             sc["prompt"], sc["prompt_for"] = text, kind
         elif sc.get("prompt_for") == kind:
-            sc.pop("prompt", None)
-            sc.pop("prompt_for", None)
+            for f in ("prompt", "prompt_for", "prompt_ai"):
+                sc.pop(f, None)
         self._store_items()
         self._snap = copy.deepcopy(items)  # psaní popisu vrací Ctrl+Z v poli
 
@@ -246,6 +289,7 @@ class AiDraw:
         kind = self._prompt_kind()
         sc = self._draw_items()[k]
         source = self._draw_text(k)
+        context = self._draw_context(k)
         cur = sc.get("prompt", "") if sc.get("prompt_for") == kind else ""
         dlg = QtWidgets.QDialog(self)
         dlg.setWindowTitle(tr("Popis obrázku – {} {}").format(tr(self.DRAW_WHAT), k + 1))
@@ -290,7 +334,7 @@ class AiDraw:
         def write_ai():
             style = self.style.currentText()
             if kind == "gemini":
-                ed.setPlainText(iai.gemini_scene_prompt(source, self.project, style))
+                ed.setPlainText(iai.gemini_scene_prompt(source, self.project, style, context))
                 return
             try:
                 complete = self._ai_complete()
@@ -308,8 +352,9 @@ class AiDraw:
                     QtWidgets.QMessageBox.warning(dlg, tr("Popis obrázku"), str(err))
                 else:
                     ed.setPlainText(text)
+                    result["ai_text"] = text
 
-            run_bg(lambda: iai.scene_prompt(complete, source, proj, style), done, owner=dlg)
+            run_bg(lambda: iai.scene_prompt(complete, source, proj, style, context), done, owner=dlg)
 
         b_ai.clicked.connect(write_ai)
         self._prompt_dialog = dlg  # pro testy
@@ -320,10 +365,14 @@ class AiDraw:
             return  # mezitím se změnila kapitola
         text = ed.toPlainText().strip()
         if text:
+            if text == result.get("ai_text", "").strip() or (text == sc.get("prompt") and iai.is_ai_prompt(sc)):
+                sc["prompt_ai"] = True
+            else:
+                sc.pop("prompt_ai", None)  # vlastní popis = přání, AI ho při kreslení spojí s dějem
             sc["prompt"], sc["prompt_for"] = text, kind
         else:
-            sc.pop("prompt", None)
-            sc.pop("prompt_for", None)
+            for f in ("prompt", "prompt_for", "prompt_ai"):
+                sc.pop(f, None)
         self._draw_save(k)
         if result["draw"]:
             self.draw_items(all_missing=False)
@@ -383,14 +432,24 @@ class AiDraw:
         self.win.save_cfg()
         if not self._confirm_downloads(engine):
             return
-        try:
-            complete = self._ai_complete() if kind == "sd" and any(
-                not (items[k].get("prompt") and items[k].get("prompt_for") == kind) for k in todo) else None
-        except Exception as e:  # noqa: BLE001
-            QtWidgets.QMessageBox.warning(self, tr("Kreslit AI"), str(e))
-            return
+        def ready(k):  # hotové zadání od AI – kreslí se rovnou
+            return items[k].get("prompt_for") == kind and items[k].get("prompt") and iai.is_ai_prompt(items[k])
+
+        def own(k):  # vlastní popis = přání čtenáře
+            return items[k].get("prompt_for") == kind and items[k].get("prompt") and not iai.is_ai_prompt(items[k])
+
+        complete = None
+        if kind == "sd" and not all(ready(k) for k in todo):
+            try:
+                complete = self._ai_complete()
+            except Exception as e:  # noqa: BLE001
+                if not all(ready(k) or own(k) for k in todo):
+                    QtWidgets.QMessageBox.warning(self, tr("Kreslit AI"), str(e))
+                    return
+                # bez AI pro popisy se kreslí jen podle vlastního popisu
         proj, key = self.project, self._draw_key()
         texts = {k: self._draw_text(k) for k in todo}
+        ctxs = {k: self._draw_context(k) for k in todo}
         self._busy(True)
 
         def work():
@@ -398,15 +457,21 @@ class AiDraw:
                 if self.cancel.is_set():
                     raise iai.ImageError(tr("Zastaveno."))
                 self.append(tr("🖌 {} {} ({} z {})…").format(tr(self.DRAW_WHAT).capitalize(), k + 1, n, len(todo)))
-                sc = items[k]
-                prompt = sc.get("prompt") if sc.get("prompt_for") == kind else ""
-                if not prompt:
-                    prompt = (iai.gemini_scene_prompt(texts[k], proj, style) if kind == "gemini"
-                              else iai.scene_prompt(complete, texts[k], proj, style))
+                prompt = items[k].get("prompt") if ready(k) else ""
+                wish = items[k].get("prompt") if own(k) else ""
+                if not prompt and kind == "sd" and wish and complete is None:
+                    prompt = wish
+                elif not prompt:
+                    if wish:
+                        self.append(tr("   🤖 popis podle vašeho přání a děje z knihy…"))
+                    prompt = (iai.gemini_scene_prompt(texts[k], proj, style, ctxs[k], wish) if kind == "gemini"
+                              else iai.scene_prompt(complete, texts[k], proj, style, ctxs[k], wish))
                     if kind == "sd":
                         self.append("   " + prompt)
                 data, ext = iai.draw(prompt, engine, cfg, self.append, self.cancel)
-                bridge().later(lambda k=k, data=data, ext=ext, prompt=prompt: self._drawn(key, k, data, ext, prompt))
+                keep = wish or prompt  # vlastní popis (přání) zůstane v poli, jinak hotové zadání od AI
+                bridge().later(lambda k=k, data=data, ext=ext, keep=keep, ai=not wish:
+                               self._drawn(key, k, data, ext, keep, ai))
                 bridge().later(lambda n=n: self.bar.setValue(int(n / len(todo) * 1000)))
 
         def done(_res, err):
@@ -415,12 +480,16 @@ class AiDraw:
 
         run_bg(work, done, owner=self)
 
-    def _drawn(self, key, k: int, data: bytes, ext: str, prompt: str):
+    def _drawn(self, key, k: int, data: bytes, ext: str, prompt: str, ai: bool = True):
         items = self._draw_items()
         if key != self._draw_key() or k >= len(items):
             return
         name = book_images.add_image(self.project, data, ext)
         items[k].update({"image": name, "prompt": prompt, "prompt_for": self._prompt_kind()})
+        if ai:
+            items[k]["prompt_ai"] = True
+        else:
+            items[k].pop("prompt_ai", None)
         cur = self._draw_current()
         self._draw_save(cur if cur >= 0 else k)
 
@@ -1054,6 +1123,9 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
 
     def _draw_text(self, k: int) -> str:
         return film.scene_text(self.project, self.ci, self.scenes, k)
+
+    def _draw_context(self, k: int) -> str:
+        return film.scene_text(self.project, self.ci, self.scenes, k - 1)[-1500:] if k > 0 else ""
 
     def _draw_missing(self, k: int) -> bool:
         return film.needs_picture(self.scenes, k)

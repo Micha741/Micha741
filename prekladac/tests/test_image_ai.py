@@ -87,9 +87,39 @@ def test_scene_prompt_uses_characters_and_style():
 
     proj = {"outline": {"title": "Les", "characters": [{"name": "Rozárka", "description": "dívka s rudými copy"}]}}
     p = iai.scene_prompt(complete, "Rozárka šla lesem.", proj, "Komiks")
-    assert p.startswith("comic book art") and "red braids" in p and "rudými copy" in seen["user"]
+    # postava a děj na začátku (Stable Diffusion dbá nejvíc na začátek), styl až na konci
+    assert p.startswith("a girl with red braids") and p.endswith(iai.STYLES["Komiks"])
+    assert "rudými copy" in seen["user"] and "context" not in seen["user"]
     g = iai.gemini_scene_prompt("Rozárka šla lesem.", proj, "Akvarel")
     assert "Rozárka šla lesem." in g and "rudými copy" in g and "žádný text" in g
+
+
+def test_scene_prompt_gets_story_context():
+    """Políčko jen s replikou: AI dostane i předchozí děj, aby věděla, kde a s kým se scéna odehrává."""
+    seen = {}
+
+    def complete(system, user, schema, max_tokens):
+        seen["user"], seen["system"] = user, system
+        return {"prompt": "a girl at a cemetery gate at dusk."}
+
+    proj = {"outline": {"title": "Les", "characters": []}}
+    p = iai.scene_prompt(complete, "Rozárka: „Kam jdeš?“", proj, "Akvarel", "Rozárka stála u brány hřbitova.")
+    assert "hřbitova" in seen["user"] and seen["user"].index("hřbitova") < seen["user"].index("Kam jdeš")
+    assert "40 words" in seen["system"]
+    assert p == "a girl at a cemetery gate at dusk, " + iai.STYLES["Akvarel"]
+    g = iai.gemini_scene_prompt("Rozárka: „Kam jdeš?“", proj, "Akvarel", "Rozárka stála u brány hřbitova.")
+    assert "Předchozí děj" in g and "hřbitova" in g
+
+
+def test_sd_command_size_follows_model(tmp_path):
+    def size(name):
+        cmd = iai.sd_command(Path("sd"), tmp_path / name, "x", tmp_path / "o.png", "sd-gpu", 1)
+        return int(cmd[cmd.index("-W") + 1]), int(cmd[cmd.index("-H") + 1]), cmd[cmd.index("--steps") + 1]
+
+    assert size("sd_turbo.safetensors") == (768, 448, "4")
+    assert size("DreamShaper_8_pruned.safetensors") == (768, 448, "24")
+    assert size("juggernautXL_v9.safetensors") == (1024, 576, "24")
+    assert iai.model_label({}) .startswith("sd-turbo") and iai.model_label({"sd_model": str(tmp_path / "a.gguf")}) == "a.gguf"
 
 
 def test_download_resumes(tmp_path):
@@ -186,3 +216,19 @@ def test_sd_generate_long_output_does_not_hang(tmp_path, monkeypatch):
     t.start()
     t.join(60)
     assert res.get("png") == png() and any("4 z 4" in m for m in logs)
+
+
+def test_own_description_is_a_wish():
+    """Vlastní popis čtenáře je přání – AI ho spojí s textem scény; hotové zadání od AI se kreslí rovnou."""
+    seen = {}
+
+    def complete(system, user, schema, max_tokens):
+        seen["user"] = user
+        return {"prompt": "a girl with a lantern in a cemetery"}
+
+    proj = {"outline": {"title": "Les", "characters": []}}
+    p = iai.scene_prompt(complete, "Rozárka šla hřbitovem.", proj, "Anime", wish="dívka s lucernou")
+    assert "dívka s lucernou" in seen["user"] and "hřbitovem" in seen["user"] and p.startswith("a girl")
+    assert "Přání čtenáře" in iai.gemini_scene_prompt("x", proj, "Anime", wish="dívka s lucernou")
+    assert not iai.is_ai_prompt({"prompt": "dívka s lucernou"})
+    assert iai.is_ai_prompt({"prompt": "x", "prompt_ai": True}) and iai.is_ai_prompt({"prompt": p})

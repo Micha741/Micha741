@@ -55,7 +55,7 @@ def test_ai_panels_with_style_prompt():
 
     panels = comic.ai_panels(["Odstavec. " * 200, "Druhý. " * 200], p, complete, "Komiks", log=lambda m: None)
     assert len(calls) == 1 and "Zkušební kniha" in calls[0]
-    assert len(panels) == 1 and panels[0]["prompt_for"] == "sd" and panels[0]["prompt"].endswith("a boy enters a room")
+    assert len(panels) == 1 and panels[0]["prompt_for"] == "sd" and panels[0]["prompt"].startswith("a boy enters a room, comic book art")
     many = comic.ai_panels(["x " * 4000] * 3, p, complete, "", log=lambda m: None)
     assert len(calls) == 4 and len(many) == 3                       # dlouhá kapitola po částech
 
@@ -130,3 +130,15 @@ def test_ai_script_without_dialog_falls_back_to_bubbles():
     panels = comic.ai_panels(["„Ahoj,“ řekl Petr.", "Pak odešel domů."], p, lazy_ai, "", log=msgs.append)
     assert any(b["text"].startswith("Ahoj") for x in panels for b in x["bubbles"])
     assert any("vynechala repliky" in m for m in msgs) and panels[0]["prompt"].endswith("a boy waving")
+
+
+def test_panel_context_gives_story_before_panel():
+    """Popis obrázku k políčku jen s replikou dostane i předchozí políčka (místo, postavy)."""
+    import comic
+
+    panels = [{"caption": "Rozárka stála u brány hřbitova.", "bubbles": []},
+              {"caption": "", "bubbles": [{"who": "Hasan", "text": "Co tu děláš?"}]},
+              {"caption": "", "bubbles": [{"who": "Rozárka", "text": "Kam jdeš?"}]}]
+    assert comic.panel_context(panels, 0) == ""
+    ctx = comic.panel_context(panels, 2)
+    assert "hřbitova" in ctx and "Co tu děláš?" in ctx and "Kam jdeš?" not in ctx

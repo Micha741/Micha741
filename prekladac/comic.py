@@ -98,8 +98,8 @@ AI_SYSTEM = (
     "Jsi scenárista komiksů. Převeď úryvek knihy na panely komiksu. Každý panel = jeden obraz: caption = krátké "
     "vyprávění do rámečku (nejvýš 25 slov, smí být prázdné), bubbles = repliky postav v bublinách (who = jméno "
     "postavy, text = zkrácená replika, nejvýš 3 bubliny po 20 slovech), prompt = anglický popis obrazu pro generátor "
-    "obrázků (kdo je na obrázku a jak vypadá podle popisu postav, co dělá, prostředí, nálada; bez jmen a bez textu, "
-    "nejvýš 50 slov). Zachovej děj i důležité repliky, vynech popisy, které ukáže obrázek. Asi jeden panel na "
+    "obrázků (začni hlavní postavou a tím, co dělá – jak vypadá podle popisu postav –, pak prostředí, denní doba, "
+    "světlo a nálada; jen to, co je vidět, bez jmen a bez textu, nejvýš 40 slov). Zachovej děj i důležité repliky, vynech popisy, které ukáže obrázek. Asi jeden panel na "
     "80–150 slov textu. Texty piš v jazyce knihy. Přímá řeč (v uvozovkách „…“ nebo po pomlčce –) patří VŽDY do "
     "bubbles, nikdy do caption; caption je jen vyprávění. Když úryvek obsahuje rozhovor, musí mít panely bubliny.")
 AI_CHARS = 6000
@@ -141,7 +141,7 @@ def ai_panels(paras: list[str], project: dict, complete, style: str = "", log=pr
             prompt = (p.get("prompt") or "").strip()
             panel = {"caption": (p.get("caption") or "").strip(), "bubbles": bubbles, "image": None}
             if prompt:
-                panel.update(prompt=f"{iai.STYLES.get(style, '')}, {prompt}".strip(", "), prompt_for="sd")
+                panel.update(prompt=iai.with_style(prompt, style), prompt_for="sd", prompt_ai=True)
             if panel["caption"] or bubbles or prompt:
                 panels.append(panel)
     return panels
@@ -186,6 +186,11 @@ def parse_panel_text(text: str) -> tuple[str, list[dict]]:
         else:
             bubbles.append({"who": "" if who == "?" else who, "text": body})
     return " ".join(caption), bubbles
+
+
+def panel_context(panels: list[dict], k: int, before: int = 4) -> str:
+    """Děj kolem políčka k (předchozí políčka) – AI z něj pozná místo a postavy, i když je v políčku jen replika."""
+    return "\n".join(t for t in (panel_source_text(p).strip() for p in panels[max(0, k - before):k]) if t)
 
 
 def panel_source_text(panel: dict) -> str:

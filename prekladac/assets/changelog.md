@@ -60,6 +60,11 @@
 # Historie verzí
 
 **Nová verze**
+- 🖌 Kreslení AI drží děj knihy: AI, která píše popis obrázku, dostane i předchozí děj (u komiksu předchozí políčka, u filmu předchozí scénu), takže i políčko jen s replikou („Kam jdeš?“) se nakreslí na správném místě se správnými postavami. Popis je kratší a začíná hlavní postavou a tím, co dělá; styl je až na konci – Stable Diffusion se drží hlavně začátku zadání.
+- ✏ Vlastní popis obrázku je teď přání: když do pole pod políčkem / scénou napíšete třeba „dívka s lucernou“, AI ho při kreslení spojí s dějem z knihy (kdo tam je, kde, jaká denní doba). Váš text v poli zůstane. Popisy, které napsala AI, se kreslí rovnou jako dřív.
+- 🧩 Model…: u Stable Diffusion jde vybrat jiný (lepší) stažený model ze souboru (.safetensors, .gguf, .ckpt), např. DreamShaper 8; modely SDXL kreslí ve větším rozlišení. Výchozí sd-turbo jde kdykoli vrátit.
+
+**1.0.183 (7. 12. 2026)**
 - 🦙 Ollama ukazuje průběh i během práce: posílá text po kouscích, takže se ukazatel průběhu hýbe uvnitř každé dávky překladu i kapitoly (dřív stál, dokud nebyla celá hotová); při psaní knihy je v záznamu „… kapitola 3: asi 40 %“.
 - 📦 Instalátor pozná už nainstalovaný Překladač: místo „Instalace“ píše „Aktualizace“ (okno, Probíhá aktualizace, tlačítko Aktualizovat, Aktualizace dokončena) i s verzí „z 1.0.X na 1.0.Y“ a znovu se neptá na licenci. Při první instalaci zůstává „Instalace“.
 - 🎧 Audiokniha nabízí všechny hlasy Piper v počítači: kromě Jirky a importovaných vlastních hlasů i slovenskou Lili a hlasy stažené ručně do složky hlasů Piper (s .onnx.json). V okně Audiokniha je tlačítko 📥 Přidat hlas Piper (.onnx)… – hlas se hned objeví mezi vypravěči i u postav.
