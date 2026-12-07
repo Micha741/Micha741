@@ -54,6 +54,9 @@ def test_install_args_silent_with_relaunch(tmp_path):
     assert "/relaunch=0" in updater.install_args(tmp_path / "s.exe", relaunch=False)
     iss = (Path(updater.__file__).parent / "installer.iss").read_text(encoding="utf-8")
     assert "Check: RelaunchAfterUpdate" in iss and "{param:relaunch|0}" in iss
+    # už nainstalovaný Překladač: okno píše „Aktualizace“ (klíč odinstalace podle AppId)
+    app_id = iss.split("AppId={{", 1)[1].split("\n", 1)[0].strip()
+    assert app_id + "_is1" in iss and "'Aktualizovat'" in iss and "Probíhá aktualizace" in iss
 
 
 def test_fetch_latest_reads_digest(monkeypatch):

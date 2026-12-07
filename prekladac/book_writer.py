@@ -292,8 +292,29 @@ class BookWriter:
         """Dopíše chybějící kapitoly; po každé kapitole uloží projekt."""
         chapters = project["outline"]["chapters"]
         system = self._chapter_system(project)
+        engine = getattr(self.backend, "engine", None)
+        live = engine is not None and hasattr(engine, "on_partial")  # Ollama: průběh i uvnitř kapitoly
+        try:
+            return self._write_chapters(project, project_path, progress, chapters, system, engine if live else None)
+        finally:
+            if live:
+                engine.on_partial, engine.expect_chars = None, None
+
+    def _write_chapters(self, project, project_path, progress, chapters, system, engine) -> dict:
         for idx in range(len(project["chapters"]), len(chapters)):
             self.log(f"Píšu kapitolu {idx + 1}/{len(chapters)}: {chapters[idx]['title']}…")
+            if engine is not None:
+                shown = [0]
+
+                def part(f, idx=idx, shown=shown):
+                    progress((idx + f) / len(chapters))
+                    pct = int(f * 100) // 10 * 10
+                    if shown[0] < pct < 100:
+                        shown[0] = pct
+                        self.log(f"  … kapitola {idx + 1}: asi {pct} %")
+
+                engine.on_partial = part
+                engine.expect_chars = int(chapter_words(project, idx) * 6.5) + 600  # text + shrnutí v JSON
             prompt = self._chapter_prompt(project, idx)
             # text + přemýšlení modelu; rezerva, aby se kapitola neusekla
             max_tokens = min(64000, int(chapter_words(project, idx) * TOKENS_PER_WORD * 4) + 16000)
@@ -309,6 +330,8 @@ class BookWriter:
                 self.log(f"  kapitola má jen {n} slov z ~{target}, píšu ji znovu podrobněji…")
                 retry = (prompt + f"\n\nPOZOR: předchozí verze měla jen {n} slov, to je málo. Napiš kapitolu "
                          f"znovu, mnohem podrobněji – alespoň {int(target * 0.85)} slov.")
+                if engine is not None:
+                    shown[0] = 0  # delší verze: průběh znovu od začátku
                 try:
                     res2 = self.backend.complete(system, retry, CHAPTER_SCHEMA, max_tokens=max_tokens, cache=True)
                     if len(res2["text"].split()) > n:

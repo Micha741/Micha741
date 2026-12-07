@@ -477,3 +477,25 @@ def test_gemini_overloaded_tries_other_model(monkeypatch):
     monkeypatch.setattr(free_engines, "http_json", lambda url, **k: (_ for _ in ()).throw(busy))
     with pytest.raises(EngineError, match="přetížená"):
         GeminiEngine("cs", "key")._complete_json("s", [{"text": "t"}], {"type": "object"})
+
+
+def test_ollama_translation_progress_inside_batch(monkeypatch):
+    """Ollama posílá překlad po kouscích – ukazatel průběhu se hýbe i uvnitř jedné dávky (procenta)."""
+    import free_engines as fe
+
+    def lines(url, data, **kw):
+        assert data["stream"] is True
+        texts = json.loads(data["messages"][1]["content"])["segments"]
+        content = json.dumps({"translations": [t.upper() for t in texts]})
+        for i in range(0, len(content), 4):
+            yield {"message": {"content": content[i:i + 4]}, "done": False}
+        yield {"message": {"content": ""}, "done": True, "eval_count": 9}
+
+    monkeypatch.setattr(fe, "http_json_lines", lines)
+    monkeypatch.setattr(fe.time, "monotonic", lambda c=iter(range(0, 10 ** 6, 10)): next(c))
+    eng = fe.OllamaEngine("Czech")
+    seen = []
+    out = fe.EngineTranslator(eng, log=lambda m: None).translate_segments(["ahoj", "", "svete"], False,
+                                                                          progress=seen.append)
+    assert out == ["AHOJ", "", "SVETE"] and seen[-1] == 1.0
+    assert any(0 < f < 1 for f in seen) and eng.on_partial is None
