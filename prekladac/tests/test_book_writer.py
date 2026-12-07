@@ -156,15 +156,28 @@ def test_engine_backends_write_a_book(monkeypatch, tmp_path):
         return {"message": {"content": json.dumps(out)}, "prompt_eval_count": 7, "eval_count": 3}
 
     monkeypatch.setattr(fe, "http_json", fake_http)
+    partial = []
+
+    def fake_lines(url, data, **kw):                                # Ollama píše kapitolu po kouscích
+        assert data["stream"] is True
+        content = fake_http(url, data=data)["message"]["content"]
+        for i in range(0, len(content), 5):
+            yield {"message": {"content": content[i:i + 5]}, "done": False}
+        yield {"message": {"content": ""}, "done": True, "prompt_eval_count": 7, "eval_count": 3}
+
+    monkeypatch.setattr(fe, "http_json_lines", fake_lines)
+    monkeypatch.setattr(fe.time, "monotonic", lambda c=iter(range(0, 10 ** 6, 10)): next(c))  # každý kousek hlásí
     engines = [fe.OpenAICompatEngine("čeština", "https://api.deepseek.com/v1/", "k", "deepseek-chat"),
                fe.GeminiEngine("čeština", "k"), fe.OllamaEngine("čeština")]
     for eng in engines:
         w = bw.BookWriter(bw.EngineBackend(eng), "čeština", log=lambda *_: None)
         o = w.make_outline("Popis knihy o majáku.", 3, 1000)
         proj = {"description": "x", "words": 1000, "outline": o, "chapters": []}
-        w.write(proj, tmp_path / f"{eng.name}.kniha.json")
+        w.write(proj, tmp_path / f"{eng.name}.kniha.json", progress=partial.append)
+        assert getattr(eng, "on_partial", None) is None             # po psaní se průběh odpojí
         assert len(proj["chapters"]) == 3
         assert "tokenů" in w.backend.cost_summary()
+    assert any(0 < f < 1 / 3 for f in partial)                      # Ollama: průběh i uvnitř 1. kapitoly
     assert engines[0].name == "DeepSeek"
     assert sent[0][0] == "https://api.deepseek.com/v1/chat/completions"
     assert sent[0][1]["data"]["response_format"] == {"type": "json_object"}

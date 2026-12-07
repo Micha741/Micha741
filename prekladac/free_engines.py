@@ -573,6 +573,9 @@ class _LLMEngine(Engine):
     max_chars = 8000
     max_items = 60
     uses_notes = True
+    # průběh jedné odpovědi (0–1) – umí ho Ollama (posílá text průběžně); expect_chars = čekaná délka odpovědi
+    on_partial: Callable[[float], None] | None = None
+    expect_chars: int | None = None
 
     def __init__(self, target_lang: str, notes: str = ""):
         super().__init__(target_lang)
@@ -629,6 +632,21 @@ def to_gemini_schema(schema: dict) -> dict:
         else:
             out[k] = v
     return out
+
+
+def http_json_lines(url: str, data: dict, timeout: float = 600, service: str = ""):
+    """POST s JSON a odpověď po řádcích (NDJSON – Ollama se stream=True): vrací jednotlivé JSON objekty."""
+    req = urllib.request.Request(url, data=json.dumps(data).encode("utf-8"),
+                                 headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            for line in resp:
+                if line.strip():
+                    yield json.loads(line)
+    except urllib.error.HTTPError as e:
+        raise EngineError(f"{service}: chyba HTTP {e.code}: {e.read()[:300].decode('utf-8', 'replace')}") from e
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
+        raise EngineError(f"{service}: spojení selhalo ({getattr(e, 'reason', e)}). Běží {service}?") from e
 
 
 def gemini_overloaded(e: Exception) -> bool:
@@ -800,7 +818,10 @@ class OllamaEngine(_LLMEngine):
                          {"role": "user", "content": "".join(p.get("text", "") for p in user_parts)}],
         }
         try:
-            data = http_json(f"{self.url}/api/chat", data=body, service="Ollama", timeout=1800, retries=1)
+            if self.on_partial is not None:
+                data = self._chat_stream(body, self.expect_chars or max(400, len(body["messages"][1]["content"])))
+            else:
+                data = http_json(f"{self.url}/api/chat", data=body, service="Ollama", timeout=1800, retries=1)
         except EngineError as e:
             msg = str(e)
             if any(k in msg for k in ("10054", "vynuceně ukončeno", "reset by peer", "RemoteDisconnected",
@@ -818,6 +839,29 @@ class OllamaEngine(_LLMEngine):
                               f"ollama pull {self.model})") from e
         self._add_usage(data.get("prompt_eval_count"), data.get("eval_count"))
         return json.loads(data["message"]["content"])
+
+    def _chat_stream(self, body: dict, expect: int) -> dict:
+        """/api/chat se stream=True: text chodí po kouscích, průběžně se hlásí, kolik je hotovo (on_partial 0–0,99)."""
+        parts: list[str] = []
+        got, last, final = 0, 0.0, {}
+        for chunk in http_json_lines(f"{self.url}/api/chat", dict(body, stream=True), timeout=1800, service="Ollama"):
+            if chunk.get("error"):
+                raise EngineError(f"Ollama: {chunk['error']}")
+            piece = (chunk.get("message") or {}).get("content") or ""
+            parts.append(piece)
+            got += len(piece)
+            now = time.monotonic()
+            if self.on_partial is not None and now - last >= 0.5:
+                last = now
+                self.on_partial(min(0.99, got / max(1, expect)))
+            if chunk.get("done"):
+                final = chunk
+                break
+        if self.on_partial is not None:
+            self.on_partial(1.0)
+        final = dict(final)
+        final["message"] = {"content": "".join(parts)}
+        return final
 
 
 class OpenAICompatEngine(_LLMEngine):
@@ -1023,13 +1067,21 @@ class EngineTranslator:
             ",", " "))
         batches = self._batches(sub)
         done = 0
-        with ThreadPoolExecutor(max_workers=self.workers) as pool:
-            for batch, out in pool.map(lambda b: (b, self._run([sub[i] for i in b], markup, context)), batches):
-                for local_i, t in zip(batch, out):
-                    result[todo[local_i]] = t
-                done += 1
-                if progress:
-                    progress(done / len(batches))
+        # Ollama (jedna dávka naráz) hlásí průběh i uvnitř dávky – ukazatel se hýbe, ne jen po celých dávkách
+        live = progress is not None and self.workers == 1 and isinstance(self.engine, _LLMEngine)
+        if live:
+            self.engine.on_partial = lambda f: progress(min(1.0, (done + f) / len(batches)))
+        try:
+            with ThreadPoolExecutor(max_workers=self.workers) as pool:
+                for batch, out in pool.map(lambda b: (b, self._run([sub[i] for i in b], markup, context)), batches):
+                    for local_i, t in zip(batch, out):
+                        result[todo[local_i]] = t
+                    done += 1
+                    if progress:
+                        progress(done / len(batches))
+        finally:
+            if live:
+                self.engine.on_partial = None
         return result
 
     def cost_summary(self) -> str:
