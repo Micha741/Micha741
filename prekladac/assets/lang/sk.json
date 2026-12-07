@@ -788,6 +788,8 @@
  "🖼 Popis obrázku – pište rovnou sem (i česky). Prázdné = popis napíše AI z textu při kreslení.": "🖼 Popis obrázka – píšte rovno sem (aj po slovensky). Prázdne = popis napíše AI z textu pri kreslení.",
  "Popis obrázku vybrané položky: co má být na obrázku. Ukládá se samo; ✏ Popis… nabídne text z knihy a popis od AI.": "Popis obrázka vybranej položky: čo má byť na obrázku. Ukladá sa samo; ✏ Popis… ponúkne text z knihy a popis od AI.",
  "Text scény z knihy – z něj AI napíše popis obrázku, když pole Popis obrázku necháte prázdné": "Text scény z knihy – z neho AI napíše popis obrázka, keď pole Popis obrázka necháte prázdne",
+ "Posunout vybraný panel o jedno místo výš (jinak se panely v seznamu nepřesouvají)": "Posunúť vybraný panel o jedno miesto vyššie (inak sa panely v zozname nepresúvajú)",
+ "Posunout vybraný panel o jedno místo níž": "Posunúť vybraný panel o jedno miesto nižšie",
  "◀ Předchozí": "◀ Predchádzajúca",
  "Další ▶": "Ďalšia ▶",
  "↶ Zpět": "↶ Späť",

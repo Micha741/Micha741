@@ -2087,5 +2087,11 @@ def test_comic_list_keeps_scroll(qapp, tmp_path):
     page._set_image(k, b)
     qapp.processEvents()
     assert lst.verticalScrollBar().value() == 150 and lst.row(lst.itemAt(pos)) == k
+    page.b_up.click()                                               # ⬆ posune panel o jedno místo, seznam stojí
+    assert lst.currentRow() == k - 1 and page.panels[k - 1]["image"] == b and lst.verticalScrollBar().value() == 150
+    lst.setCurrentRow(0)
+    assert not page.b_up.isEnabled() and page.b_down.isEnabled()
+    lst.setCurrentRow(len(page.panels) - 1)
+    assert page.b_up.isEnabled() and not page.b_down.isEnabled()
     ed.dirty = False
     win.close()

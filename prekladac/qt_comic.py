@@ -111,6 +111,8 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         self.b_del.setToolTip(tr("Odebrat panel"))
         self.b_del.clicked.connect(self.remove_panel)
         self.b_up, self.b_down = QtWidgets.QPushButton("⬆"), QtWidgets.QPushButton("⬇")
+        self.b_up.setToolTip(tr("Posunout vybraný panel o jedno místo výš (jinak se panely v seznamu nepřesouvají)"))
+        self.b_down.setToolTip(tr("Posunout vybraný panel o jedno místo níž"))
         self.b_up.clicked.connect(lambda: self.move_panel(-1))
         self.b_down.clicked.connect(lambda: self.move_panel(1))
         self.b_preview = QtWidgets.QPushButton(tr("👁 Náhled"))
@@ -250,6 +252,14 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         self.text.blockSignals(False)
         self.text.setEnabled(0 <= k < len(self.panels))
         self._set_prompt_edit(k)
+        self._move_buttons()
+
+    def _move_buttons(self):
+        """⬆ ⬇ jen tam, kam se panel opravdu posunout dá (první nejde výš, poslední níž)."""
+        k = self.panel_list.currentRow()
+        ok = 0 <= k < len(self.panels) and not getattr(self, "busy", False)
+        self.b_up.setEnabled(ok and k > 0)
+        self.b_down.setEnabled(ok and k + 1 < len(self.panels))
 
     def _text_edited(self):
         k = self.panel_list.currentRow()
@@ -429,6 +439,8 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
                   self.ch_list, self.text):
             w.setEnabled(not on)
         self._undo_buttons()
+        if not on:
+            self._move_buttons()
         self.b_start.setText(tr("⏹ Zastavit") if on else tr("💬 Uložit komiks"))
 
     def append(self, msg: str):
