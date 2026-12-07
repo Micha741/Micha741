@@ -108,6 +108,28 @@ def piper_installed(lang: str | None = None) -> list[dict]:
                 out.append({"name": PIPER_PREFIX + model.rsplit("/", 1)[-1], "label": f"{name} (Piper)",
                             "lang": code, "gender": gender, "model": str(piper_model_path(model))})
     out += custom_piper_voices(lang)
+    out += other_piper_voices(lang)
+    return out
+
+
+def other_piper_voices(lang: str | None = None) -> list[dict]:
+    """Další hlasy Piper ve složce voices (stažené ručně, jen s .onnx.json vedle) – mimo Jirku/Lili a vlastní."""
+    d = piper_dir() / "voices"
+    known = {piper_model_path(m).resolve() for vs in PIPER_VOICES.values() for m, *_r in vs}
+    out = []
+    for onnx in sorted(d.rglob("*.onnx")) if d.is_dir() else []:
+        if onnx.resolve() in known or onnx.parent.name == "vlastni":
+            continue
+        try:
+            c = json.loads(Path(str(onnx) + ".json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        code = str((c.get("language") or {}).get("code") or c.get("espeak", {}).get("voice") or "")[:2].lower()
+        if lang and code and code != lang:
+            continue
+        name = str(c.get("dataset") or onnx.stem).replace("_", " ")
+        out.append({"name": f"{PIPER_PREFIX}{onnx.stem}", "label": f"{name} (Piper)", "lang": code, "gender": "",
+                    "model": str(onnx)})
     return out
 
 

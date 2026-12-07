@@ -1410,6 +1410,16 @@ E += [
      "model).",
      "✓ Zeichnen funktioniert: <b>{}</b><br>Das Testbild war in {} s fertig (das erste Bild dauert länger – das "
      "Modell wird geladen)."),
+    ("📥 Přidat hlas Piper (.onnx)…", "📥 Add Piper voice (.onnx)…", "📥 Pridať hlas Piper (.onnx)…",
+     "📥 Piper-Stimme hinzufügen (.onnx)…"),
+    ("Hotový hlas Piper (soubor .onnx a vedle něj .onnx.json) – pak je tady, ve čtečce i u postav; funguje bez internetu",
+     "A ready Piper voice (.onnx file with .onnx.json next to it) – then it is here, in the reader and for characters; "
+     "works offline",
+     "Hotový hlas Piper (súbor .onnx a vedľa neho .onnx.json) – potom je tu, v čítačke aj pri postavách; funguje bez "
+     "internetu",
+     "Fertige Piper-Stimme (.onnx-Datei mit .onnx.json daneben) – dann ist sie hier, im Reader und bei den Figuren; "
+     "funktioniert offline"),
+    ("Piper, bez internetu, zdarma", "Piper, offline, free", "Piper, bez internetu, zadarmo", "Piper, offline, kostenlos"),
     ("◀ Předchozí", "◀ Previous", "◀ Predchádzajúca", "◀ Zurück"),
     ("Další ▶", "Next ▶", "Ďalšia ▶", "Weiter ▶"),
     ("↶ Zpět", "↶ Undo", "↶ Späť", "↶ Rückgängig"),

@@ -60,6 +60,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🎧 Audiokniha nabízí všechny hlasy Piper v počítači: kromě Jirky a importovaných vlastních hlasů i slovenskou Lili a hlasy stažené ručně do složky hlasů Piper (s .onnx.json). V okně Audiokniha je tlačítko 📥 Přidat hlas Piper (.onnx)… – hlas se hned objeví mezi vypravěči i u postav.
 - 🧪 Vyzkoušet (Komiks a Obrázkový film): nakreslí jeden zkušební obrázek zvolenou cestou (Stable Diffusion grafickou kartou / procesorem, nebo Gemini) a ukáže ho i s časem – hned je vidět, jestli kreslení funguje; do knihy se nic nepřidá.
 - Gemini přetížené (HTTP 503): když Google ani po opakování neodpovídá, program sám zkusí jiný model Gemini – při psaní popisů, scénáře i textu a při kreslení obrázků (v záznamu je, kterým modelem kreslil). Chyba se ukáže, jen když neodpoví žádný.
 - 🖱 Pravé tlačítko na panelu / scéně: nahoře 🖌 Nakreslit panel (scénu) AI a 🖌 Nakreslit všechny chybějící (s počtem), pod tím popis a obrázek.

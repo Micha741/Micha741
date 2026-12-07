@@ -57,17 +57,19 @@ class AudiobookDialog(QtWidgets.QDialog):
         grid = QtWidgets.QGridLayout()  # dva sloupce – okno se vejde i na menší obrazovku
         vg.addLayout(grid)
         self.voice_buttons: dict[str, QtWidgets.QRadioButton] = {}
-        self.voices = ab.all_voices()
-        for k, (key, v) in enumerate(self.voices.items()):
-            rb = QtWidgets.QRadioButton(f"{v['name']} – {tr(v['info'])}")
-            rb.setToolTip(rb.text())
-            grid.addWidget(rb, k // 2, k % 2)
-            self.voice_buttons[key] = rb
+        self.voice_grid = grid
+        self.voices = {}
+        self._add_voices(ab.all_voices())
         sample_row = QtWidgets.QHBoxLayout()
         self.b_sample = QtWidgets.QPushButton(tr("▶ Ukázka hlasu"))
         self.b_sample.setToolTip(tr("Přehraje krátkou větu zvoleným hlasem a rychlostí"))
         self.b_sample.clicked.connect(self.play_sample)
         sample_row.addWidget(self.b_sample)
+        self.b_import = QtWidgets.QPushButton(tr("📥 Přidat hlas Piper (.onnx)…"))
+        self.b_import.setToolTip(tr("Hotový hlas Piper (soubor .onnx a vedle něj .onnx.json) – pak je tady, ve čtečce "
+                                    "i u postav; funguje bez internetu"))
+        self.b_import.clicked.connect(self.import_voice)
+        sample_row.addWidget(self.b_import)
         sample_row.addStretch(1)
         vg.addLayout(sample_row)
         last = (editor.app_cfg or {}).get("audiobook_voice", "jirka")
@@ -142,6 +144,34 @@ class AudiobookDialog(QtWidgets.QDialog):
         self.rate.valueChanged.connect(self.update_info)
         self._show_cache()
         self.update_info()
+
+    def _add_voices(self, voices: dict) -> list[str]:
+        """Přidá hlasy, které v nabídce ještě nejsou (přepínač vypravěče); vrátí jejich klíče."""
+        new = [k for k in voices if k not in self.voices]
+        for key in new:
+            v = voices[key]
+            self.voices[key] = v
+            n = len(self.voice_buttons)
+            rb = QtWidgets.QRadioButton(f"{v['name']} – {tr(v['info'])}")
+            rb.setToolTip(rb.text())
+            self.voice_grid.addWidget(rb, n // 2, n % 2)
+            self.voice_buttons[key] = rb
+            if hasattr(self, "info"):
+                rb.toggled.connect(self.update_info)
+        return new
+
+    def import_voice(self):
+        from qt_voice_studio import import_voice_dialog
+
+        if not import_voice_dialog(self):
+            return
+        new = self._add_voices(ab.all_voices())
+        for key in new:
+            for cb in (self.male, self.female):
+                cb.addItem(self.voices[key]["name"], key)
+        if new:
+            self.voice_buttons[new[-1]].setChecked(True)
+            self.fill_table()
 
     def toggle_full(self):
         if self.isMaximized():
