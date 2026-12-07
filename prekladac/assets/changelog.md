@@ -60,6 +60,7 @@
 # Historie verzí
 
 **Nová verze**
+- Komiks a obrázkový film: seznam kapitol je užší (dlouhý název se zkrátí „…“, celý ho ukáže bublina po najetí myší) – panelům a scénám zbude víc místa.
 - 🖌 Stable Diffusion ukazuje průběh kreslení: po „model je připravený“ je v záznamu, že kreslí (grafickou kartou / procesorem), jednotlivé kroky („krok 2 z 4“), každých 15 s „pořád kreslí (… s)“ a nakonec za kolik sekund byl obrázek hotový – dřív to vypadalo, že nic nedělá.
 - 🖱 Komiks a obrázkový film: seznam panelů / scén už neposkakuje – po kliknutí pravým tlačítkem, vložení nebo odebrání obrázku a úpravě zůstane na stejném místě, takže pod myší je pořád ten panel, se kterým pracujete. Seznam se posouvá plynule, ne po celých políčkách. Panely se přesouvají jen šipkami ⬆ ⬇ (o jedno místo, seznam zůstane stát); šipka, kterou panel posunout nejde (první výš, poslední níž), je zašedlá.
 - 💾 Komiks, obrázkový film a hlasy audioknihy se ukládají samy: chvíli po každé změně (panel, bublina, obrázek, popis, scéna, hlas postavy) se kniha uloží – už se nic neztratí, i když nikdo neklikne na Uložit.

@@ -683,7 +683,9 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         sbox = QtWidgets.QGroupBox(tr("Scény a obrázky"))
         sg = QtWidgets.QGridLayout(sbox)
         self.ch_list = QtWidgets.QListWidget()
-        self.ch_list.setMaximumWidth(260)
+        self.ch_list.setMaximumWidth(150)  # úzký – víc místa pro panely; celý název ukáže bublina
+        self.ch_list.setTextElideMode(Qt.ElideRight)
+        self.ch_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.ch_list.currentRowChanged.connect(self.show_chapter)
         sg.addWidget(self.ch_list, 0, 0, 3, 1)
         self.scene_list = QtWidgets.QListWidget()
@@ -817,6 +819,7 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         self.ch_list.clear()
         for i, t in enumerate(names):
             self.ch_list.addItem(f"{i + 1}. {t}")
+            self.ch_list.item(i).setToolTip(f"{i + 1}. {t}")
         self.ch_list.blockSignals(False)
         for sb in (self.ch_from, self.ch_to):
             sb.blockSignals(True)

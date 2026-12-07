@@ -74,7 +74,9 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         pbox = QtWidgets.QGroupBox(tr("Panely kapitoly"))
         pg = QtWidgets.QGridLayout(pbox)
         self.ch_list = QtWidgets.QListWidget()
-        self.ch_list.setMaximumWidth(220)
+        self.ch_list.setMaximumWidth(150)  # úzký – víc místa pro panely; celý název ukáže bublina
+        self.ch_list.setTextElideMode(Qt.ElideRight)
+        self.ch_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.ch_list.currentRowChanged.connect(self.show_chapter)
         pg.addWidget(self.ch_list, 0, 0, 4, 1)
         self.panel_list = QtWidgets.QListWidget()
@@ -92,6 +94,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         self.text.textChanged.connect(self._text_edited)
         pg.addWidget(self.text, 1, 1)
         pg.addWidget(self._make_prompt_edit(), 2, 1)
+        pg.setRowStretch(0, 1)  # větší okno = delší seznam panelů
         brow = QtWidgets.QHBoxLayout()
         self.b_ai = QtWidgets.QPushButton(tr("🤖 Scénář pomocí AI"))
         self.b_ai.setToolTip(tr("AI zkrátí text kapitoly do panelů, rozdělí repliky do bublin a popíše obrázky"))
@@ -204,6 +207,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         self.ch_list.clear()
         for i, t in enumerate(names):
             self.ch_list.addItem(f"{i + 1}. {t}")
+            self.ch_list.item(i).setToolTip(f"{i + 1}. {t}")
         self.ch_list.blockSignals(False)
         for sb in (self.ch_from, self.ch_to):
             sb.setRange(1, max(1, len(names)))
