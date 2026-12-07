@@ -271,3 +271,31 @@ def test_save_as_formats(tmp_path):
     with pytest.raises(bw.BookError):
         bw.save_as(proj, tmp_path / "k.xyz", lambda *_: None)
     assert set(bw.SAVE_FORMATS) >= {"docx", "mobi", "txt", "pdf", "odt", "rtf", "epub", "azw3"}
+
+
+def test_ollama_cut_off_chapter_is_written_again(monkeypatch, tmp_path):
+    """Useknutá odpověď Ollamy (limit délky / zacyklený model) → kapitola se napíše znovu, kniha nespadne."""
+    import free_engines as fe
+
+    calls = []
+
+    def fake_http(url, data, **kw):
+        calls.append(data)
+        ctx, pred = data["options"]["num_ctx"], data["options"].get("num_predict", 0)
+        assert pred <= ctx                                          # odpověď se vejde do kontextu
+        if "synopsis" in data["format"]["properties"]:
+            return {"message": {"content": json.dumps(OUTLINE)}}
+        if len(calls) == 2:                                         # 1. kapitola napoprvé useknutá
+            return {"message": {"content": '{\n  "text": "Bylo nebylo, bylo nebylo, bylo'}, "done_reason": "length"}
+        return {"message": {"content": json.dumps({"text": "Kapitola.", "summary": "S."})}, "done_reason": "stop"}
+
+    monkeypatch.setattr(fe, "http_json", fake_http)
+    msgs = []
+    eng = fe.OllamaEngine("čeština")
+    monkeypatch.setattr(fe, "http_json_lines", lambda url, data, **kw: iter([dict(fake_http(url, data), done=True)]))
+    w = bw.BookWriter(bw.EngineBackend(eng), "čeština", log=msgs.append)
+    o = w.make_outline("Popis knihy o majáku.", 3, 1000)
+    proj = {"description": "x", "words": 1000, "outline": o, "chapters": []}
+    w.write(proj, tmp_path / "k.kniha.json", progress=lambda f: None)
+    assert len(proj["chapters"]) == 3
+    assert any("nebyla celá" in m and "usekla" in m for m in msgs)

@@ -321,8 +321,16 @@ class BookWriter:
             try:
                 res = self.backend.complete(system, prompt, CHAPTER_SCHEMA, max_tokens=max_tokens, cache=True)
             except ModelError as e:
-                raise BookError(f"Kapitolu {idx + 1} se nepodařilo napsat ({e}). Rozepsaná kniha je uložená, "
-                                "můžete pokračovat později.") from e
+                # neúplná / useknutá odpověď (hlavně menší modely v Ollamě) – druhý pokus většinou vyjde
+                self.log(f"  ⚠ odpověď modelu nebyla celá ({e}), píšu kapitolu {idx + 1} znovu…")
+                if engine is not None:
+                    shown[0] = 0
+                try:
+                    res = self.backend.complete(system, prompt, CHAPTER_SCHEMA, max_tokens=max_tokens, cache=True)
+                except ModelError as e2:
+                    raise BookError(f"Kapitolu {idx + 1} se nepodařilo napsat ({e2}). Rozepsaná kniha je uložená, "
+                                    "můžete pokračovat později. U Ollamy pomůže jiný model (Nastavení → Ollama "
+                                    "→ Model), nebo kratší kapitoly.") from e2
             text = res["text"].strip()
             target = chapter_words(project, idx)
             if len(text.split()) < target * 0.6:  # model psal výrazně kratší – jeden pokus o delší verzi

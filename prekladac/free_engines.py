@@ -811,7 +811,8 @@ class OllamaEngine(_LLMEngine):
         num_ctx = next(n for n in (4096, 8192, 16384, 32768, 10 ** 9) if n >= need)
         options = {"temperature": 0.2 if temperature is None else temperature, "num_ctx": min(num_ctx, 32768)}
         if max_tokens:
-            options["num_predict"] = max_tokens
+            # odpověď se musí vejít do kontextu i se zadáním – jinak ji Ollama uprostřed usekne
+            options["num_predict"] = max(512, min(max_tokens, options["num_ctx"] - chars // 3 - 256))
         body = {
             "model": self.model, "stream": False, "format": schema, "options": options,
             "messages": [{"role": "system", "content": system},
@@ -838,6 +839,9 @@ class OllamaEngine(_LLMEngine):
             raise EngineError(f"{e} Je stažený model „{self.model}“? V příkazovém řádku: ollama list  (případně "
                               f"ollama pull {self.model})") from e
         self._add_usage(data.get("prompt_eval_count"), data.get("eval_count"))
+        if data.get("done_reason") == "length":
+            raise BadResponse(f"odpověď modelu „{self.model}“ se usekla – narazila na limit délky (model se mohl "
+                              "zacyklit a opakovat stejný text)")
         return json.loads(data["message"]["content"])
 
     def _chat_stream(self, body: dict, expect: int) -> dict:
