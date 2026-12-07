@@ -1420,6 +1420,24 @@ E += [
      "Fertige Piper-Stimme (.onnx-Datei mit .onnx.json daneben) – dann ist sie hier, im Reader und bei den Figuren; "
      "funktioniert offline"),
     ("Piper, bez internetu, zdarma", "Piper, offline, free", "Piper, bez internetu, zadarmo", "Piper, offline, kostenlos"),
+    ("🧩 Model…", "🧩 Model…", "🧩 Model…", "🧩 Modell…"),
+    ("Model Stable Diffusion: {}\nVýchozí sd-turbo je rychlý, ale složitější scény kreslí hůř. Můžete vybrat lepší "
+     "stažený model (.safetensors, .gguf, .ckpt), např. DreamShaper 8.",
+     "Stable Diffusion model: {}\nThe default sd-turbo is fast but draws complex scenes worse. You can pick a better "
+     "downloaded model (.safetensors, .gguf, .ckpt), e.g. DreamShaper 8.",
+     "Model Stable Diffusion: {}\nPredvolený sd-turbo je rýchly, ale zložitejšie scény kreslí horšie. Môžete vybrať "
+     "lepší stiahnutý model (.safetensors, .gguf, .ckpt), napr. DreamShaper 8.",
+     "Stable-Diffusion-Modell: {}\nDas Standardmodell sd-turbo ist schnell, zeichnet komplexe Szenen aber schlechter. "
+     "Sie können ein besseres heruntergeladenes Modell wählen (.safetensors, .gguf, .ckpt), z. B. DreamShaper 8."),
+    ("📂 Vybrat soubor modelu…", "📂 Choose model file…", "📂 Vybrať súbor modelu…", "📂 Modelldatei wählen…"),
+    ("↺ Výchozí sd-turbo (rychlý)", "↺ Default sd-turbo (fast)", "↺ Predvolený sd-turbo (rýchly)",
+     "↺ Standard sd-turbo (schnell)"),
+    ("Model Stable Diffusion", "Stable Diffusion model", "Model Stable Diffusion", "Stable-Diffusion-Modell"),
+    ("Model Stable Diffusion (*.safetensors *.gguf *.ckpt)", "Stable Diffusion model (*.safetensors *.gguf *.ckpt)",
+     "Model Stable Diffusion (*.safetensors *.gguf *.ckpt)", "Stable-Diffusion-Modell (*.safetensors *.gguf *.ckpt)"),
+    ("🧩 Model pro kreslení: {}", "🧩 Drawing model: {}", "🧩 Model na kreslenie: {}", "🧩 Zeichenmodell: {}"),
+    ("   🤖 popis podle vašeho přání a děje z knihy…", "   🤖 description from your wish and the book's story…",
+     "   🤖 popis podľa vášho priania a deja z knihy…", "   🤖 Beschreibung nach Ihrem Wunsch und der Handlung…"),
     ("◀ Předchozí", "◀ Previous", "◀ Predchádzajúca", "◀ Zurück"),
     ("Další ▶", "Next ▶", "Ďalšia ▶", "Weiter ▶"),
     ("↶ Zpět", "↶ Undo", "↶ Späť", "↶ Rückgängig"),

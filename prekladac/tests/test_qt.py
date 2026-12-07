@@ -1805,6 +1805,15 @@ def test_film_page_scenes_and_video(qapp, tmp_path, monkeypatch):
     assert page.scene_list.count() == 2
     page.reset_scenes()
     assert page.scene_list.count() == 3
+    assert page._draw_context(0) == "" and "Druhý odstavec" in page._draw_context(2)   # děj předchozí scény pro AI
+    page.choose_model(str(tmp_path / "DreamShaper_8.safetensors"))  # 🧩 Model…: vlastní model Stable Diffusion
+    assert win.cfg["sd_model"].endswith("DreamShaper_8.safetensors") and "DreamShaper_8" in page.b_model.toolTip()
+    page.choose_model("")
+    assert "sd_model" not in win.cfg and "sd-turbo" in page.b_model.toolTip()
+    page.draw_engine.setCurrentIndex(page.draw_engine.findData("gemini"))
+    assert page.b_model.isHidden()                                 # Gemini model ze souboru nebere
+    page.draw_engine.setCurrentIndex(page.draw_engine.findData("sd-gpu"))
+    assert not page.b_model.isHidden()
     if not shutil.which("ffmpeg"):
         return
     monkeypatch.setattr(ed, "export_dir", lambda: tmp_path)
@@ -1850,9 +1859,28 @@ def test_film_page_draws_missing_pictures(qapp, tmp_path, monkeypatch):
             break
         QtCore.QThread.msleep(10)
     qapp.processEvents()
-    assert drawn == [("comic book art, bold ink outlines, flat vivid colors, dynamic composition, a forest", "sd-cpu")]
+    assert drawn == [("a forest, comic book art, bold ink outlines, flat vivid colors, dynamic composition", "sd-cpu")]
     sc = ed.project["film"]["scenes"]["0"]["list"][0]
     assert sc["image"] not in (a, b) and sc["image"] in ed.project["images"] and sc["prompt_for"] == "sd"
+    assert sc.get("prompt_ai")
+    seen = []                                                       # vlastní popis = přání + děj z knihy
+    monkeypatch.setattr(page, "_ai_complete", lambda: (lambda s, u, schema, m: (
+        seen.append(u), {"prompt": "a girl with a lantern"})[1]))
+    page.scene_list.setCurrentRow(0)
+    page.prompt_edit.setPlainText("dívka s lucernou")
+    assert not sc.get("prompt_ai")
+    page.draw_scenes(all_missing=False)
+    for _ in range(500):
+        qapp.processEvents()
+        if not page.busy:
+            break
+        QtCore.QThread.msleep(10)
+    qapp.processEvents()
+    assert "dívka s lucernou" in seen[-1] and "CURRENT scene text" in seen[-1]
+    assert drawn[-1][0].startswith("a girl with a lantern, comic book art")
+    assert sc["prompt"] == "dívka s lucernou" and not sc.get("prompt_ai")   # přání zůstalo v poli
+    assert "podle vašeho přání" in page.log.toPlainText()
+    monkeypatch.setattr(page, "_ai_complete", lambda: (lambda s, u, schema, m: {"prompt": "a forest"}))
     n_images = len(ed.project["images"])
     closer = QtCore.QTimer()                                        # 🧪 Vyzkoušet: zkušební obrázek v okně
     closer.timeout.connect(lambda: getattr(page, "_test_dialog", None) and page._test_dialog.accept())
@@ -1883,7 +1911,7 @@ def test_film_page_draws_missing_pictures(qapp, tmp_path, monkeypatch):
             break
         QtCore.QThread.msleep(10)
     assert all(x.get("prompt_for") == "gemini" for x in page.scenes)
-    assert [x["prompt"].endswith("a forest") for x in page.scenes] == [True, False, True]  # hotový popis zůstal
+    assert [x["prompt"].startswith("a forest") for x in page.scenes] == [True, False, True]  # hotový popis zůstal
     page.scene_list.setCurrentRow(0)
     assert "a forest" in page.prompt_edit.toPlainText()
     assert win.cfg["draw_engine"] == "gemini" and win.cfg["draw_style"] == "Komiks"
