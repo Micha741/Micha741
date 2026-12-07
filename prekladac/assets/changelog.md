@@ -61,6 +61,8 @@
 
 **Nová verze**
 - 📚 Psaní knihy jde nechat běžet bez hlídání (třeba přes noc): když se odpověď modelu usekne (chyba „Unterminated string…“ – hlavně menší model v Ollamě narazil na limit délky nebo se zacyklil), program kapitolu zkusí napsat až 3×. Když se ani tak nepovede, přeskočí ji, napíše zbytek knihy a přeskočenou kapitolu dopíše na konci. Kdyby nevyšla ani tehdy, ostatní kapitoly zůstanou hotové a další „2. Napsat knihu“ dopíše jen chybějící. Limit délky odpovědi se teď vždy vejde do paměti modelu.
+
+**1.0.185 (7. 12. 2026)**
 - 🖌 Kreslení AI drží děj knihy: AI, která píše popis obrázku, dostane i předchozí děj (u komiksu předchozí políčka, u filmu předchozí scénu), takže i políčko jen s replikou („Kam jdeš?“) se nakreslí na správném místě se správnými postavami. Popis je kratší a začíná hlavní postavou a tím, co dělá; styl je až na konci – Stable Diffusion se drží hlavně začátku zadání.
 - ✏ Vlastní popis obrázku je teď přání: když do pole pod políčkem / scénou napíšete třeba „dívka s lucernou“, AI ho při kreslení spojí s dějem z knihy (kdo tam je, kde, jaká denní doba). Váš text v poli zůstane. Popisy, které napsala AI, se kreslí rovnou jako dřív.
 - 🧩 Model…: u Stable Diffusion jde vybrat jiný (lepší) stažený model ze souboru (.safetensors, .gguf, .ckpt), např. DreamShaper 8; modely SDXL kreslí ve větším rozlišení. Výchozí sd-turbo jde kdykoli vrátit.
