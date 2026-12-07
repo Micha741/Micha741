@@ -1280,7 +1280,7 @@ class BookPage(QtWidgets.QWidget):
                     bw.save_project(self.path, proj)
                     self.logv.log(f"Osnova upravena – {done} napsaných kapitol zůstává, pokračuje se "
                                   f"kapitolou {done + 1}.")
-                    if done >= len(outline["chapters"]):
+                    if done >= len(outline["chapters"]) and not bw.pending_chapters(proj):
                         QtWidgets.QMessageBox.information(
                             self, "Napsat knihu", "Všechny kapitoly z osnovy už jsou napsané. Pro další "
                                                   "kapitoly je přidejte na konec osnovy.")
@@ -1311,7 +1311,7 @@ class BookPage(QtWidgets.QWidget):
         self.win.cfg["book_service"] = self.service.currentData()
         self.win.save_cfg()
         if QtWidgets.QMessageBox.question(
-                self, "Napsat knihu", f"Napsat {n - len(proj['chapters'])} kapitol?\n\n{estimate}\n\n"
+                self, "Napsat knihu", f"Napsat {bw.chapters_left(proj)} kapitol?\n\n{estimate}\n\n"
                                       f"Rozepsaná kniha se průběžně ukládá do:\n{path}") != QtWidgets.QMessageBox.Yes:
             return
         self.cancel.clear()

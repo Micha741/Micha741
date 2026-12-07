@@ -299,3 +299,56 @@ def test_ollama_cut_off_chapter_is_written_again(monkeypatch, tmp_path):
     w.write(proj, tmp_path / "k.kniha.json", progress=lambda f: None)
     assert len(proj["chapters"]) == 3
     assert any("nebyla celá" in m and "usekla" in m for m in msgs)
+
+
+class FlakyBackend:
+    """Kapitola 2 se prvních `bad` pokusů usekne (neplatný JSON), pak projde."""
+
+    def __init__(self, bad):
+        self.bad, self.prompts = bad, []
+
+    def complete(self, system, user, schema, max_tokens, cache=False):
+        self.prompts.append(user)
+        if "Napiš kapitolu 2 " in user and self.bad > 0:
+            self.bad -= 1
+            raise bw.ModelError("Unterminated string starting at: line 2 column 9 (char 10)")
+        n = user.count("Napiš kapitolu")
+        return {"text": " ".join(["slovo"] * 900) + f" k{n}", "summary": "Shrnutí."}
+
+    def cost_summary(self):
+        return ""
+
+
+def test_failing_chapter_is_skipped_and_written_at_the_end(tmp_path):
+    """Kapitola, která se ani na 3 pokusy nepovede, se přeskočí; zbytek knihy se napíše a ona se dopíše na konci."""
+    n = len(OUTLINE["chapters"])
+    assert n >= 3
+    msgs = []
+    be = FlakyBackend(bad=bw.CHAPTER_TRIES)                         # 3 pokusy selžou, 4. (na konci) projde
+    w = bw.BookWriter(be, "čeština", log=msgs.append)
+    proj = {"description": "x", "words": 1000, "outline": OUTLINE, "chapters": []}
+    w.write(proj, tmp_path / "k.kniha.json")
+    assert len(proj["chapters"]) == n and not bw.pending_chapters(proj) and proj["chapters"][1]["text"]
+    assert any("přeskakuji" in m for m in msgs) and any("Dopisuji přeskočenou kapitolu 2" in m for m in msgs)
+    assert any("pokus 2 z 3" in m for m in msgs)
+    # kapitola 3 se psala bez konce kapitoly 2 (ta ještě nebyla) a dopisovaná kapitola 2 vidí jen kapitolu 1
+    k3 = next(p for p in be.prompts if "Napiš kapitolu 3 " in p)
+    assert "KONEC PŘEDCHOZÍ KAPITOLY" not in k3
+    last2 = [p for p in be.prompts if "Napiš kapitolu 2 " in p][-1]
+    assert "2. " not in last2.split("Napiš kapitolu")[0].split("CO SE STALO")[1]
+
+
+def test_chapter_failing_everywhere_stays_pending(tmp_path):
+    msgs = []
+    be = FlakyBackend(bad=100)
+    w = bw.BookWriter(be, "čeština", log=msgs.append)
+    proj = {"description": "x", "words": 1000, "outline": OUTLINE, "chapters": []}
+    path = tmp_path / "k.kniha.json"
+    with pytest.raises(bw.BookError, match="Kapitoly 2 se nepodařilo"):
+        w.write(proj, path)
+    saved = bw.load_project(path)
+    assert bw.pending_chapters(saved) == [1] and bw.chapters_left(saved) == 1
+    assert len(saved["chapters"]) == len(OUTLINE["chapters"])
+    be.bad = 0                                                      # další „Napsat knihu“ chybějící dopíše
+    w.write(saved, path)
+    assert not bw.pending_chapters(saved) and saved["chapters"][1]["text"]
