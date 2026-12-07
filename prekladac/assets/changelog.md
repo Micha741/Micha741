@@ -60,6 +60,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🖱 Komiks a obrázkový film: seznam panelů / scén už neposkakuje – po kliknutí pravým tlačítkem, vložení nebo odebrání obrázku a úpravě zůstane na stejném místě, takže pod myší je pořád ten panel, se kterým pracujete. Seznam se posouvá plynule, ne po celých políčkách.
 - 💾 Komiks, obrázkový film a hlasy audioknihy se ukládají samy: chvíli po každé změně (panel, bublina, obrázek, popis, scéna, hlas postavy) se kniha uloží – už se nic neztratí, i když nikdo neklikne na Uložit.
 - 📂 Když znovu otevřete hotovou knihu (DOCX, EPUB…), ze které už máte uložený projekt s úpravami, komiksem nebo filmem, program nabídne otevřít tento projekt – dřív vznikl nový projekt „kniha (2)“ bez vaší práce. Starší rozdělaný komiks tak najdete v souboru *.kniha.json vedle knihy.
 - 🖼 Komiks a obrázkový film: pole Popis obrázku je přímo u vybraného panelu / scény – stačí kliknout na další a psát, ukládá se samo (prázdné = popis napíše AI z textu při kreslení). U filmu je pod ním text scény z knihy.

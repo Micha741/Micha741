@@ -383,6 +383,8 @@ class ItemEditMixin:
 
     def _edit_setup(self):
         lst = self._list_widget()
+        lst.setVerticalScrollMode(QtWidgets.QAbstractItemView.ScrollPerPixel)  # neposkakuje po celých položkách
+        lst.verticalScrollBar().setSingleStep(24)
         lst.setContextMenuPolicy(Qt.CustomContextMenu)
         lst.customContextMenuRequested.connect(self._context_menu)
         sc = QtGui.QShortcut(QtGui.QKeySequence.Undo, lst)
@@ -392,6 +394,22 @@ class ItemEditMixin:
         self.b_undo.clicked.connect(self.undo)
         self._undo, self._snap = [], []
         self.b_undo.setEnabled(False)
+
+    def _keep_scroll(self, fill, select: int):
+        """Znovu naplní seznam po změně (obrázek, popis…) a nechá ho na stejném místě – neposkočí nahoru."""
+        lst = self._list_widget()
+        bar = lst.verticalScrollBar()
+        pos = bar.value()
+        lst.setAutoScroll(False)
+        try:
+            fill(select)
+        finally:
+            lst.setAutoScroll(True)
+        lst.doItemsLayout()
+        bar.setValue(pos)
+        it = lst.currentItem()
+        if it is not None and not lst.visualItemRect(it).intersects(lst.viewport().rect()):
+            lst.scrollToItem(it)  # vybraná položka mimo dohled (např. nový panel na konci)
 
     def _undo_reset(self):
         self._undo = []
@@ -435,7 +453,9 @@ class ItemEditMixin:
         lst = self._list_widget()
         it = lst.itemAt(pos)
         if it is not None:
+            lst.setAutoScroll(False)  # seznam se pod myší neposune – položka zůstane, kde je
             lst.setCurrentItem(it)
+            lst.setAutoScroll(True)
         self.context_menu(lst.currentRow()).exec(lst.viewport().mapToGlobal(pos))
 
     def context_menu(self, k: int) -> QtWidgets.QMenu:
@@ -879,7 +899,7 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         self._undo_record()
         film.save_scenes(self.project, self.ci, self.scenes)
         self.ed.mark_changed()
-        self.fill_scenes(select)
+        self._keep_scroll(self.fill_scenes, select)
 
     def pick_image(self):
         k = self.scene_list.currentRow()
@@ -901,7 +921,7 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         self.scenes = items
         film.save_scenes(self.project, self.ci, self.scenes)
         self.ed.mark_changed()
-        self.fill_scenes(select)
+        self._keep_scroll(self.fill_scenes, select)
 
     def _image_actions(self, menu, k: int):
         self._image_menu(menu, k, tr("🗑 Odebrat obrázek (titulní karta)"))

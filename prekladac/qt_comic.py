@@ -268,7 +268,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         self._undo_record()
         comic.save_panels(self.project, self.ci, self.panels)
         self.ed.mark_changed()
-        self.fill(select)
+        self._keep_scroll(self.fill, select)
 
     # ------------------------------------------------------------ scénář
     def auto_script(self):
@@ -356,7 +356,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         self.panels = items
         comic.save_panels(self.project, self.ci, self.panels)
         self.ed.mark_changed()
-        self.fill(select)
+        self._keep_scroll(self.fill, select)
 
     def _image_actions(self, menu, k: int):
         self._image_menu(menu, k, tr("🗑 Odebrat obrázek"))

@@ -2057,3 +2057,35 @@ def test_film_from_audiobook_and_photos(qapp, tmp_path, monkeypatch):
     assert "✓ Hotovo: 1 videí" in box.log.toPlainText(), box.log.toPlainText()
     assert (tmp_path / "Moje audiokniha – film" / "01 Začátek.mp4").is_file() and loaded
     win.close()
+
+
+def test_comic_list_keeps_scroll(qapp, tmp_path):
+    """Pravé tlačítko ani vložení obrázku neposune seznam panelů – pod myší zůstane stejný panel."""
+    import qt_main
+    import test_film as tf
+    from qt_editor import BookEditor
+
+    win = qt_main.MainWindow()
+    win.resize(1000, 560)
+    win.show()
+    proj, _a, b = tf.book()
+    ed = BookEditor(proj, tmp_path / "f.kniha.json", None, text_assist={}, save_options=lambda: None, app_cfg=win.cfg)
+    win.show_editor(ed)
+    win.nav.setCurrentRow(win.MEDIA_ROW)
+    page = win.media_page.comic
+    page.panels = [{"caption": f"Panel {i}", "bubbles": [], "image": None} for i in range(12)]
+    page.fill(0)
+    lst = page.panel_list
+    lst.doItemsLayout()
+    lst.verticalScrollBar().setValue(150)
+    qapp.processEvents()
+    pos = QtCore.QPoint(80, lst.viewport().height() - 8)
+    k = lst.row(lst.itemAt(pos))
+    page.context_menu = lambda _k: type("M", (), {"exec": lambda self, p: None})()
+    page._context_menu(pos)
+    assert lst.currentRow() == k and lst.verticalScrollBar().value() == 150
+    page._set_image(k, b)
+    qapp.processEvents()
+    assert lst.verticalScrollBar().value() == 150 and lst.row(lst.itemAt(pos)) == k
+    ed.dirty = False
+    win.close()
