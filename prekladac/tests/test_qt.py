@@ -1975,7 +1975,8 @@ def test_comic_page_script_pictures_and_export(qapp, tmp_path, monkeypatch):
     page.photos_to_panels()
     menu = page.context_menu(0)                                     # pravé tlačítko myši na panelu
     texts = [x.text() for x in menu.actions() if x.text()]
-    assert "🗑 Odebrat obrázek" in texts and "↶ Zpět" in texts
+    assert "🗑 Odebrat obrázek" in texts and "↶ Zpět" in texts and texts[0] == "🖌 Nakreslit panel (AI)"
+    assert any(t.startswith("🖌 Nakreslit všechny chybějící") for t in texts)
     page._set_image(0, None)                                        # pravé tlačítko → Odebrat obrázek
     assert not page.panels[0].get("image")
     page.undo()

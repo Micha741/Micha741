@@ -461,9 +461,19 @@ class ItemEditMixin:
     def context_menu(self, k: int) -> QtWidgets.QMenu:
         menu = QtWidgets.QMenu(self)
         if 0 <= k < len(self._draw_items()):
-            self._image_actions(menu, k)
-            menu.addAction(tr("🖌 Nakreslit AI"), lambda: self.draw_items(all_missing=False))
+            what = tr(self.DRAW_WHAT_4)
+            a = menu.addAction(tr("🖌 Nakreslit {} (AI)").format(what), lambda: self.draw_items(all_missing=False))
+            a.setToolTip(tr("Nakreslí obrázek podle popisu – nebo podle textu z knihy, když popis chybí"))
+            f = a.font()
+            f.setBold(True)
+            a.setFont(f)
+            missing = sum(1 for i in range(len(self._draw_items())) if self._draw_missing(i))
+            b = menu.addAction(tr("🖌 Nakreslit všechny chybějící ({})").format(missing),
+                               lambda: self.draw_items(all_missing=True))
+            b.setEnabled(missing > 0)
             menu.addAction(tr("✏ Popis obrázku…"), self.edit_prompt)
+            menu.addSeparator()
+            self._image_actions(menu, k)
             menu.addSeparator()
         self._item_actions(menu, k)
         menu.addSeparator()
