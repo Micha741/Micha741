@@ -499,3 +499,40 @@ def test_ollama_translation_progress_inside_batch(monkeypatch):
                                                                           progress=seen.append)
     assert out == ["AHOJ", "", "SVETE"] and seen[-1] == 1.0
     assert any(0 < f < 1 for f in seen) and eng.on_partial is None
+
+
+def test_repetition_and_partial_json():
+    """Zacyklený model: pozná se opakování; z useknutého JSON se vytáhne text, který model stihl napsat."""
+    good = " ".join(f"Věta číslo {i} o majáku." for i in range(60))
+    loop = "Tomáš se díval na moře a nevěděl, co dál. " * 20
+    text = good + " " + loop
+    cut = fe.repetition_start(text)
+    assert cut is not None and text[:cut].startswith(good) and text[:cut].count("Tomáš se díval") <= 6
+    assert fe.repetition_start(good) is None
+    assert fe.partial_json_string('{\n  "text": "Bylo \\"nebylo\\"\\nžil\\u00e1 kd') == 'Bylo "nebylo"\nžilá kd'
+    assert fe.partial_json_string('{"text": "Konec\\') == "Konec"
+    assert fe.partial_json_string('{"summary": "x"}') == ""
+
+
+def test_ollama_stream_stops_looping_model(monkeypatch):
+    """Ollama se zacyklí → stream se hned zavře (nečeká se na limit) a chyba nese text, který model stihl napsat."""
+    closed, sent = [], [0]
+    start = '{"text": "' + " ".join(f"Věta {i} o moři." for i in range(80)) + " "
+
+    def fake_lines(url, data, **kw):
+        try:
+            yield {"message": {"content": start}, "done": False}
+            while True:
+                sent[0] += 1
+                assert sent[0] < 500, "stream se nezastavil"
+                yield {"message": {"content": "Vlny šuměly a racek křičel nad přístavem. "}, "done": False}
+        finally:
+            closed.append(True)
+
+    monkeypatch.setattr(fe, "http_json_lines", fake_lines)
+    eng = fe.OllamaEngine("čeština")
+    eng.on_partial = lambda f: None
+    with pytest.raises(fe.BadResponse, match="zacyklil") as e:
+        eng._complete_once("sys", [{"text": "x"}], {"type": "object"}, max_tokens=2000)
+    assert closed and sent[0] < 100
+    assert e.value.partial.startswith("Věta 0 o moři.") and "Vlny šuměly" in e.value.partial

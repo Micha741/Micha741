@@ -42,7 +42,55 @@ class EngineError(Exception):
 
 
 class BadResponse(Exception):
-    """Odpověď nejde použít (např. jiný počet úseků) – dávka se rozdělí a zkusí znovu."""
+    """Odpověď nejde použít (např. jiný počet úseků) – dávka se rozdělí a zkusí znovu.
+
+    partial = text, který model stihl napsat, než se odpověď usekla / zacyklila (pole „text“ z JSON)."""
+
+    def __init__(self, *args, partial: str = ""):
+        super().__init__(*args)
+        self.partial = partial
+
+
+def repetition_start(text: str, window: int = 200) -> int | None:
+    """Model se zacyklil: posledních `window` znaků je v textu už aspoň dvakrát předtím.
+
+    Vrátí místo, kde začíná druhé opakování (text před ním obsahuje opakovaný kus jen jednou), jinak None."""
+    if len(text) < window * 3:
+        return None
+    tail = text[-window:]
+    end = len(text) - window
+    first = text.find(tail)
+    if not 0 <= first < end:
+        return None
+    second = text.find(tail, first + 1)
+    if not 0 <= second < end:
+        return None
+    return second
+
+
+def partial_json_string(content: str, key: str = "text") -> str:
+    """Hodnota pole `key` z useknutého JSON („{"text": "Bylo nebylo…“ bez konce) – co model stihl napsat."""
+    m = re.search(r'"%s"\s*:\s*"' % re.escape(key), content)
+    if not m:
+        return ""
+    raw, i = [], m.end()
+    while i < len(content):
+        c = content[i]
+        if c == '"':
+            break
+        if c == "\\":
+            esc = content[i:i + 6] if content[i + 1:i + 2] == "u" else content[i:i + 2]
+            if len(esc) < (6 if esc[1:2] == "u" else 2):
+                break  # useknuté escapování na konci
+            raw.append(esc)
+            i += len(esc)
+            continue
+        raw.append(c)
+        i += 1
+    try:
+        return json.loads('"' + "".join(raw) + '"')
+    except ValueError:
+        return ""
 
 
 def lang_codes(name: str) -> tuple[str, str]:
@@ -839,21 +887,44 @@ class OllamaEngine(_LLMEngine):
             raise EngineError(f"{e} Je stažený model „{self.model}“? V příkazovém řádku: ollama list  (případně "
                               f"ollama pull {self.model})") from e
         self._add_usage(data.get("prompt_eval_count"), data.get("eval_count"))
+        content = data["message"]["content"]
+        if data.get("done_reason") == "repetition":
+            raise BadResponse(f"model „{self.model}“ se zacyklil (opakoval stejný text) – zastaveno",
+                              partial=partial_json_string(content))
         if data.get("done_reason") == "length":
             raise BadResponse(f"odpověď modelu „{self.model}“ se usekla – narazila na limit délky (model se mohl "
-                              "zacyklit a opakovat stejný text)")
-        return json.loads(data["message"]["content"])
+                              "zacyklit a opakovat stejný text)", partial=partial_json_string(content))
+        return json.loads(content)
 
     def _chat_stream(self, body: dict, expect: int) -> dict:
         """/api/chat se stream=True: text chodí po kouscích, průběžně se hlásí, kolik je hotovo (on_partial 0–0,99)."""
         parts: list[str] = []
-        got, last, final = 0, 0.0, {}
-        for chunk in http_json_lines(f"{self.url}/api/chat", dict(body, stream=True), timeout=1800, service="Ollama"):
+        stream = http_json_lines(f"{self.url}/api/chat", dict(body, stream=True), timeout=1800, service="Ollama")
+        try:
+            final = self._read_stream(stream, parts, expect)
+        finally:
+            close = getattr(stream, "close", None)
+            if close is not None:
+                close()  # zavřené spojení = Ollama přestane psát (i u zacykleného modelu)
+        if self.on_partial is not None:
+            self.on_partial(1.0)
+        final = dict(final)
+        final["message"] = {"content": "".join(parts)}
+        return final
+
+    def _read_stream(self, stream, parts: list[str], expect: int) -> dict:
+        got, last, final, checked = 0, 0.0, {}, 0
+        for chunk in stream:
             if chunk.get("error"):
                 raise EngineError(f"Ollama: {chunk['error']}")
             piece = (chunk.get("message") or {}).get("content") or ""
             parts.append(piece)
             got += len(piece)
+            if got - checked >= 1000:  # zacyklený model (opakuje stejné věty) hned zastavit, ne až na limitu
+                checked = got
+                if repetition_start("".join(parts)) is not None:
+                    final = {"done_reason": "repetition"}
+                    break
             now = time.monotonic()
             if self.on_partial is not None and now - last >= 0.5:
                 last = now
@@ -861,10 +932,6 @@ class OllamaEngine(_LLMEngine):
             if chunk.get("done"):
                 final = chunk
                 break
-        if self.on_partial is not None:
-            self.on_partial(1.0)
-        final = dict(final)
-        final["message"] = {"content": "".join(parts)}
         return final
 
 
