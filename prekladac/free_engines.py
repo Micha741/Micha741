@@ -821,11 +821,26 @@ class OllamaEngine(_LLMEngine):
     max_items = 30
     DEFAULT_MODEL = "gemma3:12b"
 
-    def __init__(self, target_lang: str, url: str = "", model: str = "", notes: str = ""):
+    # velikost dávky překladu (znaky): menší dávka = model ji zvládne rychleji a spolehlivěji, průběh je plynulejší
+    BATCHES = {"auto": "Automaticky podle modelu", "4000": "Velká (asi 4000 znaků)",
+               "2000": "Střední (asi 2000 znaků)", "1000": "Malá (asi 1000 znaků)"}
+
+    def __init__(self, target_lang: str, url: str = "", model: str = "", notes: str = "", batch: str = ""):
         super().__init__(target_lang, notes)
         self.url = (url or "http://localhost:11434").rstrip("/")
         self.model = (model or self.DEFAULT_MODEL).strip()
+        self._ctx = 0  # kontext posledního dotazu (num_ctx)
         self._ok = False  # už jednou odpověděla → výpadek uprostřed knihy je dočasný, počkat a pokračovat
+        self.max_chars = self.batch_chars(self.model, batch)
+        self.max_items = max(8, self.max_chars // 130)
+
+    @staticmethod
+    def batch_chars(model: str, batch: str = "") -> int:
+        """Znaků na dávku: nastavená velikost, nebo automaticky – větší model (10b a víc) je pomalý, dostane menší."""
+        if str(batch).isdigit():
+            return max(500, int(batch))
+        m = re.search(r"(\d+(?:\.\d+)?)b\b", model.lower())
+        return 2000 if m and float(m.group(1)) >= 10 else 4000
 
     RECOVER_TRIES = 4      # kolikrát po výpadku zkusit dávku znovu
     RECOVER_WAIT = 600     # jak dlouho (s) čekat, než se Ollama znovu rozběhne
@@ -861,10 +876,15 @@ class OllamaEngine(_LLMEngine):
         # Ollama má výchozí kontext jen pár tisíc tokenů – delší zadání by bez num_ctx tiše ořízla
         # kontext úměrně zadání: zbytečně velký (16–32 tisíc) si v paměti vezme gigabajty navíc a slabší počítač
         # pak Ollamu shodí („spojení vynuceně ukončeno“)
+        # menší kontext = menší paměť navíc → větší část modelu se vejde do grafické karty (rychlejší než procesor)
         chars = len(system) + sum(len(p.get("text", "")) for p in user_parts)
-        need = chars // 3 + (max_tokens or chars // 2) + 1024
-        num_ctx = next(n for n in (4096, 8192, 16384, 32768, 10 ** 9) if n >= need)
-        options = {"temperature": 0.2 if temperature is None else temperature, "num_ctx": min(num_ctx, 32768)}
+        need = chars // 3 + (max_tokens or chars // 3) + 512  # překlad je asi stejně dlouhý jako zadání
+        num_ctx = min(32768, next(n for n in (4096, 8192, 16384, 32768, 10 ** 9) if n >= need))
+        # jiný kontext = Ollama model znovu načte (desítky sekund) – menší dávka si nechá dosavadní větší kontext
+        if num_ctx < self._ctx:
+            num_ctx = self._ctx
+        self._ctx = num_ctx
+        options = {"temperature": 0.2 if temperature is None else temperature, "num_ctx": num_ctx}
         if max_tokens:
             # odpověď se musí vejít do kontextu i se zadáním – jinak ji Ollama uprostřed usekne
             options["num_predict"] = max(512, min(max_tokens, options["num_ctx"] - chars // 3 - 256))

@@ -60,6 +60,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🦙 Ollama víc na grafické kartě: Nastavení → Ollama → Velikost dávky překladu (Automaticky / Velká / Střední / Malá). Menší dávka potřebuje menší pracovní paměť modelu, takže se do grafické karty vejde větší část modelu a překlad je rychlejší; automaticky dostane větší model (např. gemma3:12b) střední dávku. Pracovní paměť se navíc mezi dávkami nemění, takže Ollama model zbytečně nenačítá znovu.
 - 🦙 Ollama s větším modelem (např. gemma3:12b) už nekončí chybou „služba neodpovídá (timed out)“: odpověď se čte vždy po kouscích, takže dokud model píše, čekání nevyprší – i když je pomalý, protože se nevejde celý do grafické karty (třeba u osnovy knihy). Když Ollama opravdu 30 minut nic nenapíše, hláška poradí menší model místo kontroly internetu.
 
 **1.0.190 (8. 12. 2026)**

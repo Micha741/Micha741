@@ -566,3 +566,25 @@ def test_ollama_slow_model_timeout_is_explained(monkeypatch):
     with pytest.raises(fe.EngineError) as e:
         eng._complete_json("s", [{"text": "x"}], {"type": "object"})
     assert seen == [True] and "gemma3:4b" in str(e.value) and "internet" not in str(e.value)
+
+
+def test_ollama_batch_size_and_context(monkeypatch):
+    """Menší dávka = menší kontext (víc modelu v grafice); kontext se nezmenšuje (jinak Ollama model znovu načte)."""
+    assert fe.OllamaEngine("čeština", model="gemma3:12b").max_chars == 2000      # automaticky: velký model
+    assert fe.OllamaEngine("čeština", model="gemma3:4b").max_chars == 4000
+    e = fe.OllamaEngine("čeština", model="gemma3:4b", batch="1000")
+    assert e.max_chars == 1000 and e.max_items >= 8
+    ctxs = []
+
+    def lines(url, data, **kw):
+        ctxs.append(data["options"]["num_ctx"])
+        yield {"message": {"content": '{"ok": 1}'}, "done": True}
+
+    monkeypatch.setattr(fe, "http_json_lines", lines)
+    e._complete_json("s", [{"text": "x" * 2500}], {"type": "object"})
+    e._complete_json("s", [{"text": "x" * 9000}], {"type": "object"})
+    e._complete_json("s", [{"text": "x" * 500}], {"type": "object"})
+    assert ctxs == [4096, 8192, 8192]
+    import app
+    fields = dict((f[0], f) for f in app.SERVICES["ollama"][1])
+    assert fields["batch"][3] == "auto" and ("2000", "Střední (asi 2000 znaků)") in fields["batch"][4]

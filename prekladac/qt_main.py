@@ -1902,6 +1902,11 @@ class SettingsPage(QtWidgets.QWidget):
                     for t, mid in MODELS.items():
                         w.addItem(t, mid)
                     w.setCurrentIndex(max(0, w.findData(val or DEFAULT_MODEL)))
+                elif isinstance(choices, (list, tuple)):  # nabídka (hodnota, text)
+                    w = QtWidgets.QComboBox()
+                    for v, t in choices:
+                        w.addItem(t, v)
+                    w.setCurrentIndex(max(0, w.findData(val)))
                 else:
                     w = QtWidgets.QLineEdit(val)
                     if secret:
