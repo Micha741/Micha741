@@ -232,3 +232,17 @@ def test_own_description_is_a_wish():
     assert "Přání čtenáře" in iai.gemini_scene_prompt("x", proj, "Anime", wish="dívka s lucernou")
     assert not iai.is_ai_prompt({"prompt": "dívka s lucernou"})
     assert iai.is_ai_prompt({"prompt": "x", "prompt_ai": True}) and iai.is_ai_prompt({"prompt": p})
+
+
+def test_sd_device_from_output():
+    """Ze výpisu sd-cli: grafická karta a kolik modelu je v ní (bez příkazového řádku)."""
+    out = ("ggml_vulkan: Found 1 Vulkan devices:\nggml_vulkan: 0 = NVIDIA GeForce RTX 3050 (NVIDIA) | uma: 0 | fp16: 1\n"
+           "[INFO ] stable-diffusion.cpp:600  - total params memory size = 2380.14MB (VRAM 2380.14MB, RAM 0.00MB): "
+           "clip 235.06MB(VRAM), unet 1640.25MB(VRAM)\n")
+    t = iai.sd_device(out)
+    assert "NVIDIA GeForce RTX 3050" in t and "100 % v grafické kartě" in t and "2,3 GB" in t
+    half = out.replace("(VRAM 2380.14MB, RAM 0.00MB)", "(VRAM 1190.07MB, RAM 1190.07MB)")
+    assert "50 % v grafické kartě, 50 % v paměti počítače" in iai.sd_device(half)
+    cpu = "total params memory size = 2380.14MB (VRAM 0.00MB, RAM 2380.14MB)"
+    assert "procesorem" in iai.sd_device(cpu)
+    assert iai.sd_device("loading model...") is None

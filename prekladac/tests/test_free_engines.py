@@ -11,9 +11,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import free_engines as fe  # noqa: E402
 from free_engines import (  # noqa: E402
+
+
     BadResponse, DeepLEngine, EngineError, EngineTranslator, GeminiEngine, GoogleFreeEngine, LibreTranslateEngine,
     MicrosoftEngine, OllamaEngine, Pipeline, protect_tags, restore_tags, text_to_paragraphs,
 )
+
+
+@pytest.fixture(autouse=True)
+def _ollama_stream_via_http_json(monkeypatch):
+    """Ollama čte odpověď po kouscích (http_json_lines); testy s podvrženým http_json dostanou jeho odpověď."""
+    import free_engines
+
+    def lines(url, data, **kw):
+        yield dict(free_engines.http_json(url, data=data, service=kw.get("service", ""),
+                                          timeout=kw.get("timeout", 60)), done=True)
+
+    monkeypatch.setattr(free_engines, "http_json_lines", lines)
 
 
 class FakeHTTP:
@@ -536,3 +550,66 @@ def test_ollama_stream_stops_looping_model(monkeypatch):
         eng._complete_once("sys", [{"text": "x"}], {"type": "object"}, max_tokens=2000)
     assert closed and sent[0] < 100
     assert e.value.partial.startswith("Věta 0 o moři.") and "Vlny šuměly" in e.value.partial
+
+
+def test_ollama_slow_model_timeout_is_explained(monkeypatch):
+    """Pomalý velký model: hláška radí menší model, ne „internet“; dotaz jde vždy po kouscích (stream)."""
+    seen = []
+
+    def lines(url, data, **kw):
+        seen.append(data["stream"])
+        raise fe.EngineError("Ollama: služba neodpovídá (timed out).")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(fe, "http_json_lines", lines)
+    eng = fe.OllamaEngine("čeština", model="gemma3:12b")
+    with pytest.raises(fe.EngineError) as e:
+        eng._complete_json("s", [{"text": "x"}], {"type": "object"})
+    assert seen == [True] and "gemma3:4b" in str(e.value) and "internet" not in str(e.value)
+
+
+def test_ollama_batch_size_and_context(monkeypatch):
+    """Menší dávka = menší kontext (víc modelu v grafice); kontext se nezmenšuje (jinak Ollama model znovu načte)."""
+    assert fe.OllamaEngine("čeština", model="gemma3:12b").max_chars == 2000      # automaticky: velký model
+    assert fe.OllamaEngine("čeština", model="gemma3:4b").max_chars == 4000
+    e = fe.OllamaEngine("čeština", model="gemma3:4b", batch="1000")
+    assert e.max_chars == 1000 and e.max_items >= 8
+    ctxs = []
+
+    def lines(url, data, **kw):
+        ctxs.append(data["options"]["num_ctx"])
+        yield {"message": {"content": '{"ok": 1}'}, "done": True}
+
+    monkeypatch.setattr(fe, "http_json_lines", lines)
+    e._complete_json("s", [{"text": "x" * 2500}], {"type": "object"})
+    e._complete_json("s", [{"text": "x" * 9000}], {"type": "object"})
+    e._complete_json("s", [{"text": "x" * 500}], {"type": "object"})
+    assert ctxs == [4096, 8192, 8192]
+    import app
+    fields = dict((f[0], f) for f in app.SERVICES["ollama"][1])
+    assert fields["batch"][3] == "auto" and ("2000", "Střední (asi 2000 znaků)") in fields["batch"][4]
+
+
+def test_ollama_shows_gpu_share_in_log(monkeypatch):
+    """Po první odpovědi napíše Ollama do záznamu, kolik modelu běží na grafice (jako „ollama ps“)."""
+    def http(url, **kw):
+        assert url.endswith("/api/ps")
+        return {"models": [{"name": "gemma3:12b", "model": "gemma3:12b", "size": 9_200_000_000,
+                            "size_vram": 4_700_000_000}]}
+
+    monkeypatch.setattr(fe, "http_json", http)
+    monkeypatch.setattr(fe, "http_json_lines",
+                        lambda url, data, **kw: iter([{"message": {"content": '{"translations": ["Ahoj"]}'},
+                                                       "done": True}]))
+    msgs = []
+    eng = fe.OllamaEngine("čeština", model="gemma3:12b")
+    tr = fe.EngineTranslator(eng, log=msgs.append)
+    assert tr.translate_segments(["Hello"], markup=False) == ["Ahoj"]
+    tr.translate_segments(["Hello"], markup=False)
+    gpu = [m for m in msgs if "grafické kartě" in m]
+    assert len(gpu) == 1 and "51 % na grafické kartě, 49 % na procesoru" in gpu[0] and "9,2 GB" in gpu[0]
+    assert "menší dávka" in gpu[0]
+    monkeypatch.setattr(fe, "http_json", lambda url, **kw: {"models": [
+        {"name": "gemma3:4b", "size": 4_000_000_000, "size_vram": 4_000_000_000}]})
+    assert "100 % na grafické kartě" in fe.ollama_load("http://x", "gemma3:4b")
+    assert fe.ollama_load("http://x", "jiny:model") == ""

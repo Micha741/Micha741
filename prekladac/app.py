@@ -49,7 +49,9 @@ SERVICES = {
     "gemini": ("Google Gemini", [("api_key", "API klíč", True, "", None),
                                  ("model", "Model", False, GeminiEngine.DEFAULT_MODEL, None)]),
     "ollama": ("Ollama (AI v počítači)", [("url", "Adresa", False, "http://localhost:11434", None),
-                                          ("model", "Model", False, OllamaEngine.DEFAULT_MODEL, None)]),
+                                          ("model", "Model", False, OllamaEngine.DEFAULT_MODEL, None),
+                                          ("batch", "Velikost dávky překladu", False, "auto",
+                                           list(OllamaEngine.BATCHES.items()))]),
     "libre": ("LibreTranslate", [("url", "Adresa serveru", False, "http://localhost:5000", None),
                                  ("api_key", "API klíč (nepovinný)", True, "", None)]),
     "openai": ("OpenAI-kompatibilní (OpenAI, DeepSeek, Mistral, OpenRouter, Groq…)", [
@@ -205,7 +207,7 @@ def make_engine(name: str, lang: str, cfg: dict, notes: str):
     if name == "gemini":
         return GeminiEngine(lang, key, cfg.get("model", ""), notes)
     if name == "ollama":
-        return OllamaEngine(lang, cfg.get("url", ""), cfg.get("model", ""), notes)
+        return OllamaEngine(lang, cfg.get("url", ""), cfg.get("model", ""), notes, cfg.get("batch", ""))
     if name == "libre":
         return LibreTranslateEngine(lang, cfg.get("url", ""), key)
     if name == "openai":
@@ -407,6 +409,12 @@ def test_service(service: str, cfg: dict, lang: str) -> str:
     if out == sample:
         raise EngineError("Služba vrátila nepřeložený text.")
     result = f"Překlad textu: {out}"
+    if service == "ollama":
+        from free_engines import ollama_load
+
+        load = ollama_load(eng.url, eng.model)
+        if load:
+            result += "\n\n" + load
     if service == "microsoft" and sect.get("endpoint"):
         import tempfile
 

@@ -1571,6 +1571,11 @@ def test_settings_fill_scheme_and_google_client_id(qapp, monkeypatch):
     f["openai"]["url"].setText("openrouter.ai/api/v1")  # bez opuštění pole – doplní se při uložení
     win.settings.collect()
     assert win.cfg["engines"]["openai"]["url"] == "https://openrouter.ai/api/v1"
+    batch = f["ollama"]["batch"]                                    # Ollama: velikost dávky překladu
+    assert isinstance(batch, QtWidgets.QComboBox) and batch.currentData() == "auto"
+    batch.setCurrentIndex(batch.findData("1000"))
+    win.settings.collect()
+    assert win.cfg["engines"]["ollama"]["batch"] == "1000"
     win.close()
 
 

@@ -216,6 +216,34 @@ def sd_progress(text: str) -> tuple[int, int] | None:
     return None
 
 
+SD_VULKAN = re.compile(r"ggml_vulkan:\s*\d+\s*=\s*([^|(\r\n]+)")
+SD_MEMORY = re.compile(r"total params memory size\s*=\s*([\d.]+)\s*MB\s*\(\s*VRAM\s*([\d.]+)\s*MB,\s*"
+                       r"RAM\s*([\d.]+)\s*MB", re.I)
+
+
+def sd_device(text: str) -> str | None:
+    """Z výpisu sd-cli: na čem kreslí a kolik modelu je v grafické kartě – věta do záznamu (nebo None, dokud
+    to sd-cli nevypsalo)."""
+    mem = SD_MEMORY.search(text)
+    if not mem:
+        return None
+    total, vram, ram = (float(x) for x in mem.groups())
+    gpu = SD_VULKAN.search(text)
+    name = gpu.group(1).strip() if gpu else ""
+    gb = f"{total / 1024:.1f}".replace(".", ",")
+    pct = round(100 * vram / total) if total else 0
+    if pct <= 0:
+        return (f"   🖥 Stable Diffusion kreslí procesorem (model {gb} GB v paměti počítače) – pomalejší"
+                + (f"; grafická karta {name} se nepoužila" if name else ""))
+    where = f"grafická karta {name}" if name else "grafická karta"
+    text = f"   🖥 Stable Diffusion: {where} – model {gb} GB, {pct} % v grafické kartě"
+    if pct < 100:
+        text += f", {100 - pct} % v paměti počítače (pomalejší – zavřete jiné programy s grafikou, třeba Ollamu)"
+    else:
+        text += " ✓"
+    return text
+
+
 def sd_generate(prompt: str, engine: str, cfg: dict | None = None, log=print, cancel=None,
                 seed: int | None = None) -> bytes:
     """Nakreslí obrázek Stable Diffusion a vrátí PNG; průběh (načítání modelu, kroky, čas) píše do záznamu."""
@@ -244,7 +272,7 @@ def sd_generate(prompt: str, engine: str, cfg: dict | None = None, log=print, ca
         reader = threading.Thread(target=read, daemon=True)
         reader.start()
         start = last_note = time.monotonic()
-        last_step = None
+        last_step, shown_device = None, False
         try:
             while proc.poll() is None:
                 if cancel is not None and cancel.is_set():
@@ -255,6 +283,11 @@ def sd_generate(prompt: str, engine: str, cfg: dict | None = None, log=print, ca
                 except subprocess.TimeoutExpired:
                     pass
                 now = time.monotonic()
+                if not shown_device:
+                    dev = sd_device(b"".join(chunks).decode("utf-8", "replace"))
+                    if dev:
+                        shown_device = True
+                        log(dev)
                 step = sd_progress(b"".join(chunks)[-2000:].decode("utf-8", "replace"))
                 if step and step != last_step:
                     last_step, last_note = step, now
@@ -272,6 +305,9 @@ def sd_generate(prompt: str, engine: str, cfg: dict | None = None, log=print, ca
             hint = (" Grafická karta asi nepodporuje Vulkan nebo nemá dost paměti – zvolte „jen procesor“ nebo Gemini."
                     if engine == "sd-gpu" else "")
             raise ImageError(f"Stable Diffusion skončil chybou: {tail}{hint}")
+        dev = None if shown_device else sd_device(text)
+        if dev:
+            log(dev)
         log(f"   ✓ nakresleno za {int(time.monotonic() - start)} s")
         return out.read_bytes()
 

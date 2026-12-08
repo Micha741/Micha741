@@ -692,9 +692,39 @@ def http_json_lines(url: str, data: dict, timeout: float = 600, service: str = "
                 if line.strip():
                     yield json.loads(line)
     except urllib.error.HTTPError as e:
-        raise EngineError(f"{service}: chyba HTTP {e.code}: {e.read()[:300].decode('utf-8', 'replace')}") from e
+        body = _clean_body(e.read().decode("utf-8", errors="replace"))
+        if e.code == 404:
+            raise EngineError(f"{service}: adresa nebo model nenalezen (HTTP 404). {body}") from e
+        if e.code in (500, 502, 503, 504, 529):
+            raise EngineError(f"{service}: služba je přetížená nebo mimo provoz (HTTP {e.code}). {body}") from e
+        raise EngineError(f"{service}: chyba HTTP {e.code}: {body}") from e
     except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
-        raise EngineError(f"{service}: spojení selhalo ({getattr(e, 'reason', e)}). Běží {service}?") from e
+        if _is_refused(e):  # Ollama neběží – stejná srozumitelná hláška jako u http_json
+            raise _refused_error(url, service) from e
+        raise EngineError(f"{service}: služba neodpovídá ({getattr(e, 'reason', e)}).") from e
+
+
+def ollama_load(url: str, model: str) -> str:
+    """Kolik modelu má Ollama na grafické kartě a kolik na procesoru (jako „ollama ps“) – věta do záznamu."""
+    try:
+        data = http_json(f"{url.rstrip('/')}/api/ps", service="Ollama", timeout=10, retries=0)
+    except Exception:  # noqa: BLE001 – jen informace navíc
+        return ""
+    models = data.get("models") or []
+    want = model.strip().lower()
+    m = next((x for x in models if want in (str(x.get("name", "")).lower(), str(x.get("model", "")).lower(),
+                                           str(x.get("name", "")).lower().removesuffix(":latest"))), None)
+    if m is None or not m.get("size"):
+        return ""
+    pct = max(0, min(100, round(100 * (m.get("size_vram") or 0) / m["size"])))
+    gb = f"{m['size'] / 1e9:.1f}".replace(".", ",")
+    text = f"🦙 {m.get('name') or model}: {pct} % na grafické kartě, {100 - pct} % na procesoru (zabírá {gb} GB)"
+    if pct >= 100:
+        return text + " – nejrychlejší možný běh ✓"
+    if pct == 0:
+        return text + " – počítá jen procesor, je to pomalé. Je v počítači grafická karta NVIDIA/AMD s ovladači?"
+    return (text + " – část počítá procesor, proto je pomalejší. Pomůže menší dávka překladu (Nastavení → Ollama), "
+            "zavřít jiné programy s grafikou (i kreslení), nebo menší model.")
 
 
 def gemini_overloaded(e: Exception) -> bool:
@@ -814,11 +844,28 @@ class OllamaEngine(_LLMEngine):
     max_items = 30
     DEFAULT_MODEL = "gemma3:12b"
 
-    def __init__(self, target_lang: str, url: str = "", model: str = "", notes: str = ""):
+    # velikost dávky překladu (znaky): menší dávka = model ji zvládne rychleji a spolehlivěji, průběh je plynulejší
+    BATCHES = {"auto": "Automaticky podle modelu", "4000": "Velká (asi 4000 znaků)",
+               "2000": "Střední (asi 2000 znaků)", "1000": "Malá (asi 1000 znaků)"}
+
+    def __init__(self, target_lang: str, url: str = "", model: str = "", notes: str = "", batch: str = ""):
         super().__init__(target_lang, notes)
         self.url = (url or "http://localhost:11434").rstrip("/")
         self.model = (model or self.DEFAULT_MODEL).strip()
+        self._ctx = 0  # kontext posledního dotazu (num_ctx)
+        self.on_log: Callable[[str], None] | None = None  # záznam – sem se jednou napíše využití grafiky
+        self._load_shown = False
         self._ok = False  # už jednou odpověděla → výpadek uprostřed knihy je dočasný, počkat a pokračovat
+        self.max_chars = self.batch_chars(self.model, batch)
+        self.max_items = max(8, self.max_chars // 130)
+
+    @staticmethod
+    def batch_chars(model: str, batch: str = "") -> int:
+        """Znaků na dávku: nastavená velikost, nebo automaticky – větší model (10b a víc) je pomalý, dostane menší."""
+        if str(batch).isdigit():
+            return max(500, int(batch))
+        m = re.search(r"(\d+(?:\.\d+)?)b\b", model.lower())
+        return 2000 if m and float(m.group(1)) >= 10 else 4000
 
     RECOVER_TRIES = 4      # kolikrát po výpadku zkusit dávku znovu
     RECOVER_WAIT = 600     # jak dlouho (s) čekat, než se Ollama znovu rozběhne
@@ -841,6 +888,11 @@ class OllamaEngine(_LLMEngine):
             try:
                 out = self._complete_once(system, user_parts, schema, max_tokens, temperature)
                 self._ok = True
+                if self.on_log is not None and not self._load_shown:  # jednou: kolik modelu běží na grafice
+                    self._load_shown = True
+                    note = ollama_load(self.url, self.model)
+                    if note:
+                        self.on_log(note)
                 return out
             except EngineError:
                 # první dávka: chybu hned ukázat (Ollama neběží, model chybí, nevejde se do paměti);
@@ -854,10 +906,15 @@ class OllamaEngine(_LLMEngine):
         # Ollama má výchozí kontext jen pár tisíc tokenů – delší zadání by bez num_ctx tiše ořízla
         # kontext úměrně zadání: zbytečně velký (16–32 tisíc) si v paměti vezme gigabajty navíc a slabší počítač
         # pak Ollamu shodí („spojení vynuceně ukončeno“)
+        # menší kontext = menší paměť navíc → větší část modelu se vejde do grafické karty (rychlejší než procesor)
         chars = len(system) + sum(len(p.get("text", "")) for p in user_parts)
-        need = chars // 3 + (max_tokens or chars // 2) + 1024
-        num_ctx = next(n for n in (4096, 8192, 16384, 32768, 10 ** 9) if n >= need)
-        options = {"temperature": 0.2 if temperature is None else temperature, "num_ctx": min(num_ctx, 32768)}
+        need = chars // 3 + (max_tokens or chars // 3) + 512  # překlad je asi stejně dlouhý jako zadání
+        num_ctx = min(32768, next(n for n in (4096, 8192, 16384, 32768, 10 ** 9) if n >= need))
+        # jiný kontext = Ollama model znovu načte (desítky sekund) – menší dávka si nechá dosavadní větší kontext
+        if num_ctx < self._ctx:
+            num_ctx = self._ctx
+        self._ctx = num_ctx
+        options = {"temperature": 0.2 if temperature is None else temperature, "num_ctx": num_ctx}
         if max_tokens:
             # odpověď se musí vejít do kontextu i se zadáním – jinak ji Ollama uprostřed usekne
             options["num_predict"] = max(512, min(max_tokens, options["num_ctx"] - chars // 3 - 256))
@@ -867,12 +924,17 @@ class OllamaEngine(_LLMEngine):
                          {"role": "user", "content": "".join(p.get("text", "") for p in user_parts)}],
         }
         try:
-            if self.on_partial is not None:
-                data = self._chat_stream(body, self.expect_chars or max(400, len(body["messages"][1]["content"])))
-            else:
-                data = http_json(f"{self.url}/api/chat", data=body, service="Ollama", timeout=1800, retries=1)
+            # vždy po kouscích: pomalý model (větší, než se vejde do grafiky) píše i desítky minut – dokud chodí
+            # text, čekání nevyprší; navíc se hned pozná zacyklení
+            data = self._chat_stream(body, self.expect_chars or max(400, len(body["messages"][1]["content"])))
         except EngineError as e:
             msg = str(e)
+            if "timed out" in msg or "vypršel" in msg:
+                raise EngineError(
+                    f"Ollama neodpověděla ani za 30 minut – model „{self.model}“ je na tento počítač nejspíš příliš "
+                    "velký (nevejde se celý do grafické karty a počítá ho procesor). Zkuste menší model, např. "
+                    "gemma3:4b (Nastavení → Ollama → Model), nebo zavřete jiné programy, které používají grafiku "
+                    "(i kreslení Stable Diffusion). Ověřit jde příkazem  ollama ps  (sloupec PROCESSOR).") from e
             if any(k in msg for k in ("10054", "vynuceně ukončeno", "reset by peer", "RemoteDisconnected",
                                       "ukončil spojení")):
                 # Ollama běží, ale během načítání modelu spadla – skoro vždy nedostatek paměti
@@ -1096,6 +1158,8 @@ class EngineTranslator:
         self.target_lang = engine.target_lang
         self.workers = engine.workers
         self.log = log
+        if isinstance(engine, OllamaEngine):
+            engine.on_log = log  # Ollama napíše do záznamu, kolik modelu běží na grafické kartě
         self.cancel_event = cancel_event or threading.Event()
         self.chars = 0
         self._lock = threading.Lock()

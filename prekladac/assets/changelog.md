@@ -60,6 +60,11 @@
 # Historie verzí
 
 **Nová verze**
+- 🦙 Využití grafické karty přímo v programu (bez příkazového řádku): při překladu i psaní knihy s Ollamou se po první odpovědi v záznamu objeví např. „🦙 gemma3:12b: 51 % na grafické kartě, 49 % na procesoru (zabírá 9,2 GB)“ i s radou, co pomůže. Totéž ukáže Nastavení → Ollama → ✔ Otestovat. Stable Diffusion při kreslení napíše, na které grafické kartě kreslí a kolik modelu je v ní (např. „🖥 Stable Diffusion: grafická karta NVIDIA GeForce RTX 3050 – model 2,3 GB, 100 % v grafické kartě ✓“), nebo upozorní, že kreslí procesor.
+- 🦙 Ollama víc na grafické kartě: Nastavení → Ollama → Velikost dávky překladu (Automaticky / Velká / Střední / Malá). Menší dávka potřebuje menší pracovní paměť modelu, takže se do grafické karty vejde větší část modelu a překlad je rychlejší; automaticky dostane větší model (např. gemma3:12b) střední dávku. Pracovní paměť se navíc mezi dávkami nemění, takže Ollama model zbytečně nenačítá znovu.
+- 🦙 Ollama s větším modelem (např. gemma3:12b) už nekončí chybou „služba neodpovídá (timed out)“: odpověď se čte vždy po kouscích, takže dokud model píše, čekání nevyprší – i když je pomalý, protože se nevejde celý do grafické karty (třeba u osnovy knihy). Když Ollama opravdu 30 minut nic nenapíše, hláška poradí menší model místo kontroly internetu.
+
+**1.0.190 (8. 12. 2026)**
 - 📚 Psaní knihy s Ollamou po částech: delší kapitolu (např. 3000 slov) píše program ve 2–3 navazujících částech po ~1000 slovech – i menší model (gemma3:4b) tak napíše kapitolu v nastavené délce, místo aby ji zkrátil na polovinu. V záznamu je „část 1 z 3 hotová“.
 - 🔁 Zacyklený model se pozná hned: když Ollama začne opakovat stejné věty, program ji do pár vteřin zastaví (dřív čekal, až narazí na limit – to trvalo i desítky minut) a použije text, který model napsal před opakováním, zkrácený na poslední celou větu. Teprve když ho je málo, píše se znovu.
 

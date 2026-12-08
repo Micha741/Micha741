@@ -1,11 +1,27 @@
 """Hledání bez diakritiky, mezipaměť překladů."""
 import sys
+
+import pytest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import text_search  # noqa: E402
 import translation_cache as tc  # noqa: E402
+
+
+
+
+@pytest.fixture(autouse=True)
+def _ollama_stream_via_http_json(monkeypatch):
+    """Ollama čte odpověď po kouscích (http_json_lines); testy s podvrženým http_json dostanou jeho odpověď."""
+    import free_engines
+
+    def lines(url, data, **kw):
+        yield dict(free_engines.http_json(url, data=data, service=kw.get("service", ""),
+                                          timeout=kw.get("timeout", 60)), done=True)
+
+    monkeypatch.setattr(free_engines, "http_json_lines", lines)
 
 
 def test_search_regex_loose_spaces_quotes():
