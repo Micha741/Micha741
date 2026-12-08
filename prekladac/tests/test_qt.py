@@ -2188,3 +2188,43 @@ def test_ollama_download_dialog(qapp, monkeypatch):
     assert any("gemma3:4b" in t and "už staženo" in t for t in seen["texts"])
     assert w.settings.fields["ollama"]["model"].text() == "aya-expanse:8b"
     assert w.cfg["engines"]["ollama"]["model"] == "aya-expanse:8b"
+
+
+def test_settings_stable_diffusion_box(qapp, monkeypatch, tmp_path):
+    """Nastavení → Součásti → Stable Diffusion: stav, vlastní model, zkouška kreslení s výpisem grafické karty."""
+    import image_ai
+    import qt_main
+
+    w = qt_main.MainWindow()
+    box = w.settings.sd_box
+    assert "nestaženo" in box.status.text() and "sd-turbo" in box.model_name.text()
+    own = tmp_path / "dreamshaper_8.safetensors"
+    own.write_bytes(b"x" * 1000)
+    box.set_model(str(own))
+    assert w.cfg["sd_model"] == str(own) and "dreamshaper_8" in box.status.text() and box.b_default.isEnabled()
+
+    exe = tmp_path / "sd-cli.exe"
+    monkeypatch.setattr(image_ai, "sd_exe", lambda eng: exe)
+
+    def fake_draw(prompt, engine, cfg, log, cancel):
+        log("🖥 Stable Diffusion: grafická karta NVIDIA GeForce RTX 3050 – model 2,3 GB, 100 % v grafické kartě ✓")
+        from PySide6 import QtCore, QtGui
+        img = QtGui.QImage(8, 8, QtGui.QImage.Format_RGB32)
+        buf = QtCore.QBuffer()
+        buf.open(QtCore.QIODevice.WriteOnly)
+        img.save(buf, "PNG")
+        return bytes(buf.data()), ".png"
+
+    monkeypatch.setattr(image_ai, "draw", fake_draw)
+    box.test()
+    import time
+    for _ in range(100):
+        qapp.processEvents()
+        if getattr(box, "_test_dialog", None) is not None:
+            break
+        time.sleep(0.02)
+    assert box._test_dialog is not None and not box.busy
+    assert "RTX 3050" in box.progress.text() and "Kreslení funguje" in box.progress.text()
+    box._test_dialog.reject()
+    box.set_model("")
+    assert "sd_model" not in w.cfg
