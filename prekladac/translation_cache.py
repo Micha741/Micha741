@@ -104,6 +104,10 @@ class CachedTranslator:
 
     def __init__(self, tr, cache: TranslationCache, cache_id: str, log=print, chunk_chars: int = CHUNK_CHARS):
         self._tr, self.cache, self.cache_id, self._log, self.chunk_chars = tr, cache, cache_id, log, chunk_chars
+        eng = getattr(tr, "engine", None)
+        if getattr(eng, "workers", 0) == 1 and getattr(eng, "max_chars", 0):
+            # pomalý místní model (Ollama): ukládat po pár dávkách – Zastavit pak skoro nic neztratí
+            self.chunk_chars = min(chunk_chars, max(2000, eng.max_chars * 2))
         self.hits = 0
 
     def __getattr__(self, name):

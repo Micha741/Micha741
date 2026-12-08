@@ -2142,3 +2142,19 @@ def test_comic_list_keeps_scroll(qapp, tmp_path):
     assert page.b_up.isEnabled() and not page.b_down.isEnabled()
     ed.dirty = False
     win.close()
+
+
+def test_close_while_working_asks_and_stops_everything(qapp, monkeypatch):
+    """Zavření programu během psaní knihy: zeptá se; po potvrzení zastaví práci a uvolní Ollamu."""
+    import free_engines
+    import qt_main
+
+    w = qt_main.MainWindow()
+    w.show()
+    w.book.busy = True
+    answers = [QtWidgets.QMessageBox.No, QtWidgets.QMessageBox.Yes]
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: answers.pop(0))
+    unloaded = []
+    monkeypatch.setattr(free_engines, "ollama_unload", lambda: unloaded.append(1))
+    assert not w.close() and w.isVisible() and not w.book.cancel.is_set()   # „Ne“ = pracuje dál
+    assert w.close() and w.book.cancel.is_set() and w.translate.cancel.is_set() and unloaded

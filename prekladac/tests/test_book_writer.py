@@ -407,3 +407,34 @@ def test_cleaning_model_text():
     out = bw.to_sentence_end(bw.clean_model_text(t))
     assert out.startswith("Bylo nebylo.") and out.count("Král spal") <= 7 and out.endswith(".")
     assert bw.to_sentence_end("bez konce věty") == ""
+
+
+def test_stop_keeps_finished_parts_and_resumes(tmp_path, monkeypatch):
+    """Zastavit uprostřed kapitoly: hotové části se uloží (draft) a další psaní na ně naváže."""
+    be = PartsBackend()
+    real = be.complete
+
+    def stop_at_part3(system, user, schema, max_tokens, cache=False):
+        if "ČÁST 3 z 3" in user:
+            raise bw.Cancelled()
+        return real(system, user, schema, max_tokens, cache)
+
+    be.complete = stop_at_part3
+    w = bw.BookWriter(be, "čeština", log=lambda m: None)
+    monkeypatch.setattr(w, "_part_words", lambda: 1000)
+    path = tmp_path / "k.kniha.json"
+    proj = {"description": "x", "words": 3000, "outline": {**OUTLINE, "chapters": OUTLINE["chapters"][:1]},
+            "chapters": []}
+    with pytest.raises(bw.Cancelled):
+        w.write(proj, path)
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["chapters"] == [] and len(saved["draft"]["parts"]) == 2 and saved["draft"]["chapter"] == 0
+
+    be2 = PartsBackend()
+    msgs = []
+    w2 = bw.BookWriter(be2, "čeština", log=msgs.append)
+    monkeypatch.setattr(w2, "_part_words", lambda: 1000)
+    w2.write(saved, path)
+    assert len(be2.prompts) == 1 and "ČÁST 3 z 3" in be2.prompts[0]      # píše jen chybějící 3. část
+    assert "draft" not in saved and saved["chapters"][0]["text"].startswith("p1w0.")
+    assert any("navazuji" in m for m in msgs)

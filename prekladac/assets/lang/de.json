@@ -92,7 +92,7 @@
  "Obrázky": "Bilder",
  "Spustit": "Starten",
  "Spustí překlad / převod všech souborů v seznamu": "Startet Übersetzen / Umwandeln aller Dateien der Liste",
- "Zastaví po dokončení rozpracovaného souboru": "Stoppt nach der aktuellen Datei",
+ "Zastaví hned – hotové části překladu zůstanou uložené a příště se nepřekládají znovu": "Stoppt sofort – fertige Teile der Übersetzung bleiben gespeichert und werden beim nächsten Mal nicht erneut übersetzt",
  "Výstupní\nsložka": "Ausgabe-\nordner",
  "Otevře složku s výsledky": "Öffnet den Ordner mit den Ergebnissen",
  "Přetáhněte sem soubory, nebo je přidejte na kartě Soubory. Pravé tlačítko a klávesa Delete fungují i v seznamu.": "Dateien hierher ziehen oder auf der Registerkarte Dateien hinzufügen. Rechtsklick und Entf funktionieren auch in der Liste.",

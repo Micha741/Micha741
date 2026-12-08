@@ -451,10 +451,10 @@ class TranslatePage(QtWidgets.QWidget):
         self.notes.setPlaceholderText("Pokyny pro překlad – glosář, styl (Claude, Gemini, Ollama, OpenAI…)")
         self.notes.setMinimumHeight(110)
         self.start_btn = big_button("▶️", "Spustit", "Spustí překlad / převod všech souborů v seznamu", "BigPrimary")
-        self.stop_btn = big_button("⏹️", "Zastavit", "Zastaví po dokončení rozpracovaného souboru")
+        self.stop_btn = big_button("⏹️", "Zastavit", "Zastaví hned – hotové části překladu zůstanou uložené a příště se nepřekládají znovu")
         self.stop_btn.setEnabled(False)
         self.start_btn.clicked.connect(self.start)
-        self.stop_btn.clicked.connect(self.cancel.set)
+        self.stop_btn.clicked.connect(lambda: self.stop_now(self.stop_btn))
         b_out = big_button("📂", "Výstupní\nsložka", "Otevře složku s výsledky")
         b_out.clicked.connect(self.open_output)
 
@@ -684,6 +684,15 @@ class TranslatePage(QtWidgets.QWidget):
                    ocr_lang=self.ocr_lang.currentText().strip(), merge_images=self.merge.isChecked(),
                    notes=self.notes.toPlainText().strip())
         self.win.save_cfg()
+
+    def stop_now(self, btn=None):
+        """Zastavit: přeruší i rozpracovanou dávku (Ollama přestane počítat); hotové části překladu zůstanou
+        v mezipaměti a příště se nepřekládají znovu."""
+        if not self.cancel.is_set():
+            self.cancel.set()
+            if btn is not None:
+                btn.setEnabled(False)
+            self.logv.log("⏹ Zastavuji…")
 
     def start(self):
         files = list(self.files.files)
@@ -1007,7 +1016,7 @@ class BookPage(QtWidgets.QWidget):
 
         self.b_outline.clicked.connect(self.do_outline)
         self.b_write.clicked.connect(self.do_write)
-        self.b_stop.clicked.connect(self.cancel.set)
+        self.b_stop.clicked.connect(self.stop_now)
         self.b_edit.clicked.connect(self.open_editor)
         self.b_sequel.clicked.connect(self.start_sequel)
         self.b_load.clicked.connect(self.do_load)
@@ -1168,6 +1177,13 @@ class BookPage(QtWidgets.QWidget):
         self.busy = on
         self.work.set_busy(on)
         self.update_buttons()
+
+    def stop_now(self):
+        """Zastavit: přeruší i rozepsanou kapitolu (Ollama přestane počítat); hotové části zůstanou uložené."""
+        if self.busy and not self.cancel.is_set():
+            self.cancel.set()
+            self.b_stop.setEnabled(False)
+            self.logv.log("⏹ Zastavuji… (hotové kapitoly i části kapitoly zůstanou uložené)")
 
     def book_dir(self) -> Path:
         d = Path(self.bdir.text().strip() or Path.home() / "Documents" / "Knihy")
@@ -2879,10 +2895,40 @@ class MainWindow(QtWidgets.QMainWindow):
         if not fits and not self.isMaximized():
             self.restoreGeometry(old)
 
+    def _running_work(self) -> list:
+        """Okna/karty, které právě něco dělají (překlad, psaní knihy, kreslení…)."""
+        return [w for w in [self, *self.findChildren(QtCore.QObject)] if getattr(w, "busy", False) is True]
+
+    def stop_all_work(self):
+        """Zastaví všechno, co běží na pozadí: Ollama přestane počítat, Stable Diffusion se ukončí."""
+        for w in [self, *self.findChildren(QtCore.QObject)]:
+            ev = getattr(w, "cancel", None)
+            if isinstance(ev, threading.Event):
+                ev.set()
+        try:
+            import image_ai
+
+            image_ai.stop_all()
+        except Exception:  # noqa: BLE001 – zavření nesmí spadnout
+            pass
+
     def closeEvent(self, e):
         if not self.close_editor():
             e.ignore()
             return
+        if self._running_work() and QtWidgets.QMessageBox.question(
+                self, core.APP_NAME, "Program právě pracuje (překlad, psaní knihy nebo kreslení).\n\n"
+                "Zastavit práci a ukončit program? Hotové části zůstanou uložené – rozepsaná kniha i "
+                "přeložené úseky – a příště se na ně naváže.") != QtWidgets.QMessageBox.Yes:
+            e.ignore()
+            return
+        self.stop_all_work()
+        try:  # Ollama hned uvolní grafickou kartu a paměť (jinak model drží ještě 5 minut)
+            from free_engines import ollama_unload
+
+            ollama_unload()
+        except Exception:  # noqa: BLE001
+            pass
         try:
             self.cfg["window_geometry"] = bytes(self.saveGeometry().toBase64()).decode("ascii")
             self.save_cfg()
@@ -3083,4 +3129,24 @@ def main(skin_file: str | None = None) -> int:
     win.show()
     if skin_file:
         QtCore.QTimer.singleShot(300, lambda: win.open_skin_file(skin_file))
-    return qapp.exec()
+    code = qapp.exec()
+    _finish_threads(code)
+    return code
+
+
+def _finish_threads(code: int, wait: float = 3.0) -> None:
+    """Po zavření okna: práce na pozadí je zastavená – chvíli počkat, ať doukládá, pak proces opravdu ukončit
+    (jinak by Python čekal, až doběhne rozpracovaná dávka, a program by v počítači zůstal viset)."""
+    import time
+
+    end = time.monotonic() + wait
+    for t in threading.enumerate():
+        if t is not threading.main_thread() and not t.daemon:
+            t.join(max(0.0, end - time.monotonic()))
+    if any(t.is_alive() and not t.daemon for t in threading.enumerate() if t is not threading.main_thread()):
+        for stream in (sys.stdout, sys.stderr):
+            try:
+                stream.flush()
+            except Exception:  # noqa: BLE001
+                pass
+        os._exit(code)

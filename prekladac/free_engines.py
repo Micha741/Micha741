@@ -682,13 +682,58 @@ def to_gemini_schema(schema: dict) -> dict:
     return out
 
 
-def http_json_lines(url: str, data: dict, timeout: float = 600, service: str = ""):
-    """POST s JSON a odpověď po řádcích (NDJSON – Ollama se stream=True): vrací jednotlivé JSON objekty."""
+def http_json_lines(url: str, data: dict, timeout: float = 600, service: str = "",
+                    cancel: threading.Event | None = None):
+    """POST s JSON a odpověď po řádcích (NDJSON – Ollama se stream=True): vrací jednotlivé JSON objekty.
+    cancel = tlačítko Zastavit: čtení skončí hned (Cancelled), i když model zrovna nic nepíše, a spojení se
+    zavře – Ollama tím přestane počítat a uvolní grafickou kartu i procesor."""
+    if cancel is None:
+        yield from _json_lines(url, data, timeout, service)
+        return
+    import queue
+
+    from claude_client import Cancelled
+
+    q: queue.Queue = queue.Queue()
+    stop = threading.Event()
+    end = object()
+
+    def work():
+        try:
+            for obj in _json_lines(url, data, timeout, service, stop):
+                q.put(obj)
+        except Exception as e:  # noqa: BLE001 – předá se čtenáři
+            q.put(e)
+        q.put(end)
+
+    threading.Thread(target=work, daemon=True).start()
+    try:
+        while True:
+            try:
+                item = q.get(timeout=0.2)
+            except queue.Empty:
+                if cancel.is_set():
+                    raise Cancelled() from None
+                continue
+            if cancel.is_set():
+                raise Cancelled()
+            if item is end:
+                return
+            if isinstance(item, Exception):
+                raise item
+            yield item
+    finally:
+        stop.set()  # vlákno spojení zavře, jakmile od Ollamy přijde další kousek
+
+
+def _json_lines(url: str, data: dict, timeout: float, service: str, stop: threading.Event | None = None):
     req = urllib.request.Request(url, data=json.dumps(data).encode("utf-8"),
                                  headers={"Content-Type": "application/json"}, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             for line in resp:
+                if stop is not None and stop.is_set():
+                    return
                 if line.strip():
                     yield json.loads(line)
     except urllib.error.HTTPError as e:
@@ -702,6 +747,20 @@ def http_json_lines(url: str, data: dict, timeout: float = 600, service: str = "
         if _is_refused(e):  # Ollama neběží – stejná srozumitelná hláška jako u http_json
             raise _refused_error(url, service) from e
         raise EngineError(f"{service}: služba neodpovídá ({getattr(e, 'reason', e)}).") from e
+
+
+OLLAMA_USED: set = set()  # (adresa, model) použité v tomto běhu programu
+
+
+def ollama_unload(timeout: float = 3) -> None:
+    """Zavření programu: Ollama hned uvolní model z grafické karty a paměti (jinak ho drží ještě 5 minut)."""
+    for url, model in list(OLLAMA_USED):
+        try:
+            http_json(f"{url.rstrip('/')}/api/generate", data={"model": model, "keep_alive": 0},
+                      service="Ollama", timeout=timeout, retries=0)
+        except Exception:  # noqa: BLE001 – jen úklid
+            pass
+    OLLAMA_USED.clear()
 
 
 def ollama_load(url: str, model: str) -> str:
@@ -855,6 +914,7 @@ class OllamaEngine(_LLMEngine):
         self._ctx = 0  # kontext posledního dotazu (num_ctx)
         self.on_log: Callable[[str], None] | None = None  # záznam – sem se jednou napíše využití grafiky
         self._load_shown = False
+        self.cancel_event: threading.Event | None = None  # Zastavit: přeruší i rozepsanou odpověď
         self._ok = False  # už jednou odpověděla → výpadek uprostřed knihy je dočasný, počkat a pokračovat
         self.max_chars = self.batch_chars(self.model, batch)
         self.max_items = max(8, self.max_chars // 130)
@@ -874,7 +934,11 @@ class OllamaEngine(_LLMEngine):
         """Po pádu / restartu / aktualizaci Ollamy počká, až znovu odpovídá (nejvýš RECOVER_WAIT sekund)."""
         end = time.monotonic() + self.RECOVER_WAIT
         while True:
-            time.sleep(10)
+            if self.cancel_event is not None and self.cancel_event.wait(10):
+                from claude_client import Cancelled
+                raise Cancelled()
+            if self.cancel_event is None:
+                time.sleep(10)
             try:
                 with urllib.request.urlopen(f"{self.url}/api/version", timeout=10):
                     return True
@@ -888,6 +952,7 @@ class OllamaEngine(_LLMEngine):
             try:
                 out = self._complete_once(system, user_parts, schema, max_tokens, temperature)
                 self._ok = True
+                OLLAMA_USED.add((self.url, self.model))
                 if self.on_log is not None and not self._load_shown:  # jednou: kolik modelu běží na grafice
                     self._load_shown = True
                     note = ollama_load(self.url, self.model)
@@ -961,7 +1026,8 @@ class OllamaEngine(_LLMEngine):
     def _chat_stream(self, body: dict, expect: int) -> dict:
         """/api/chat se stream=True: text chodí po kouscích, průběžně se hlásí, kolik je hotovo (on_partial 0–0,99)."""
         parts: list[str] = []
-        stream = http_json_lines(f"{self.url}/api/chat", dict(body, stream=True), timeout=1800, service="Ollama")
+        stream = http_json_lines(f"{self.url}/api/chat", dict(body, stream=True), timeout=1800, service="Ollama",
+                                 cancel=self.cancel_event)
         try:
             final = self._read_stream(stream, parts, expect)
         finally:
@@ -1158,9 +1224,10 @@ class EngineTranslator:
         self.target_lang = engine.target_lang
         self.workers = engine.workers
         self.log = log
+        self.cancel_event = cancel_event or threading.Event()
         if isinstance(engine, OllamaEngine):
             engine.on_log = log  # Ollama napíše do záznamu, kolik modelu běží na grafické kartě
-        self.cancel_event = cancel_event or threading.Event()
+            engine.cancel_event = self.cancel_event  # Zastavit přeruší i rozpracovanou dávku
         self.chars = 0
         self._lock = threading.Lock()
 

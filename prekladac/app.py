@@ -342,7 +342,8 @@ def run_jobs(files, translate, out_fmt, tr, out_dir, merge_images, log, progress
             log(f"  ✓ Uloženo: {out}")
             results.append(out)
         except Cancelled:
-            log("Zastaveno.")
+            log("Zastaveno." + (" Hotové části překladu jsou uložené – po dalším spuštění se nepřekládají znovu."
+                                if translate and getattr(tr, "cache_id", "") else ""))
             break
         except NoTextFound as e:
             skipped.extend(e.names)

@@ -244,6 +244,23 @@ def sd_device(text: str) -> str | None:
     return text
 
 
+_RUNNING: set = set()  # běžící Stable Diffusion (sd-cli) – při zavření programu se ukončí
+
+
+def stop_all() -> int:
+    """Zavření programu: ukončí kreslení Stable Diffusion, aby nezatěžovalo počítač na pozadí."""
+    n = 0
+    for proc in list(_RUNNING):
+        try:
+            if proc.poll() is None:
+                proc.kill()
+                n += 1
+        except OSError:
+            pass
+    _RUNNING.clear()
+    return n
+
+
 def sd_generate(prompt: str, engine: str, cfg: dict | None = None, log=print, cancel=None,
                 seed: int | None = None) -> bytes:
     """Nakreslí obrázek Stable Diffusion a vrátí PNG; průběh (načítání modelu, kroky, čas) píše do záznamu."""
@@ -260,6 +277,7 @@ def sd_generate(prompt: str, engine: str, cfg: dict | None = None, log=print, ca
         cmd = sd_command(exe, model, prompt, out, engine, seed)
         proc = subprocess.Popen(cmd, cwd=str(exe.parent), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 creationflags=_NO_WINDOW)
+        _RUNNING.add(proc)
         chunks: list[bytes] = []
 
         def read():
@@ -296,6 +314,7 @@ def sd_generate(prompt: str, engine: str, cfg: dict | None = None, log=print, ca
                     last_note = now
                     log(f"   … pořád kreslí ({int(now - start)} s)")
         finally:
+            _RUNNING.discard(proc)
             if proc.poll() is None:
                 proc.kill()
             reader.join(timeout=5)
