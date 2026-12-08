@@ -92,7 +92,7 @@
  "Obrázky": "Images",
  "Spustit": "Start",
  "Spustí překlad / převod všech souborů v seznamu": "Starts translating / converting all files in the list",
- "Zastaví po dokončení rozpracovaného souboru": "Stops after the current file is finished",
+ "Zastaví hned – hotové části překladu zůstanou uložené a příště se nepřekládají znovu": "Stops right away – finished parts of the translation stay saved and are not translated again next time",
  "Výstupní\nsložka": "Output\nfolder",
  "Otevře složku s výsledky": "Opens the folder with results",
  "Přetáhněte sem soubory, nebo je přidejte na kartě Soubory. Pravé tlačítko a klávesa Delete fungují i v seznamu.": "Drag files here or add them on the Files tab. Right-click and the Delete key also work in the list.",

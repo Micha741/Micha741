@@ -216,6 +216,8 @@ class EngineBackend:
         self.engine = engine
         self.name = engine.name
         self.cancel_event = cancel_event or threading.Event()
+        if hasattr(engine, "cancel_event"):
+            engine.cancel_event = self.cancel_event  # Ollama: Zastavit přeruší i rozepsanou část kapitoly
 
     def complete(self, system: str, user: str, schema: dict, max_tokens: int, cache: bool = False) -> dict:
         from free_engines import BadResponse
@@ -354,12 +356,14 @@ class BookWriter:
         for idx in range(len(project["chapters"]), n):
             self.log(f"Píšu kapitolu {idx + 1}/{n}: {chapters[idx]['title']}…")
             try:
-                ch = self._write_one(project, idx, system, engine, progress)
+                ch = self._write_one(project, idx, system, engine, progress,
+                                     lambda: save_project(project_path, project))
             except BookError as e:
                 # i po několika pokusech nic – kapitolu přeskočit (místo ní zatím obsah z osnovy) a psát dál,
                 # ať psaní přes noc nestojí; dopíše se na konci
                 self.log(f"  ⚠ kapitolu {idx + 1} přeskakuji ({e}) – zkusím ji znovu, až bude zbytek knihy hotový.")
                 ch = {"text": "", "summary": chapters[idx].get("summary") or chapters[idx]["title"], "pending": True}
+            project.pop("draft", None)
             project["chapters"].append(ch)
             save_project(project_path, project)
             if not ch.get("pending"):
@@ -370,11 +374,13 @@ class BookWriter:
         for idx in pending_chapters(project):
             self.log(f"Dopisuji přeskočenou kapitolu {idx + 1}/{n}: {chapters[idx]['title']}…")
             try:
-                project["chapters"][idx] = self._write_one(project, idx, system, engine, progress)
+                project["chapters"][idx] = self._write_one(project, idx, system, engine, progress,
+                                                           lambda: save_project(project_path, project))
             except BookError as e:
                 self.log(f"  ✗ kapitola {idx + 1} se nepovedla ani teď ({e}).")
                 failed.append(idx + 1)
                 continue
+            project.pop("draft", None)
             save_project(project_path, project)
             self.log(f"  ✓ hotovo ({len(project['chapters'][idx]['text'].split()):,} slov)".replace(",", " "))
         if failed:
@@ -390,7 +396,7 @@ class BookWriter:
 
         return PART_WORDS if isinstance(getattr(self.backend, "engine", None), OllamaEngine) else 0
 
-    def _write_one(self, project, idx, system, engine, progress) -> dict:
+    def _write_one(self, project, idx, system, engine, progress, save=None) -> dict:
         """Jedna kapitola: najednou, nebo (Ollama) po částech; useknutou / neplatnou odpověď zkusí znovu."""
         n = len(project["outline"]["chapters"])
         target = chapter_words(project, idx)
@@ -416,8 +422,14 @@ class BookWriter:
 
         if nparts > 1:
             per = target // nparts
+            # hotové části se průběžně ukládají (project["draft"]) – po Zastavit / pádu se na ně naváže
+            draft = project.get("draft") or {}
             texts, summary = [], ""
-            for p in range(nparts):
+            if draft.get("chapter") == idx and draft.get("nparts") == nparts:
+                texts = [t for t in draft.get("parts") or [] if isinstance(t, str)][:nparts - 1]
+                if texts:
+                    self.log(f"  navazuji na uložené části kapitoly {idx + 1} ({len(texts)} z {nparts} hotové)")
+            for p in range(len(texts), nparts):
                 last = p == nparts - 1
                 live(p, per)
                 prompt = self._chapter_prompt(project, idx, (p, nparts, per), "\n\n".join(texts))
@@ -425,6 +437,9 @@ class BookWriter:
                                 int(per * TOKENS_PER_WORD * 2) + 2000, idx, max(80, per // 3), lambda: live(p, per))
                 texts.append(res["text"])
                 summary = res.get("summary", "")
+                if not last and save is not None:
+                    project["draft"] = {"chapter": idx, "nparts": nparts, "parts": list(texts)}
+                    save()
                 if not last:
                     self.log(f"  … kapitola {idx + 1}: část {p + 1} z {nparts} hotová "
                              f"({len(res['text'].split())} slov)")

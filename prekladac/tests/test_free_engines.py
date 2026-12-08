@@ -613,3 +613,41 @@ def test_ollama_shows_gpu_share_in_log(monkeypatch):
         {"name": "gemma3:4b", "size": 4_000_000_000, "size_vram": 4_000_000_000}]})
     assert "100 % na grafické kartě" in fe.ollama_load("http://x", "gemma3:4b")
     assert fe.ollama_load("http://x", "jiny:model") == ""
+
+
+def test_stream_stops_at_once_on_cancel(monkeypatch):
+    """Zastavit: čtení odpovědi Ollamy skončí hned, i když model zrovna nic neposílá."""
+    import threading
+    import time
+
+    import free_engines
+    from claude_client import Cancelled
+
+    monkeypatch.undo()  # skutečné http_json_lines, ne náhrada z fixture
+
+    def silent(url, data, timeout, service, stop=None):
+        yield {"message": {"content": "a"}}
+        while not (stop and stop.is_set()):
+            time.sleep(0.05)
+
+    monkeypatch.setattr(free_engines, "_json_lines", silent)
+    cancel = threading.Event()
+    got = []
+    threading.Timer(0.3, cancel.set).start()
+    t0 = time.monotonic()
+    with pytest.raises(Cancelled):
+        for obj in free_engines.http_json_lines("http://x", {}, cancel=cancel):
+            got.append(obj)
+    assert got and time.monotonic() - t0 < 2
+
+
+def test_ollama_unload_frees_used_models(monkeypatch):
+    import free_engines
+
+    calls = []
+    monkeypatch.setattr(free_engines, "http_json", lambda url, **kw: calls.append((url, kw["data"])) or {})
+    free_engines.OLLAMA_USED.clear()
+    free_engines.OLLAMA_USED.add(("http://localhost:11434", "gemma3:4b"))
+    free_engines.ollama_unload()
+    assert calls == [("http://localhost:11434/api/generate", {"model": "gemma3:4b", "keep_alive": 0})]
+    assert not free_engines.OLLAMA_USED
