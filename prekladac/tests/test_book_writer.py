@@ -4,6 +4,8 @@ import json
 import sys
 from pathlib import Path
 
+import re
+
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -47,7 +49,7 @@ class FakeClaude:
         n = sum(1 for c in self.calls if c[2] is bw.CHAPTER_SCHEMA)
         if self.stop_after is not None and n > self.stop_after:
             raise Cancelled()
-        filler = " ".join(["slovo"] * 1200)  # dost dlouhá kapitola, ať se nepřepisuje
+        filler = " ".join(f"slovo{i}" for i in range(1200))  # dost dlouhá kapitola, ať se nepřepisuje
         return {"text": f"Odstavec jedna kapitoly {n}. {filler}\n\nOdstavec dva kapitoly {n}.",
                 "summary": f"Shrnutí {n}."}
 
@@ -204,7 +206,7 @@ class LengthBackend:
     def complete(self, system, user, schema, max_tokens, cache=False):
         self.prompts.append(user)
         n = 900 if "POZOR" in user else 100
-        return {"text": " ".join(["slovo"] * n), "summary": "S."}
+        return {"text": " ".join(f"slovo{i}" for i in range(n)), "summary": "S."}
 
     def cost_summary(self):
         return ""
@@ -313,7 +315,7 @@ class FlakyBackend:
             self.bad -= 1
             raise bw.ModelError("Unterminated string starting at: line 2 column 9 (char 10)")
         n = user.count("Napiš kapitolu")
-        return {"text": " ".join(["slovo"] * 900) + f" k{n}", "summary": "Shrnutí."}
+        return {"text": " ".join(f"slovo{i}" for i in range(900)) + f" k{n}", "summary": "Shrnutí."}
 
     def cost_summary(self):
         return ""
@@ -352,3 +354,56 @@ def test_chapter_failing_everywhere_stays_pending(tmp_path):
     be.bad = 0                                                      # další „Napsat knihu“ chybějící dopíše
     w.write(saved, path)
     assert not bw.pending_chapters(saved) and saved["chapters"][1]["text"]
+
+
+class PartsBackend:
+    """Ollama-like: píše po částech; volitelně se jedna část zacyklí (useknutá odpověď s textem)."""
+
+    def __init__(self, loop_part=None):
+        self.prompts, self.schemas, self.loop_part = [], [], loop_part
+
+    def complete(self, system, user, schema, max_tokens, cache=False):
+        self.prompts.append(user)
+        self.schemas.append(sorted(schema["properties"]))
+        if "summary" in schema["properties"] and "text" not in schema["properties"]:
+            return {"summary": "Shrnutí zvlášť."}
+        m = re.search(r"ČÁST (\d) z (\d)", user)
+        p = int(m.group(1)) if m else 0
+        words = " ".join(f"p{p}w{i}." for i in range(330))
+        if p == self.loop_part:
+            err = bw.ModelError("model „gemma3:4b“ se zacyklil (opakoval stejný text) – zastaveno")
+            err.partial = words + " " + "Vlny šuměly a racek křičel nad přístavem. " * 12 + "Vlny šum"
+            raise err
+        out = {"text": words}
+        if "summary" in schema["properties"]:
+            out["summary"] = "Shrnutí."
+        return out
+
+    def cost_summary(self):
+        return ""
+
+
+def test_ollama_writes_long_chapter_in_parts(tmp_path, monkeypatch):
+    """Ollama: kapitola 3000 slov se píše ve 3 navazujících částech; zacyklená část se použije bez opakování."""
+    be = PartsBackend(loop_part=3)                                  # poslední část se zacyklí
+    msgs = []
+    w = bw.BookWriter(be, "čeština", log=msgs.append)
+    monkeypatch.setattr(w, "_part_words", lambda: 1000)
+    outline = {**OUTLINE, "chapters": OUTLINE["chapters"][:1]}
+    proj = {"description": "x", "words": 3000, "outline": outline, "chapters": []}
+    w.write(proj, tmp_path / "k.kniha.json")
+    ch = proj["chapters"][0]
+    assert [bool(re.search(r"ČÁST %d z 3" % i, p)) for i, p in zip((1, 2, 3), be.prompts)] == [True] * 3
+    assert "UŽ NAPSANÝ ZAČÁTEK" not in be.prompts[0] and "p1w329." in be.prompts[1] and "p2w0." in be.prompts[2]
+    assert be.schemas[0] == ["text"] and be.schemas[2] == ["summary", "text"]
+    assert ch["text"].count("Vlny šuměly") == 1 and ch["text"].endswith("přístavem.")    # bez opakování, celá věta
+    assert ch["summary"] == "Shrnutí zvlášť."                       # zacyklená poslední část → shrnutí zvlášť
+    assert any("část 1 z 3 hotová" in m for m in msgs) and any("bez opakování" in m for m in msgs)
+    assert len(ch["text"].split()) > 900
+
+
+def test_cleaning_model_text():
+    t = "Bylo nebylo. Žil jeden král. " + "Král spal a spal dlouho do rána. " * 25 + "Kr"
+    out = bw.to_sentence_end(bw.clean_model_text(t))
+    assert out.startswith("Bylo nebylo.") and out.count("Král spal") <= 7 and out.endswith(".")
+    assert bw.to_sentence_end("bez konce věty") == ""

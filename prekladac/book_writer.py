@@ -47,7 +47,31 @@ CHAPTER_SCHEMA = {
 PROJECT_SUFFIX = ".kniha.json"
 TOKENS_PER_WORD = 2.6  # orientačně pro češtinu
 CHAPTER_TRIES = 3  # pokusy na kapitolu, když model vrátí useknutou / neplatnou odpověď
+PART_WORDS = 1000  # Ollama (menší modely v počítači): delší kapitola se píše po částech asi tak dlouhých
+PART_SCHEMA = {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"],
+               "additionalProperties": False}
+SUMMARY_SCHEMA = {"type": "object", "properties": {"summary": {"type": "string"}}, "required": ["summary"],
+                  "additionalProperties": False}
 TAIL_WORDS = 1200  # kolik slov konce předchozí kapitoly dostane model pro plynulé navázání
+
+
+def clean_model_text(text: str) -> str:
+    """Text od modelu bez zacyklené části (opakované věty) a bez nedokončené věty na konci."""
+    from free_engines import repetition_start
+
+    text = (text or "").strip()
+    while True:
+        cut = repetition_start(text)
+        if cut is None:
+            break
+        text = text[:cut].rstrip()
+    return text
+
+
+def to_sentence_end(text: str) -> str:
+    """Useknutý text zkrátit na poslední celou větu (ať kapitola nekončí uprostřed slova)."""
+    ends = [m.end() for m in re.finditer(r'[.!?…]["“”»\'’)]*(?=\s|$)', text)]
+    return text[:ends[-1]].rstrip() if ends else ""
 
 
 class BookError(Exception):
@@ -202,7 +226,9 @@ class EngineBackend:
             return self.engine._complete_json(system, [{"text": user}], schema, max_tokens=max_tokens,
                                               temperature=0.8)
         except (BadResponse, json.JSONDecodeError, KeyError, TypeError) as e:
-            raise ModelError(str(e)) from e
+            err = ModelError(str(e))
+            err.partial = getattr(e, "partial", "")  # co model stihl napsat, než se usekl / zacyklil
+            raise err from e
 
     def price_note(self, in_tokens: float, out_tokens: float) -> str:
         from free_engines import GeminiEngine, OllamaEngine
@@ -268,7 +294,8 @@ class BookWriter:
         text += "\n\nOSNOVA KNIHY:\n" + outline_to_text(o)
         return text
 
-    def _chapter_prompt(self, project: dict, idx: int) -> str:
+    def _chapter_prompt(self, project: dict, idx: int, part: tuple[int, int, int] | None = None,
+                        written: str = "") -> str:
         chapters = project["outline"]["chapters"]
         done = project["chapters"][:idx]  # přeskočená kapitola se dopisuje až na konci – jen to, co bylo před ní
         parts = []
@@ -283,10 +310,28 @@ class BookWriter:
         if ch.get("summary"):
             parts.append(f"Obsah podle osnovy: {ch['summary']}")
         w = chapter_words(project, idx)
-        parts.append(f"Délka: přibližně {w} slov – na délce záleží: napiš aspoň {int(w * 0.85)} a nejvýš "
-                     f"{int(w * 1.2)} slov. Když děj z osnovy nevystačí, rozveď scény, dialogy, popisy a prožitky "
-                     "postav; nepřidávej ale děj z dalších kapitol.")
-        if idx == len(chapters) - 1:
+        last_part = part is None or part[0] == part[1] - 1
+        if part is None:
+            parts.append(f"Délka: přibližně {w} slov – na délce záleží: napiš aspoň {int(w * 0.85)} a nejvýš "
+                         f"{int(w * 1.2)} slov. Když děj z osnovy nevystačí, rozveď scény, dialogy, popisy a "
+                         "prožitky postav; nepřidávej ale děj z dalších kapitol.")
+        else:
+            p, n, per = part
+            parts.append(f"Kapitola má asi {w} slov a píšeš ji po částech. Teď napiš ČÁST {p + 1} z {n}: přibližně "
+                         f"{per} slov (aspoň {int(per * 0.8)}). Rozveď scény, dialogy, popisy a prožitky postav; "
+                         "děj kapitoly podle osnovy si rozlož rovnoměrně do všech částí.")
+            if p == 0:
+                parts.append("Začni začátkem kapitoly. Kapitolu ještě neukončuj – pokračovat se bude další částí.")
+            elif not last_part:
+                parts.append("Navaž přesně tam, kde už napsaný text kapitoly končí (nic z něj neopakuj), a posuň "
+                             "děj dál. Kapitolu ještě neukončuj.")
+            else:
+                parts.append("Navaž přesně tam, kde už napsaný text kapitoly končí (nic z něj neopakuj), "
+                             "dovyprávěj zbytek děje kapitoly podle osnovy a kapitolu uzavři. Shrnutí (summary) "
+                             "napiš za celou kapitolu.")
+            if written:
+                parts.append("\nUŽ NAPSANÝ ZAČÁTEK TÉTO KAPITOLY:\n" + written[-12000:])
+        if idx == len(chapters) - 1 and last_part:
             parts.append("Je to poslední kapitola – příběh uzavři.")
         return "\n".join(parts)
 
@@ -337,52 +382,117 @@ class BookWriter:
                             "(Nastavení → Ollama → Model) nebo kratší kapitoly.")
         return project
 
-    def _write_one(self, project, idx, system, engine, progress) -> dict:
-        """Jedna kapitola: až CHAPTER_TRIES pokusů (useknutá / neplatná odpověď), krátkou zkusí napsat delší."""
-        n = len(project["outline"]["chapters"])
-        shown = [0]
-        if engine is not None:
+    def _part_words(self) -> int:
+        """Ollama: kapitolu psát po částech – menší model dlouhý text najednou nenapíše (zkrátí ho nebo se zacyklí)."""
+        from free_engines import OllamaEngine
 
-            def part(f, idx=idx, shown=shown):
-                progress((idx + f) / n)
-                pct = int(f * 100) // 10 * 10
+        return PART_WORDS if isinstance(getattr(self.backend, "engine", None), OllamaEngine) else 0
+
+    def _write_one(self, project, idx, system, engine, progress) -> dict:
+        """Jedna kapitola: najednou, nebo (Ollama) po částech; useknutou / neplatnou odpověď zkusí znovu."""
+        n = len(project["outline"]["chapters"])
+        target = chapter_words(project, idx)
+        pw = self._part_words()
+        nparts = max(2, round(target / pw)) if pw and target > pw * 1.4 else 1
+        shown = [0]
+
+        def live(p, words):
+            if engine is None:
+                return
+
+            def part(f):
+                done = (p + f) / nparts
+                progress((idx + done) / n)
+                pct = int(done * 100) // 10 * 10
                 if shown[0] < pct < 100:
                     shown[0] = pct
                     self.log(f"  … kapitola {idx + 1}: asi {pct} %")
 
+            shown[0] = int(p / nparts * 100) // 10 * 10
             engine.on_partial = part
-            engine.expect_chars = int(chapter_words(project, idx) * 6.5) + 600  # text + shrnutí v JSON
+            engine.expect_chars = int(words * 6.5) + 600  # text (+ shrnutí) v JSON
+
+        if nparts > 1:
+            per = target // nparts
+            texts, summary = [], ""
+            for p in range(nparts):
+                last = p == nparts - 1
+                live(p, per)
+                prompt = self._chapter_prompt(project, idx, (p, nparts, per), "\n\n".join(texts))
+                res = self._ask(system, prompt, CHAPTER_SCHEMA if last else PART_SCHEMA,
+                                int(per * TOKENS_PER_WORD * 2) + 2000, idx, max(80, per // 3), lambda: live(p, per))
+                texts.append(res["text"])
+                summary = res.get("summary", "")
+                if not last:
+                    self.log(f"  … kapitola {idx + 1}: část {p + 1} z {nparts} hotová "
+                             f"({len(res['text'].split())} slov)")
+            text = "\n\n".join(texts)
+            if not summary:
+                summary = self._summary(text, project, idx, engine)
+            return {"text": text, "summary": summary}
+
+        live(0, target)
         prompt = self._chapter_prompt(project, idx)
         # text + přemýšlení modelu; rezerva, aby se kapitola neusekla
-        max_tokens = min(64000, int(chapter_words(project, idx) * TOKENS_PER_WORD * 4) + 16000)
-        for attempt in range(1, CHAPTER_TRIES + 1):
-            try:
-                res = self.backend.complete(system, prompt, CHAPTER_SCHEMA, max_tokens=max_tokens, cache=True)
-                break
-            except ModelError as e:
-                # neúplná / useknutá odpověď (hlavně menší modely v Ollamě) – další pokus většinou vyjde
-                if attempt == CHAPTER_TRIES:
-                    raise BookError(f"{CHAPTER_TRIES}× neúplná odpověď modelu: {e}") from e
-                self.log(f"  ⚠ odpověď modelu nebyla celá ({e}), píšu kapitolu {idx + 1} znovu "
-                         f"(pokus {attempt + 1} z {CHAPTER_TRIES})…")
-                shown[0] = 0
-        text = res["text"].strip()
-        target = chapter_words(project, idx)
+        max_tokens = min(64000, int(target * TOKENS_PER_WORD * 4) + 16000)
+        res = self._ask(system, prompt, CHAPTER_SCHEMA, max_tokens, idx, int(target * 0.4), lambda: live(0, target))
+        text = res["text"]
         if len(text.split()) < target * 0.6:  # model psal výrazně kratší – jeden pokus o delší verzi
             words = len(text.split())
             self.log(f"  kapitola má jen {words} slov z ~{target}, píšu ji znovu podrobněji…")
             retry = (prompt + f"\n\nPOZOR: předchozí verze měla jen {words} slov, to je málo. Napiš kapitolu "
                      f"znovu, mnohem podrobněji – alespoň {int(target * 0.85)} slov.")
-            shown[0] = 0  # delší verze: průběh znovu od začátku
+            live(0, target)  # delší verze: průběh znovu od začátku
             try:
                 res2 = self.backend.complete(system, retry, CHAPTER_SCHEMA, max_tokens=max_tokens, cache=True)
-                if len(res2["text"].split()) > words:
-                    res, text = res2, res2["text"].strip()
+                text2 = clean_model_text(res2["text"])
+                if len(text2.split()) > words:
+                    res, text = {"text": text2, "summary": res2["summary"]}, text2
             except ModelError as e:
                 self.log(f"  delší verze se nepovedla ({e}), ponechávám kratší.")
-        if not text:
-            raise BookError("model vrátil prázdnou kapitolu")
+        if not res.get("summary"):
+            res["summary"] = self._summary(text, project, idx, engine)
         return {"text": text, "summary": res["summary"].strip()}
+
+    def _ask(self, system, prompt, schema, max_tokens, idx, min_words, restart) -> dict:
+        """Dotaz na text kapitoly (nebo její části): až CHAPTER_TRIES pokusů. Když se model usekne nebo zacyklí,
+        použije se text, který stihl napsat (bez opakování, do poslední celé věty), pokud je dost dlouhý."""
+        for attempt in range(1, CHAPTER_TRIES + 1):
+            try:
+                res = self.backend.complete(system, prompt, schema, max_tokens=max_tokens, cache=True)
+                text = clean_model_text(res["text"])
+                if not text:
+                    raise ModelError("model vrátil prázdný text")
+                return {"text": text, "summary": (res.get("summary") or "").strip()}
+            except ModelError as e:
+                rescued = to_sentence_end(clean_model_text(getattr(e, "partial", "")))
+                if len(rescued.split()) >= min_words:
+                    self.log(f"  ⚠ {e} – beru napsaný text bez opakování ({len(rescued.split())} slov)")
+                    return {"text": rescued, "summary": ""}
+                if attempt == CHAPTER_TRIES:
+                    raise BookError(f"{CHAPTER_TRIES}× neúplná odpověď modelu: {e}") from e
+                # neúplná / useknutá odpověď (hlavně menší modely v Ollamě) – další pokus většinou vyjde
+                self.log(f"  ⚠ odpověď modelu nebyla celá ({e}), píšu kapitolu {idx + 1} znovu "
+                         f"(pokus {attempt + 1} z {CHAPTER_TRIES})…")
+                restart()
+
+    def _summary(self, text: str, project: dict, idx: int, engine) -> str:
+        """Shrnutí kapitoly zvlášť (když ho model nevrátil) – pro navázání dalších kapitol."""
+        fallback = project["outline"]["chapters"][idx].get("summary") or project["outline"]["chapters"][idx]["title"]
+        saved = getattr(engine, "on_partial", None) if engine is not None else None
+        if engine is not None:
+            engine.on_partial = None
+        try:
+            res = self.backend.complete(
+                f"Jsi redaktor. Piš v jazyce: {self.language}.",
+                "Shrň tuto kapitolu knihy ve 4–6 větách: co se stalo, kdo co ví, v jakém stavu postavy končí.\n\n"
+                + text[-20000:], SUMMARY_SCHEMA, max_tokens=1500)
+            return (res.get("summary") or "").strip() or fallback
+        except ModelError:
+            return fallback
+        finally:
+            if engine is not None:
+                engine.on_partial = saved
 
 
 def pending_chapters(project: dict) -> list[int]:
