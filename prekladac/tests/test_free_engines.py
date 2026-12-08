@@ -651,3 +651,32 @@ def test_ollama_unload_frees_used_models(monkeypatch):
     free_engines.ollama_unload()
     assert calls == [("http://localhost:11434/api/generate", {"model": "gemma3:4b", "keep_alive": 0})]
     assert not free_engines.OLLAMA_USED
+
+
+def test_ollama_pull_reports_progress(monkeypatch):
+    import free_engines
+
+    sent = []
+
+    def lines(url, data, **kw):
+        sent.append((url, data))
+        yield {"status": "pulling manifest"}
+        yield {"status": "pulling abc", "total": 200, "completed": 50}
+        yield {"status": "success"}
+
+    monkeypatch.setattr(free_engines, "http_json_lines", lines)
+    got = []
+    free_engines.ollama_pull("http://localhost:11434/", "aya-expanse:8b", lambda st, f: got.append((st, f)))
+    assert sent == [("http://localhost:11434/api/pull", {"model": "aya-expanse:8b", "stream": True})]
+    assert got == [("pulling manifest", None), ("pulling abc", 0.25), ("success", None)]
+
+
+def test_ollama_pull_error_and_recommended(monkeypatch):
+    import free_engines
+
+    monkeypatch.setattr(free_engines, "http_json_lines", lambda url, data, **kw: iter([{"error": "file does not exist"}]))
+    with pytest.raises(free_engines.EngineError, match="does not exist"):
+        free_engines.ollama_pull("http://x", "nic:1b", lambda *a: None)
+    assert "aya-expanse:8b" in [m for m, _, _ in free_engines.OllamaEngine.RECOMMENDED]
+    monkeypatch.setattr(free_engines, "http_json", lambda url, **kw: {"models": [{"name": "gemma3:4b"}]})
+    assert free_engines.ollama_models("http://x") == ["gemma3:4b"]

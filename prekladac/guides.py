@@ -87,7 +87,9 @@ Program před překladem vypíše odhad a na konci skutečnou cenu.""",
 
 NEJDŘÍV: zvládne to váš počítač?
   Model gemma3:12b má ke stažení asi 8 GB a potřebuje zhruba 12–16 GB paměti (ideálně grafickou kartu
-  s 12 GB a více). Na běžném notebooku použijte menší gemma3:4b (asi 3 GB). Bez grafické karty se
+  s 12 GB a více). S grafickou kartou 8 GB (např. RTX 3050/3060/4060) je nejlepší aya-expanse:8b
+  (asi 5 GB, dělaný pro mnoho jazyků včetně češtiny) – vejde se celý do grafické karty. Na běžném
+  notebooku použijte menší gemma3:4b (asi 3 GB). Bez grafické karty se
   překládá pomalu – kniha může trvat i hodiny. Pokud chcete jen překlad bez internetu a bez čekání,
   je jednodušší vestavěný „Offline v počítači“.
 
@@ -95,7 +97,8 @@ NEJDŘÍV: zvládne to váš počítač?
    Po instalaci běží na pozadí – ikona lamy vpravo dole u hodin. Když tam není, spusťte Ollama
    z nabídky Start.
 2. V příkazovém řádku (Win+R → cmd) stáhněte model:
-      ollama pull gemma3:12b        (nebo menší:  ollama pull gemma3:4b)
+      ollama pull gemma3:12b        (nebo:  ollama pull aya-expanse:8b  /  ollama pull gemma3:4b)
+   Jednodušší: tady v Nastavení → Ollama → 📥 Stáhnout model… – stáhne doporučený model bez příkazového řádku.
 3. Kontrola: příkaz  ollama list  vypíše stažené modely. V prohlížeči adresa
    http://localhost:11434 musí ukázat „Ollama is running“.
 4. Tady nechte v poli „Adresa“ http://localhost:11434, do pole „Model“ napište přesný název

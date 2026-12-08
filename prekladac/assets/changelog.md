@@ -60,6 +60,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🦙 Nový doporučený model pro Ollamu: **aya-expanse:8b** – dělaný pro mnoho jazyků včetně češtiny a celý se vejde do grafické karty s 8 GB (např. RTX 3050), takže děj knihy drží lépe než gemma3:4b a přitom je rychlý. Nastavení → Ollama → 📥 Stáhnout model… ukáže doporučené modely (gemma3:4b, aya-expanse:8b, gemma3:12b) s velikostí a radou, pro jakou grafickou kartu se hodí, stáhne vybraný model přímo do Ollamy s průběhem (bez příkazového řádku) a nastaví ho. Nabízí se i v Psaní knihy u výběru modelu.
 - ⏹ Zastavit funguje hned: při překladu i psaní knihy s Ollamou přeruší i rozepsanou odpověď modelu (dřív se čekalo na dokončení celého souboru nebo kapitoly), takže Ollama okamžitě přestane zatěžovat grafickou kartu a procesor. Nic se neztratí – hotové části překladu se ukládají po několika dávkách a příště se nepřekládají znovu; u knihy se ukládá i každá hotová část kapitoly a další „2. Napsat knihu“ na ni naváže.
 - ✕ Zavření programu během práce: program se zeptá, jestli práci zastavit; pak vše uloží, ukončí kreslení Stable Diffusion, Ollama hned uvolní model z grafické karty a paměti a program se opravdu ukončí (dřív v počítači ještě dlouho visel, než doběhla rozpracovaná dávka).
 **1.0.195 (8. 12. 2026)**

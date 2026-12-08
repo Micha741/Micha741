@@ -1117,7 +1117,7 @@ class BookPage(QtWidgets.QWidget):
             self.est.setText(str(e))
 
     MODEL_SUGGESTIONS = {"gemini": [GeminiEngine.DEFAULT_MODEL],
-                         "ollama": [OllamaEngine.DEFAULT_MODEL, "gemma3:4b"],
+                         "ollama": [OllamaEngine.DEFAULT_MODEL, "aya-expanse:8b", "gemma3:4b"],
                          "openai": ["deepseek-chat", "gpt-4o-mini", "mistral-large-latest"]}
     MODEL_NAMES = {"claude": "Claude", "gemini": "Gemini", "ollama": "Ollama", "openai": "služby"}
 
@@ -1981,6 +1981,12 @@ class SettingsPage(QtWidgets.QWidget):
             w.editingFinished.connect(apply)
             if key in inputs.URL_KEYS:
                 w.setToolTip("http:// nebo https:// se doplní samo (v domácí síti http, jinak https).")
+        if (name, key) == ("ollama", "model"):
+            b = QtWidgets.QPushButton("📥 Stáhnout model…")
+            b.setToolTip("Doporučené modely (např. aya-expanse:8b) – stáhne je přímo do Ollamy, bez příkazového řádku")
+            b.clicked.connect(lambda _c=False, e=w: self.ollama_download(e))
+            g.addWidget(b, r, 1)
+            r += 1
         check = inputs.CHECK.get((name, key))
         if check is not None:
             warn = label("", "Hint")
@@ -1996,6 +2002,84 @@ class SettingsPage(QtWidgets.QWidget):
             show(w.text())
             r += 1
         return r
+
+    def ollama_download(self, model_edit: QtWidgets.QLineEdit):
+        """Výběr doporučeného modelu a jeho stažení do Ollamy (s průběhem); po stažení se nastaví jako model."""
+        from free_engines import ollama_models, ollama_pull
+
+        url = (self.fields["ollama"]["url"].text().strip() or "http://localhost:11434")
+        try:
+            have = set(ollama_models(url))
+        except Exception as e:  # noqa: BLE001
+            QtWidgets.QMessageBox.warning(self, "Ollama", f"{e}\n\nNejdřív nainstalujte a spusťte Ollamu "
+                                                          "(📘 Návod).")
+            return
+        dlg = QtWidgets.QDialog(self)
+        dlg.setWindowTitle("Stáhnout model do Ollamy")
+        lay = QtWidgets.QVBoxLayout(dlg)
+        lay.addWidget(label("Vyberte model. Program ho stáhne do Ollamy a nastaví jako model pro překlad i psaní "
+                            "knihy. Stahování trvá podle rychlosti internetu i desítky minut."))
+        group = QtWidgets.QButtonGroup(dlg)
+        for i, (name, size, note) in enumerate(OllamaEngine.RECOMMENDED):
+            inst = name in have or f"{name}:latest" in have
+            rb = QtWidgets.QRadioButton(f"{name}  ({size}){' – ✓ už staženo' if inst else ''}")
+            rb.setProperty("model", name)
+            group.addButton(rb, i)
+            lay.addWidget(rb)
+            lay.addWidget(label(note, "Hint"))
+            if name == "aya-expanse:8b":  # doporučený pro grafické karty s 8 GB
+                rb.setChecked(True)
+        status = label("", "Hint")
+        bar = QtWidgets.QProgressBar()
+        bar.setRange(0, 1000)
+        bar.hide()
+        lay.addWidget(status)
+        lay.addWidget(bar)
+        bb = QtWidgets.QDialogButtonBox()
+        b_go = bb.addButton("📥 Stáhnout a použít", QtWidgets.QDialogButtonBox.AcceptRole)
+        b_close = bb.addButton("Zavřít", QtWidgets.QDialogButtonBox.RejectRole)
+        lay.addWidget(bb)
+        cancel = threading.Event()
+        b_close.clicked.connect(lambda: (cancel.set(), dlg.reject()))
+        dlg.rejected.connect(cancel.set)
+
+        def go():
+            rb = group.checkedButton()
+            if rb is None:
+                return
+            model = rb.property("model")
+            b_go.setEnabled(False)
+            bar.show()
+            status.setText(f"Stahuji {model}…")
+
+            def prog(st, f):
+                def show():
+                    if f is None:
+                        bar.setRange(0, 0)
+                    else:
+                        bar.setRange(0, 1000)
+                        bar.setValue(int(f * 1000))
+                    status.setText(f"{model}: {st}" + (f" – {int(f * 100)} %" if f is not None else ""))
+                bridge().later(show)
+
+            def done(_res, err):
+                b_go.setEnabled(True)
+                bar.setRange(0, 1000)
+                if err is not None:
+                    if not cancel.is_set():
+                        status.setText(f"✗ {err}")
+                    return
+                bar.setValue(1000)
+                model_edit.setText(model)
+                self.win.cfg["engines"].setdefault("ollama", {})["model"] = model
+                self.win.save_cfg()
+                status.setText(f"✓ {model} je stažený a nastavený. Zkontrolujte ho tlačítkem ✔ Otestovat.")
+
+            run_bg(lambda: ollama_pull(url, model, prog, cancel), done, owner=dlg)
+
+        b_go.clicked.connect(go)
+        dlg.resize(560, dlg.sizeHint().height())
+        dlg.exec()
 
     def collect(self):
         import inputs

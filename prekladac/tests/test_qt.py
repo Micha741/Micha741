@@ -2158,3 +2158,33 @@ def test_close_while_working_asks_and_stops_everything(qapp, monkeypatch):
     monkeypatch.setattr(free_engines, "ollama_unload", lambda: unloaded.append(1))
     assert not w.close() and w.isVisible() and not w.book.cancel.is_set()   # „Ne“ = pracuje dál
     assert w.close() and w.book.cancel.is_set() and w.translate.cancel.is_set() and unloaded
+
+
+def test_ollama_download_dialog(qapp, monkeypatch):
+    """Nastavení → Ollama → 📥 Stáhnout model…: stáhne vybraný model a nastaví ho."""
+    import free_engines
+    import qt_main
+
+    w = qt_main.MainWindow()
+    monkeypatch.setattr(free_engines, "ollama_models", lambda url: ["gemma3:4b"])
+    monkeypatch.setattr(free_engines, "ollama_pull", lambda url, m, prog, cancel=None: prog("success", None))
+    seen = {}
+
+    def run(dlg):
+        texts = [b.text() for b in dlg.findChildren(QtWidgets.QRadioButton)]
+        seen["texts"] = texts
+        go = next(b for b in dlg.findChildren(QtWidgets.QPushButton) if "Stáhnout a použít" in b.text())
+        go.click()
+        for _ in range(50):
+            qapp.processEvents()
+            if w.cfg["engines"].get("ollama", {}).get("model") == "aya-expanse:8b":
+                break
+            import time
+            time.sleep(0.02)
+        dlg.reject()
+
+    monkeypatch.setattr(QtWidgets.QDialog, "exec", lambda dlg: run(dlg))
+    w.settings.ollama_download(w.settings.fields["ollama"]["model"])
+    assert any("gemma3:4b" in t and "už staženo" in t for t in seen["texts"])
+    assert w.settings.fields["ollama"]["model"].text() == "aya-expanse:8b"
+    assert w.cfg["engines"]["ollama"]["model"] == "aya-expanse:8b"
