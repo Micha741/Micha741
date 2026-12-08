@@ -60,6 +60,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.190 (8. 12. 2026)**
 - 📚 Psaní knihy s Ollamou po částech: delší kapitolu (např. 3000 slov) píše program ve 2–3 navazujících částech po ~1000 slovech – i menší model (gemma3:4b) tak napíše kapitolu v nastavené délce, místo aby ji zkrátil na polovinu. V záznamu je „část 1 z 3 hotová“.
 - 🔁 Zacyklený model se pozná hned: když Ollama začne opakovat stejné věty, program ji do pár vteřin zastaví (dřív čekal, až narazí na limit – to trvalo i desítky minut) a použije text, který model napsal před opakováním, zkrácený na poslední celou větu. Teprve když ho je málo, píše se znovu.
 
