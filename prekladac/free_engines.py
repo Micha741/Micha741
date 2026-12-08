@@ -763,6 +763,31 @@ def ollama_unload(timeout: float = 3) -> None:
     OLLAMA_USED.clear()
 
 
+def ollama_models(url: str) -> list[str]:
+    """Modely stažené v Ollamě (jako „ollama list“)."""
+    data = http_json(f"{url.rstrip('/')}/api/tags", service="Ollama", timeout=10, retries=0)
+    return [m.get("name", "") for m in data.get("models") or [] if m.get("name")]
+
+
+def ollama_pull(url: str, model: str, progress: Callable[[str, float | None], None],
+                cancel: threading.Event | None = None) -> None:
+    """Stáhne model do Ollamy (jako „ollama pull“); progress(stav, 0–1 nebo None)."""
+    stream = http_json_lines(f"{url.rstrip('/')}/api/pull", {"model": model, "stream": True}, timeout=600,
+                             service="Ollama", cancel=cancel)
+    try:
+        for chunk in stream:
+            if chunk.get("error"):
+                raise EngineError(f"Ollama: {chunk['error']}")
+            total, done = chunk.get("total") or 0, chunk.get("completed") or 0
+            progress(str(chunk.get("status") or ""), done / total if total else None)
+            if chunk.get("status") == "success":
+                return
+    finally:
+        close = getattr(stream, "close", None)
+        if close is not None:
+            close()
+
+
 def ollama_load(url: str, model: str) -> str:
     """Kolik modelu má Ollama na grafické kartě a kolik na procesoru (jako „ollama ps“) – věta do záznamu."""
     try:
@@ -926,6 +951,16 @@ class OllamaEngine(_LLMEngine):
             return max(500, int(batch))
         m = re.search(r"(\d+(?:\.\d+)?)b\b", model.lower())
         return 2000 if m and float(m.group(1)) >= 10 else 4000
+
+    # doporučené modely (název, velikost ke stažení, popis) – Nastavení → Ollama → 📥 Stáhnout model…
+    RECOMMENDED = [
+        ("gemma3:4b", "3,3 GB", "Malý a rychlý – celý se vejde i do grafické karty se 6 GB. Čeština dobrá, "
+                                "u knih ale děj drží slaběji."),
+        ("aya-expanse:8b", "5,1 GB", "Dělaný pro mnoho jazyků včetně češtiny. Celý se vejde do grafické karty "
+                                     "s 8 GB (např. RTX 3050/3060/4060) – děj knihy drží lépe než gemma3:4b."),
+        ("gemma3:12b", "8,1 GB", "Nejlepší čeština a děj, ale potřebuje grafickou kartu s 12 GB a víc – "
+                                 "s 8 GB běží napůl na procesoru a je pomalý."),
+    ]
 
     RECOVER_TRIES = 4      # kolikrát po výpadku zkusit dávku znovu
     RECOVER_WAIT = 600     # jak dlouho (s) čekat, než se Ollama znovu rozběhne

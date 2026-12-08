@@ -365,6 +365,8 @@ class PartsBackend:
     def complete(self, system, user, schema, max_tokens, cache=False):
         self.prompts.append(user)
         self.schemas.append(sorted(schema["properties"]))
+        if "facts" in schema["properties"]:
+            return {"facts": "- Petr: rybář, bratr Anny"}
         if "summary" in schema["properties"] and "text" not in schema["properties"]:
             return {"summary": "Shrnutí zvlášť."}
         m = re.search(r"ČÁST (\d) z (\d)", user)
@@ -435,6 +437,31 @@ def test_stop_keeps_finished_parts_and_resumes(tmp_path, monkeypatch):
     w2 = bw.BookWriter(be2, "čeština", log=msgs.append)
     monkeypatch.setattr(w2, "_part_words", lambda: 1000)
     w2.write(saved, path)
-    assert len(be2.prompts) == 1 and "ČÁST 3 z 3" in be2.prompts[0]      # píše jen chybějící 3. část
+    assert "ČÁST 3 z 3" in be2.prompts[0] and not any("ČÁST 1 z 3" in p for p in be2.prompts)  # jen 3. část
     assert "draft" not in saved and saved["chapters"][0]["text"].startswith("p1w0.")
     assert any("navazuji" in m for m in msgs)
+
+
+def test_ollama_keeps_story_facts_and_reminder(tmp_path, monkeypatch):
+    """Ollama: po kapitole se doplní seznam postav a faktů; další kapitola ho dostane a na konci zadání má
+    připomenutí (předchozí kapitola, tato a další podle osnovy); shrnutí podrobnější."""
+    be = PartsBackend()
+    w = bw.BookWriter(be, "čeština", log=lambda m: None)
+    monkeypatch.setattr(w, "_part_words", lambda: 1000)
+    proj = {"description": "x", "words": 900, "outline": {**OUTLINE, "chapters": OUTLINE["chapters"][:2]},
+            "chapters": []}
+    w.write(proj, tmp_path / "k.kniha.json")
+    assert proj["facts"] == "- Petr: rybář, bratr Anny"
+    ch2 = [p for p in be.prompts if "Napiš kapitolu 2" in p][0]
+    assert "POSTAVY A FAKTA" in ch2 and "bratr Anny" in ch2
+    tail = ch2.split("PŘIPOMENUTÍ")[1]
+    assert "Předchozí kapitola skončila takto" in tail and OUTLINE["chapters"][1]["title"] in tail
+    ch1 = [p for p in be.prompts if "Napiš kapitolu 1" in p][0]
+    assert "NEPIŠ" in ch1.split("PŘIPOMENUTÍ")[1]                   # další kapitolu jen naznačit
+    assert "8–10 vět" in w._chapter_system(proj)
+
+
+def test_claude_prompt_without_ollama_extras():
+    w = bw.BookWriter(PartsBackend(), "čeština", log=lambda m: None)
+    proj = {"description": "x", "words": 900, "outline": OUTLINE, "chapters": []}
+    assert "PŘIPOMENUTÍ" not in w._chapter_prompt(proj, 0) and "4–6 vět" in w._chapter_system(proj)
