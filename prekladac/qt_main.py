@@ -2179,6 +2179,11 @@ class SettingsPage(QtWidgets.QWidget):
         cg.addLayout(row, 2, 0, 1, 3)
         lay.addWidget(cal)
 
+        from qt_sd import SdBox
+
+        self.sd_box = SdBox(self.win)
+        lay.addWidget(self.sd_box)
+
         tes = QtWidgets.QGroupBox("Tesseract – čtení textu z obrázků a skenů (OCR)")
         tg = QtWidgets.QGridLayout(tes)
         self.tes_status = label("Zjišťuji…")

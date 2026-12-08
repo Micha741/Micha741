@@ -96,6 +96,29 @@ def model_label(cfg: dict | None = None) -> str:
     return Path(own).name if own else "sd-turbo (výchozí, rychlý)"
 
 
+def sd_status(cfg: dict | None = None) -> str:
+    """Stav pro Nastavení → Součásti: co je stažené (program pro grafickou kartu / procesor, model)."""
+    progs = []
+    for eng, name in (("sd-gpu", "grafická karta"), ("sd-cpu", "jen procesor")):
+        if sd_exe(eng):
+            try:
+                ver = (sd_dir() / eng / "verze.txt").read_text(encoding="utf-8").strip()
+            except OSError:
+                ver = ""
+            progs.append(f"{name} ✓" + (f" ({ver})" if ver else ""))
+        else:
+            progs.append(f"{name} – nestaženo")
+    m = model_path(cfg)
+    if m.is_file():
+        size = f"{m.stat().st_size / 1e9:.1f}".replace(".", ",")
+        model = f"{model_label(cfg)} ✓ ({size} GB)"
+    elif (cfg or {}).get("sd_model"):
+        model = f"{model_label(cfg)} – soubor nenalezen"
+    else:
+        model = f"{model_label(cfg)} – nestažený (několik GB, stáhne se jednou)"
+    return "Program: " + " · ".join(progs) + "\nModel: " + model
+
+
 def _urlopen(req, timeout):
     from free_engines import _is_cert_error, ssl_contexts
 
