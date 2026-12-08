@@ -409,6 +409,12 @@ def test_service(service: str, cfg: dict, lang: str) -> str:
     if out == sample:
         raise EngineError("Služba vrátila nepřeložený text.")
     result = f"Překlad textu: {out}"
+    if service == "ollama":
+        from free_engines import ollama_load
+
+        load = ollama_load(eng.url, eng.model)
+        if load:
+            result += "\n\n" + load
     if service == "microsoft" and sect.get("endpoint"):
         import tempfile
 

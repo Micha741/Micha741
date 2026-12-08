@@ -60,6 +60,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🦙 Využití grafické karty přímo v programu (bez příkazového řádku): při překladu i psaní knihy s Ollamou se po první odpovědi v záznamu objeví např. „🦙 gemma3:12b: 51 % na grafické kartě, 49 % na procesoru (zabírá 9,2 GB)“ i s radou, co pomůže. Totéž ukáže Nastavení → Ollama → ✔ Otestovat.
 - 🦙 Ollama víc na grafické kartě: Nastavení → Ollama → Velikost dávky překladu (Automaticky / Velká / Střední / Malá). Menší dávka potřebuje menší pracovní paměť modelu, takže se do grafické karty vejde větší část modelu a překlad je rychlejší; automaticky dostane větší model (např. gemma3:12b) střední dávku. Pracovní paměť se navíc mezi dávkami nemění, takže Ollama model zbytečně nenačítá znovu.
 - 🦙 Ollama s větším modelem (např. gemma3:12b) už nekončí chybou „služba neodpovídá (timed out)“: odpověď se čte vždy po kouscích, takže dokud model píše, čekání nevyprší – i když je pomalý, protože se nevejde celý do grafické karty (třeba u osnovy knihy). Když Ollama opravdu 30 minut nic nenapíše, hláška poradí menší model místo kontroly internetu.
 

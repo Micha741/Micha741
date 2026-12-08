@@ -588,3 +588,28 @@ def test_ollama_batch_size_and_context(monkeypatch):
     import app
     fields = dict((f[0], f) for f in app.SERVICES["ollama"][1])
     assert fields["batch"][3] == "auto" and ("2000", "Střední (asi 2000 znaků)") in fields["batch"][4]
+
+
+def test_ollama_shows_gpu_share_in_log(monkeypatch):
+    """Po první odpovědi napíše Ollama do záznamu, kolik modelu běží na grafice (jako „ollama ps“)."""
+    def http(url, **kw):
+        assert url.endswith("/api/ps")
+        return {"models": [{"name": "gemma3:12b", "model": "gemma3:12b", "size": 9_200_000_000,
+                            "size_vram": 4_700_000_000}]}
+
+    monkeypatch.setattr(fe, "http_json", http)
+    monkeypatch.setattr(fe, "http_json_lines",
+                        lambda url, data, **kw: iter([{"message": {"content": '{"translations": ["Ahoj"]}'},
+                                                       "done": True}]))
+    msgs = []
+    eng = fe.OllamaEngine("čeština", model="gemma3:12b")
+    tr = fe.EngineTranslator(eng, log=msgs.append)
+    assert tr.translate_segments(["Hello"], markup=False) == ["Ahoj"]
+    tr.translate_segments(["Hello"], markup=False)
+    gpu = [m for m in msgs if "grafické kartě" in m]
+    assert len(gpu) == 1 and "51 % na grafické kartě, 49 % na procesoru" in gpu[0] and "9,2 GB" in gpu[0]
+    assert "menší dávka" in gpu[0]
+    monkeypatch.setattr(fe, "http_json", lambda url, **kw: {"models": [
+        {"name": "gemma3:4b", "size": 4_000_000_000, "size_vram": 4_000_000_000}]})
+    assert "100 % na grafické kartě" in fe.ollama_load("http://x", "gemma3:4b")
+    assert fe.ollama_load("http://x", "jiny:model") == ""

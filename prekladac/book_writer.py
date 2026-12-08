@@ -341,6 +341,8 @@ class BookWriter:
         system = self._chapter_system(project)
         engine = getattr(self.backend, "engine", None)
         live = engine is not None and hasattr(engine, "on_partial")  # Ollama: průběh i uvnitř kapitoly
+        if engine is not None and hasattr(engine, "on_log") and engine.on_log is None:
+            engine.on_log = self.log  # Ollama: kolik modelu běží na grafické kartě
         try:
             return self._write_chapters(project, project_path, progress, chapters, system, engine if live else None)
         finally:
