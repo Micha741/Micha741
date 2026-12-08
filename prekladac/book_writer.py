@@ -53,6 +53,9 @@ PART_SCHEMA = {"type": "object", "properties": {"text": {"type": "string"}}, "re
 SUMMARY_SCHEMA = {"type": "object", "properties": {"summary": {"type": "string"}}, "required": ["summary"],
                   "additionalProperties": False}
 TAIL_WORDS = 1200  # kolik slov konce předchozí kapitoly dostane model pro plynulé navázání
+FACTS_SCHEMA = {"type": "object", "properties": {"facts": {"type": "string"}}, "required": ["facts"],
+                "additionalProperties": False}
+FACTS_CHARS = 3000  # seznam postav a faktů (Ollama) – nejvýš tolik znaků, ať nezabírá kontext
 
 
 def clean_model_text(text: str) -> str:
@@ -287,8 +290,8 @@ class BookWriter:
             "vnitřní prožitky postav. Drž se osnovy, jmen a povah postav; neprozrazuj předčasně, co se stane "
             "v pozdějších kapitolách. Neopakuj stále stejné obraty. "
             "Text kapitoly piš jako souvislou prózu v odstavcích oddělených prázdným řádkem, bez nadpisu "
-            "kapitoly, bez Markdownu a bez komentářů pro autora. Kromě textu vrať i stručné shrnutí kapitoly "
-            "(4–6 vět: co se stalo, kdo co ví, v jakém stavu postavy končí) – slouží k navázání dalších kapitol."
+            "kapitoly, bez Markdownu a bez komentářů pro autora. Kromě textu vrať i " + self._summary_rule()
+            + " – slouží k navázání dalších kapitol."
         )
         if project.get("style"):
             text += f"\n\nŽánr a styl: {project['style']}"
@@ -296,11 +299,21 @@ class BookWriter:
         text += "\n\nOSNOVA KNIHY:\n" + outline_to_text(o)
         return text
 
+    def _summary_rule(self) -> str:
+        """Jak podrobné shrnutí kapitoly: menší model v počítači (Ollama) potřebuje víc, aby neztrácel děj."""
+        if self._part_words():
+            return ("podrobné shrnutí kapitoly (8–10 vět: co se stalo, kdo co ví a co komu řekl nebo slíbil, kde "
+                    "a v jakém stavu postavy končí, které dějové linky zůstaly otevřené)")
+        return "stručné shrnutí kapitoly (4–6 vět: co se stalo, kdo co ví, v jakém stavu postavy končí)"
+
     def _chapter_prompt(self, project: dict, idx: int, part: tuple[int, int, int] | None = None,
                         written: str = "") -> str:
         chapters = project["outline"]["chapters"]
         done = project["chapters"][:idx]  # přeskočená kapitola se dopisuje až na konci – jen to, co bylo před ní
         parts = []
+        if project.get("facts"):
+            parts.append("POSTAVY A FAKTA DOSAVADNÍHO DĚJE (drž se jich – jména, vztahy, kdo co ví):\n"
+                         + project["facts"].strip() + "\n")
         if done:
             parts.append("CO SE STALO V PŘEDCHOZÍCH KAPITOLÁCH:")
             parts += [f"{i}. {c['summary']}" for i, c in enumerate(done, 1)]
@@ -335,6 +348,19 @@ class BookWriter:
                 parts.append("\nUŽ NAPSANÝ ZAČÁTEK TÉTO KAPITOLY:\n" + written[-12000:])
         if idx == len(chapters) - 1 and last_part:
             parts.append("Je to poslední kapitola – příběh uzavři.")
+        if self._part_words():
+            # menší model se nejvíc řídí koncem zadání – to nejdůležitější ještě jednou na konec
+            rem = ["\nPŘIPOMENUTÍ (nejdůležitější pro tuto kapitolu):"]
+            if done and done[-1].get("summary"):
+                rem.append(f"- Předchozí kapitola skončila takto: {done[-1]['summary']}")
+            rem.append(f"- Tato kapitola {idx + 1} („{ch['title']}“) má podle osnovy: "
+                       f"{ch.get('summary') or ch['title']}")
+            if idx + 1 < len(chapters):
+                nxt = chapters[idx + 1]
+                rem.append(f"- Další kapitola („{nxt['title']}“) bude o: {nxt.get('summary') or nxt['title']} – "
+                           "to ještě NEPIŠ, jen k tomu děj směřuj.")
+            rem.append("- Zachovej jména, povahy a vztahy postav i to, co už se stalo; nic si neprotiřeč.")
+            parts += rem
         return "\n".join(parts)
 
     def write(self, project: dict, project_path: Path, progress: Callable[[float], None] = lambda f: None) -> dict:
@@ -365,6 +391,8 @@ class BookWriter:
                 ch = {"text": "", "summary": chapters[idx].get("summary") or chapters[idx]["title"], "pending": True}
             project.pop("draft", None)
             project["chapters"].append(ch)
+            if not ch.get("pending"):
+                self._update_facts(project, idx, engine)
             save_project(project_path, project)
             if not ch.get("pending"):
                 self.log(f"  ✓ hotovo ({len(ch['text'].split()):,} slov) – {self.backend.cost_summary()}"
@@ -381,6 +409,7 @@ class BookWriter:
                 failed.append(idx + 1)
                 continue
             project.pop("draft", None)
+            self._update_facts(project, idx, engine)
             save_project(project_path, project)
             self.log(f"  ✓ hotovo ({len(project['chapters'][idx]['text'].split()):,} slov)".replace(",", " "))
         if failed:
@@ -493,6 +522,35 @@ class BookWriter:
                          f"(pokus {attempt + 1} z {CHAPTER_TRIES})…")
                 restart()
 
+    def _update_facts(self, project: dict, idx: int, engine) -> None:
+        """Ollama: po kapitole doplní seznam postav a faktů (kdo je kdo, vztahy, co kdo ví, předměty, místa) –
+        dostane ho každá další kapitola, aby menší model nezapomínal jména a souvislosti."""
+        if not self._part_words():
+            return
+        saved = getattr(engine, "on_partial", None) if engine is not None else None
+        if engine is not None:
+            engine.on_partial = None
+        old = (project.get("facts") or "").strip()
+        try:
+            res = self.backend.complete(
+                f"Jsi pečlivý redaktor knihy. Piš v jazyce: {self.language}.",
+                "Veď stručný seznam postav a faktů knihy, aby se v dalších kapitolách nic nepopletlo. Uprav "
+                "dosavadní seznam podle nové kapitoly: postavy (jméno, kdo to je, vztahy, kde je a v jakém stavu, "
+                "co ví), důležité předměty, místa, sliby a nevyřešené dějové linky. Jen fakta, krátké řádky "
+                "s pomlčkou, nejvýš asi 250 slov; vyřazené nebo vyřešené věci zkrať.\n\n"
+                f"DOSAVADNÍ SEZNAM:\n{old or '(zatím prázdný)'}\n\n"
+                f"KAPITOLA {idx + 1}:\n" + project["chapters"][idx]["text"][-20000:],
+                FACTS_SCHEMA, max_tokens=1500)
+            facts = (res.get("facts") or "").strip()
+            if facts:
+                project["facts"] = facts[:FACTS_CHARS]
+                self.log("  📋 seznam postav a faktů doplněn")
+        except ModelError:
+            pass  # jen pomůcka – psaní pokračuje i bez ní
+        finally:
+            if engine is not None:
+                engine.on_partial = saved
+
     def _summary(self, text: str, project: dict, idx: int, engine) -> str:
         """Shrnutí kapitoly zvlášť (když ho model nevrátil) – pro navázání dalších kapitol."""
         fallback = project["outline"]["chapters"][idx].get("summary") or project["outline"]["chapters"][idx]["title"]
@@ -502,7 +560,7 @@ class BookWriter:
         try:
             res = self.backend.complete(
                 f"Jsi redaktor. Piš v jazyce: {self.language}.",
-                "Shrň tuto kapitolu knihy ve 4–6 větách: co se stalo, kdo co ví, v jakém stavu postavy končí.\n\n"
+                f"Napiš {self._summary_rule()} této kapitoly knihy.\n\n"
                 + text[-20000:], SUMMARY_SCHEMA, max_tokens=1500)
             return (res.get("summary") or "").strip() or fallback
         except ModelError:
