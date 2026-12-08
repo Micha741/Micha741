@@ -692,9 +692,16 @@ def http_json_lines(url: str, data: dict, timeout: float = 600, service: str = "
                 if line.strip():
                     yield json.loads(line)
     except urllib.error.HTTPError as e:
-        raise EngineError(f"{service}: chyba HTTP {e.code}: {e.read()[:300].decode('utf-8', 'replace')}") from e
+        body = _clean_body(e.read().decode("utf-8", errors="replace"))
+        if e.code == 404:
+            raise EngineError(f"{service}: adresa nebo model nenalezen (HTTP 404). {body}") from e
+        if e.code in (500, 502, 503, 504, 529):
+            raise EngineError(f"{service}: služba je přetížená nebo mimo provoz (HTTP {e.code}). {body}") from e
+        raise EngineError(f"{service}: chyba HTTP {e.code}: {body}") from e
     except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
-        raise EngineError(f"{service}: spojení selhalo ({getattr(e, 'reason', e)}). Běží {service}?") from e
+        if _is_refused(e):  # Ollama neběží – stejná srozumitelná hláška jako u http_json
+            raise _refused_error(url, service) from e
+        raise EngineError(f"{service}: služba neodpovídá ({getattr(e, 'reason', e)}).") from e
 
 
 def gemini_overloaded(e: Exception) -> bool:
@@ -867,12 +874,17 @@ class OllamaEngine(_LLMEngine):
                          {"role": "user", "content": "".join(p.get("text", "") for p in user_parts)}],
         }
         try:
-            if self.on_partial is not None:
-                data = self._chat_stream(body, self.expect_chars or max(400, len(body["messages"][1]["content"])))
-            else:
-                data = http_json(f"{self.url}/api/chat", data=body, service="Ollama", timeout=1800, retries=1)
+            # vždy po kouscích: pomalý model (větší, než se vejde do grafiky) píše i desítky minut – dokud chodí
+            # text, čekání nevyprší; navíc se hned pozná zacyklení
+            data = self._chat_stream(body, self.expect_chars or max(400, len(body["messages"][1]["content"])))
         except EngineError as e:
             msg = str(e)
+            if "timed out" in msg or "vypršel" in msg:
+                raise EngineError(
+                    f"Ollama neodpověděla ani za 30 minut – model „{self.model}“ je na tento počítač nejspíš příliš "
+                    "velký (nevejde se celý do grafické karty a počítá ho procesor). Zkuste menší model, např. "
+                    "gemma3:4b (Nastavení → Ollama → Model), nebo zavřete jiné programy, které používají grafiku "
+                    "(i kreslení Stable Diffusion). Ověřit jde příkazem  ollama ps  (sloupec PROCESSOR).") from e
             if any(k in msg for k in ("10054", "vynuceně ukončeno", "reset by peer", "RemoteDisconnected",
                                       "ukončil spojení")):
                 # Ollama běží, ale během načítání modelu spadla – skoro vždy nedostatek paměti

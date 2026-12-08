@@ -60,6 +60,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🦙 Ollama s větším modelem (např. gemma3:12b) už nekončí chybou „služba neodpovídá (timed out)“: odpověď se čte vždy po kouscích, takže dokud model píše, čekání nevyprší – i když je pomalý, protože se nevejde celý do grafické karty (třeba u osnovy knihy). Když Ollama opravdu 30 minut nic nenapíše, hláška poradí menší model místo kontroly internetu.
 
 **1.0.190 (8. 12. 2026)**
 - 📚 Psaní knihy s Ollamou po částech: delší kapitolu (např. 3000 slov) píše program ve 2–3 navazujících částech po ~1000 slovech – i menší model (gemma3:4b) tak napíše kapitolu v nastavené délce, místo aby ji zkrátil na polovinu. V záznamu je „část 1 z 3 hotová“.

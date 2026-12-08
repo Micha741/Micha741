@@ -11,9 +11,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import free_engines as fe  # noqa: E402
 from free_engines import (  # noqa: E402
+
+
     BadResponse, DeepLEngine, EngineError, EngineTranslator, GeminiEngine, GoogleFreeEngine, LibreTranslateEngine,
     MicrosoftEngine, OllamaEngine, Pipeline, protect_tags, restore_tags, text_to_paragraphs,
 )
+
+
+@pytest.fixture(autouse=True)
+def _ollama_stream_via_http_json(monkeypatch):
+    """Ollama čte odpověď po kouscích (http_json_lines); testy s podvrženým http_json dostanou jeho odpověď."""
+    import free_engines
+
+    def lines(url, data, **kw):
+        yield dict(free_engines.http_json(url, data=data, service=kw.get("service", ""),
+                                          timeout=kw.get("timeout", 60)), done=True)
+
+    monkeypatch.setattr(free_engines, "http_json_lines", lines)
 
 
 class FakeHTTP:
@@ -536,3 +550,19 @@ def test_ollama_stream_stops_looping_model(monkeypatch):
         eng._complete_once("sys", [{"text": "x"}], {"type": "object"}, max_tokens=2000)
     assert closed and sent[0] < 100
     assert e.value.partial.startswith("Věta 0 o moři.") and "Vlny šuměly" in e.value.partial
+
+
+def test_ollama_slow_model_timeout_is_explained(monkeypatch):
+    """Pomalý velký model: hláška radí menší model, ne „internet“; dotaz jde vždy po kouscích (stream)."""
+    seen = []
+
+    def lines(url, data, **kw):
+        seen.append(data["stream"])
+        raise fe.EngineError("Ollama: služba neodpovídá (timed out).")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(fe, "http_json_lines", lines)
+    eng = fe.OllamaEngine("čeština", model="gemma3:12b")
+    with pytest.raises(fe.EngineError) as e:
+        eng._complete_json("s", [{"text": "x"}], {"type": "object"})
+    assert seen == [True] and "gemma3:4b" in str(e.value) and "internet" not in str(e.value)
