@@ -763,6 +763,31 @@ def ollama_unload(timeout: float = 3) -> None:
     OLLAMA_USED.clear()
 
 
+def physical_cores() -> int:
+    """Počet fyzických jader procesoru (Ollama počítá na fyzických jádrech, ne na vláknech)."""
+    n = os.cpu_count() or 1
+    if sys.platform != "win32":
+        return n
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        k32 = ctypes.windll.kernel32
+        size = wintypes.DWORD(0)
+        k32.GetLogicalProcessorInformation(None, ctypes.byref(size))
+        buf = ctypes.create_string_buffer(size.value)
+        if not size.value or not k32.GetLogicalProcessorInformation(buf, ctypes.byref(size)):
+            return n
+        ptr = ctypes.sizeof(ctypes.c_void_p)
+        entry = 32 if ptr == 8 else 24  # SYSTEM_LOGICAL_PROCESSOR_INFORMATION
+        raw = buf.raw
+        cores = sum(1 for off in range(0, size.value - entry + 1, entry)
+                    if int.from_bytes(raw[off + ptr:off + ptr + 4], "little") == 0)  # RelationProcessorCore
+        return cores if 0 < cores <= n else n
+    except Exception:  # noqa: BLE001 – jen odhad
+        return n
+
+
 def ollama_models(url: str) -> list[str]:
     """Modely stažené v Ollamě (jako „ollama list“)."""
     data = http_json(f"{url.rstrip('/')}/api/tags", service="Ollama", timeout=10, retries=0)
@@ -932,8 +957,16 @@ class OllamaEngine(_LLMEngine):
     BATCHES = {"auto": "Automaticky podle modelu", "4000": "Velká (asi 4000 znaků)",
                "2000": "Střední (asi 2000 znaků)", "1000": "Malá (asi 1000 znaků)"}
 
-    def __init__(self, target_lang: str, url: str = "", model: str = "", notes: str = "", batch: str = ""):
+    # kolik jader procesoru smí Ollama použít (num_thread) – část modelu, která se nevejde do grafické karty,
+    # počítá procesor; s volným jádrem zůstanou Windows a ostatní programy plynulé
+    THREADS = {"auto": "Automaticky (všechna jádra – nejrychlejší)",
+               "keep1": "Nechat jedno jádro volné pro Windows",
+               "1": "Jen jedno jádro (nejpomalejší, počítač nejvíc volný)"}
+
+    def __init__(self, target_lang: str, url: str = "", model: str = "", notes: str = "", batch: str = "",
+                 threads: str = ""):
         super().__init__(target_lang, notes)
+        self.num_thread = self.thread_count(threads)
         self.url = (url or "http://localhost:11434").rstrip("/")
         self.model = (model or self.DEFAULT_MODEL).strip()
         self._ctx = 0  # kontext posledního dotazu (num_ctx)
@@ -943,6 +976,18 @@ class OllamaEngine(_LLMEngine):
         self._ok = False  # už jednou odpověděla → výpadek uprostřed knihy je dočasný, počkat a pokračovat
         self.max_chars = self.batch_chars(self.model, batch)
         self.max_items = max(8, self.max_chars // 130)
+
+    @staticmethod
+    def thread_count(threads: str = "", cores: int | None = None) -> int | None:
+        """num_thread pro Ollamu, nebo None (automaticky = Ollama použije všechna jádra)."""
+        threads = str(threads or "auto")
+        if threads == "auto":
+            return None
+        if threads.isdigit():
+            return max(1, int(threads))
+        if threads == "keep1":
+            return max(1, (cores or physical_cores()) - 1)
+        return None
 
     @staticmethod
     def batch_chars(model: str, batch: str = "") -> int:
@@ -1015,6 +1060,8 @@ class OllamaEngine(_LLMEngine):
             num_ctx = self._ctx
         self._ctx = num_ctx
         options = {"temperature": 0.2 if temperature is None else temperature, "num_ctx": num_ctx}
+        if self.num_thread:
+            options["num_thread"] = self.num_thread
         if max_tokens:
             # odpověď se musí vejít do kontextu i se zadáním – jinak ji Ollama uprostřed usekne
             options["num_predict"] = max(512, min(max_tokens, options["num_ctx"] - chars // 3 - 256))
