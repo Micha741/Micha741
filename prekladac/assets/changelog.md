@@ -60,7 +60,9 @@
 # Historie verzí
 
 **Nová verze**
+**1.0.206 (9. 12. 2026)**
 - 🦙 Nastavení → Ollama → Procesor pro Ollamu: Automaticky (všechna jádra), Nechat jedno jádro volné pro Windows, nebo Jen jedno jádro. Když se model nevejde celý do grafické karty (např. gemma3:12b na 8 GB), počítá zbytek procesor a může vytížit všechna jádra – s volným jádrem zůstanou Windows a ostatní programy plynulé (psaní je o něco pomalejší). U modelu, který je celý na grafické kartě (např. aya-expanse:8b), procesor skoro nepracuje.
+
 **1.0.204 (9. 12. 2026)**
 - 🦙 Chyba Ollamy „prediction aborted, token repeat limit reached“ už nezastaví psaní ani překlad a neradí nesmyslně „Je stažený model?“: znamená, že se model zacyklil (opakoval stejný text) a Ollama ho sama zastavila. Program to teď bere jako zacyklení – u knihy použije, co model stihl napsat, nebo část zkusí znovu, u překladu dávku rozdělí na menší. Rada „Je stažený model?“ se ukáže jen tehdy, když model opravdu chybí.
 
