@@ -60,7 +60,9 @@
 # Historie verzí
 
 **Nová verze**
+**1.0.204 (9. 12. 2026)**
 - 🦙 Chyba Ollamy „prediction aborted, token repeat limit reached“ už nezastaví psaní ani překlad a neradí nesmyslně „Je stažený model?“: znamená, že se model zacyklil (opakoval stejný text) a Ollama ho sama zastavila. Program to teď bere jako zacyklení – u knihy použije, co model stihl napsat, nebo část zkusí znovu, u překladu dávku rozdělí na menší. Rada „Je stažený model?“ se ukáže jen tehdy, když model opravdu chybí.
+
 **1.0.202 (8. 12. 2026)**
 - 🖼 Stable Diffusion v Nastavení → Součásti, stejně jako Ollama: přehled, co je stažené (program pro grafickou kartu / procesor, model a jeho velikost), volba grafická karta / jen procesor, vlastní model (📂 Vlastní model… / ↺ Výchozí sd-turbo), 📥 Stáhnout a připravit (s průběhem a ⏹ Zastavit, přerušené stahování naváže), ✔ Otestovat (nakreslí zkušební obrázek, ukáže čas a na které grafické kartě kreslí) a 📂 Složka.
 
