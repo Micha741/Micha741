@@ -327,6 +327,35 @@ def test_gemini_switches_to_recommended_model(monkeypatch):
     assert GeminiEngine.DEFAULT_MODEL == "gemini-3.8-flash"
 
 
+def test_gemini_retries_with_more_room_when_thinking_used_the_limit(monkeypatch):
+    """Přemýšlení Gemini se počítá do limitu odpovědi – useknutá odpověď se zkusí znovu s vyšším limitem."""
+    import pytest
+
+    import free_engines
+    from free_engines import BadResponse, GeminiEngine
+    limits = []
+
+    def fake(url, data=None, **k):
+        limits.append(data["generationConfig"]["maxOutputTokens"])
+        if len(limits) == 1 or data["generationConfig"]["maxOutputTokens"] == 1:
+            return {"candidates": [{"finishReason": "MAX_TOKENS", "content": {"parts": []}}],
+                    "usageMetadata": {"thoughtsTokenCount": 16000}}
+        return {"candidates": [{"content": {"parts": [{"text": '{"ok": true}'}]}}], "usageMetadata": {}}
+    monkeypatch.setattr(free_engines, "http_json", fake)
+    e = GeminiEngine("cs", "key")
+    assert e._complete_json("s", [{"text": "t"}], {"type": "object"}, max_tokens=16000) == {"ok": True}
+    assert limits == [16000, 64000]
+    limits.clear()
+
+    def always_cut(url, data=None, **k):
+        limits.append(data["generationConfig"]["maxOutputTokens"])
+        return {"candidates": [{"finishReason": "MAX_TOKENS", "content": {"parts": []}}], "usageMetadata": {}}
+    monkeypatch.setattr(free_engines, "http_json", always_cut)
+    with pytest.raises(BadResponse, match="useknuta"):
+        e._complete_json("s", [{"text": "t"}], {"type": "object"}, max_tokens=16000)
+    assert limits == [16000, 64000, 65536]
+
+
 def test_openai_compat_caps_max_tokens_and_explains_402(monkeypatch):
     import free_engines
     from free_engines import EngineError, OpenAICompatEngine
