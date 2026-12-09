@@ -2228,3 +2228,49 @@ def test_settings_stable_diffusion_box(qapp, monkeypatch, tmp_path):
     box._test_dialog.reject()
     box.set_model("")
     assert "sd_model" not in w.cfg
+
+
+def test_pick_installed_ollama_model(qapp, monkeypatch):
+    """Nastavení → Ollama → 📋 Vybrat stažený…: model stažený příkazem (hf.co/…) jde vybrat a uloží se;
+    u Psaní knihy je v nabídce modelů."""
+    import free_engines
+    import qt_main
+
+    w = qt_main.MainWindow()
+    q3 = "hf.co/unsloth/gemma-3-12b-it-GGUF:Q3_K_M"
+    monkeypatch.setattr(free_engines, "ollama_models", lambda url: ["aya-expanse:8b", q3])
+    monkeypatch.setattr(qt_main.SettingsPage, "_exec_menu",
+                        staticmethod(lambda menu, pos: next(x for x in menu.actions() if x.text() == q3)))
+    edit = w.settings.fields["ollama"]["model"]
+    assert w.settings.ollama_pick_installed(edit) == q3
+    assert edit.text() == q3 and w.cfg["engines"]["ollama"]["model"] == q3
+
+    w.book._ollama_installed = None
+    w.book.show_model_row("ollama", q3)
+    import time
+    for _ in range(100):
+        qapp.processEvents()
+        items = [w.book.omodel.itemText(i) for i in range(w.book.omodel.count())]
+        if "aya-expanse:8b" in items and w.book._ollama_installed:
+            break
+        time.sleep(0.02)
+    assert q3 in items and "aya-expanse:8b" in items and w.book.omodel.currentText() == q3
+
+
+def test_work_panel_gpu_indicator(qapp, monkeypatch):
+    import gpu_monitor
+    import qt_main
+
+    monkeypatch.setattr(gpu_monitor, "status_line", lambda: "🦙 aya-expanse:8b 100 % GPU")
+    p = qt_main.WorkPanel()
+    p.set_busy(True)
+    p._hw_tick()
+    import time
+    for _ in range(100):
+        qapp.processEvents()
+        if p.hw.text():
+            break
+        time.sleep(0.02)
+    assert p.hw.text() == "🦙 aya-expanse:8b 100 % GPU" and not p.hw.isHidden()
+    p.set_busy(False)
+    assert p.hw.isHidden() and not p._hw_timer.isActive()

@@ -1461,6 +1461,7 @@ E += [
      "Nechať jedno jadro voľné pre Windows", "Einen Kern für Windows frei lassen"),
     ("Jen jedno jádro (nejpomalejší, počítač nejvíc volný)", "One core only (slowest, computer stays most responsive)",
      "Len jedno jadro (najpomalšie, počítač najviac voľný)", "Nur ein Kern (am langsamsten, Computer bleibt am freiesten)"),
+    ("📋 Vybrat stažený…", "📋 Pick downloaded…", "📋 Vybrať stiahnutý…", "📋 Heruntergeladenes wählen…"),
     ("◀ Předchozí", "◀ Previous", "◀ Predchádzajúca", "◀ Zurück"),
     ("Další ▶", "Next ▶", "Ďalšia ▶", "Weiter ▶"),
     ("↶ Zpět", "↶ Undo", "↶ Späť", "↶ Rückgängig"),
