@@ -1546,6 +1546,7 @@ E += [
     ('Ruština', 'Russian', 'Ruština', 'Russisch'),
     ('Portugalština', 'Portuguese', 'Portugalčina', 'Portugiesisch'),
     ('Nizozemština', 'Dutch', 'Holandčina', 'Niederländisch'),
+    ('   ⚠ AI popis nenapsala ({}) – kreslím přímo podle vašeho popisu', '   ⚠ The AI did not write the description ({}) – drawing straight from your description', '   ⚠ AI popis nenapísala ({}) – kreslím priamo podľa vášho popisu', '   ⚠ Die KI hat keine Beschreibung geschrieben ({}) – ich zeichne direkt nach Ihrer Beschreibung'),
     ("◀ Předchozí", "◀ Previous", "◀ Predchádzajúca", "◀ Zurück"),
     ("Další ▶", "Next ▶", "Ďalšia ▶", "Weiter ▶"),
     ("↶ Zpět", "↶ Undo", "↶ Späť", "↶ Rückgängig"),

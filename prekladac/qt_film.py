@@ -464,8 +464,18 @@ class AiDraw:
                 elif not prompt:
                     if wish:
                         self.append(tr("   🤖 popis podle vašeho přání a děje z knihy…"))
-                    prompt = (iai.gemini_scene_prompt(texts[k], proj, style, ctxs[k], wish) if kind == "gemini"
-                              else iai.scene_prompt(complete, texts[k], proj, style, ctxs[k], wish))
+                    if kind == "gemini":
+                        prompt = iai.gemini_scene_prompt(texts[k], proj, style, ctxs[k], wish)
+                    else:
+                        try:
+                            prompt = iai.scene_prompt(complete, texts[k], proj, style, ctxs[k], wish)
+                        except Exception as e:  # noqa: BLE001
+                            if not wish:
+                                raise
+                            # AI popis nenapsala – kreslí se přímo podle vlastního popisu
+                            self.append(tr("   ⚠ AI popis nenapsala ({}) – kreslím přímo podle vašeho popisu")
+                                        .format(e))
+                            prompt = iai.with_style(wish, style)
                     if kind == "sd":
                         self.append("   " + prompt)
                 data, ext = iai.draw(prompt, engine, cfg, self.append, self.cancel)

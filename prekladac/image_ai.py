@@ -464,7 +464,8 @@ def scene_prompt(complete, scene_text: str, project: dict, style: str, context: 
                if context.strip() else "")
             + f"CURRENT scene text to draw (may be Czech):\n{scene_text[:4000]}"
             + (f"\n\nReader's wish for this picture (may be Czech, follow it):\n{wish[:1500]}" if wish.strip() else ""))
-    res = complete(PROMPT_SYSTEM, user, PROMPT_SCHEMA, 600)
+    # s rezervou: novější modely (Gemini) nejdřív přemýšlejí a přemýšlení se počítá do limitu odpovědi
+    res = complete(PROMPT_SYSTEM, user, PROMPT_SCHEMA, 4000)
     prompt = (res or {}).get("prompt", "").strip()
     if not prompt:
         raise ImageError("AI nevrátila popis obrázku.")
