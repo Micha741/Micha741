@@ -856,6 +856,7 @@ class GeminiEngine(_LLMEngine):
     name = "Google Gemini"
     workers = 1  # bezplatná úroveň má nízký limit požadavků za minutu
     DEFAULT_MODEL = "gemini-3.8-flash"
+    MAX_OUTPUT = 65536  # nejdelší odpověď, kterou Gemini dovolí (i s přemýšlením)
 
     def __init__(self, target_lang: str, api_key: str, model: str = "", notes: str = ""):
         super().__init__(target_lang, notes)
@@ -875,14 +876,24 @@ class GeminiEngine(_LLMEngine):
             "contents": [{"role": "user", "parts": user_parts}],
             "generationConfig": config,
         }
-        data = self._generate(body)
-        cands = data.get("candidates") or []
-        if not cands:
-            raise BadResponse(f"Gemini nevrátil odpověď ({data.get('promptFeedback', '')})")
-        meta = data.get("usageMetadata", {})
-        self._add_usage(meta.get("promptTokenCount"), meta.get("candidatesTokenCount"))
-        if cands[0].get("finishReason") == "MAX_TOKENS":
-            raise BadResponse("Gemini: odpověď byla useknuta (příliš dlouhá)")
+        while True:
+            data = self._generate(body)
+            cands = data.get("candidates") or []
+            if not cands:
+                raise BadResponse(f"Gemini nevrátil odpověď ({data.get('promptFeedback', '')})")
+            meta = data.get("usageMetadata", {})
+            self._add_usage(meta.get("promptTokenCount"),
+                            (meta.get("candidatesTokenCount") or 0) + (meta.get("thoughtsTokenCount") or 0))
+            if cands[0].get("finishReason") != "MAX_TOKENS":
+                break
+            # Novější modely Gemini nejdřív „přemýšlejí“ a přemýšlení se počítá do limitu délky odpovědi –
+            # u dlouhého zadání (vlastní popis knihy, hodně kapitol) limit vyčerpá dřív, než napíše odpověď.
+            # Zkusit znovu s mnohem vyšším limitem (nejvýš 65 536, víc Gemini neumí).
+            cur = config.get("maxOutputTokens")
+            if not cur or cur >= self.MAX_OUTPUT:
+                raise BadResponse("Gemini: odpověď byla useknuta (příliš dlouhá) – zkuste kratší zadání "
+                                  "nebo méně kapitol najednou")
+            config["maxOutputTokens"] = min(self.MAX_OUTPUT, cur * 4)
         text = "".join(p.get("text", "") for p in cands[0].get("content", {}).get("parts", []))
         return json.loads(text)
 

@@ -59,9 +59,9 @@ class MediaPanel(QtWidgets.QWidget):
         top.addWidget(self.folder_label, 1)
         lay.addLayout(top)
 
-        self.table = QtWidgets.QTableWidget(0, 4)
+        self.table = QtWidgets.QTableWidget(0, 4 if self.audio else 5)
         self.table.setHorizontalHeaderLabels(["#", tr("Název kapitoly (dvojklikem upravíte)"), tr("Délka"),
-                                              tr("Soubor")])
+                                              tr("Soubor")] + ([] if self.audio else [tr("Úpravy")]))
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QtWidgets.QAbstractItemView.SingleSelection)
@@ -71,6 +71,8 @@ class MediaPanel(QtWidgets.QWidget):
         hh.setSectionResizeMode(2, QtWidgets.QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(3, QtWidgets.QHeaderView.Interactive)
         self.table.setColumnWidth(3, 160)
+        if not self.audio:
+            hh.setSectionResizeMode(4, QtWidgets.QHeaderView.ResizeToContents)
         self.table.setMinimumHeight(180)
         self.table.itemChanged.connect(self._title_edited)
         lay.addWidget(self.table, 1)
@@ -94,6 +96,13 @@ class MediaPanel(QtWidgets.QWidget):
             row.addWidget(b)
         row.addStretch(1)
         lay.addLayout(row)
+        self.editbox = None
+        if not self.audio:
+            from qt_video_edit import EditBox
+
+            self.editbox = EditBox(self)
+            lay.addWidget(self.editbox)
+            self.table.itemSelectionChanged.connect(self.editbox.show_track)
 
         form = QtWidgets.QFormLayout()
         self.book = QtWidgets.QLineEdit()
@@ -146,12 +155,15 @@ class MediaPanel(QtWidgets.QWidget):
         self.single = QtWidgets.QCheckBox(tr("vše do jednoho souboru (s kapitolami)"))
         eg.addWidget(self.single, 2, 0, 1, 3)
         self.burn = QtWidgets.QCheckBox(tr("vypálit titulky do obrazu (uvidí je každý přehrávač)"))
+        self.use_edits = QtWidgets.QCheckBox(tr("se střihem a úpravami (přechody, filtry, text, jazyky)"))
+        self.use_edits.setChecked(True)
         if not self.audio:
             eg.addWidget(self.burn, 3, 0, 1, 3)
+            eg.addWidget(self.use_edits, 5, 0, 1, 3)
         self.fmt.currentIndexChanged.connect(self._fmt_changed)
         self.b_export = QtWidgets.QPushButton(tr("📤 Uložit jako…"))
         self.b_export.clicked.connect(self.export)
-        eg.addWidget(self.b_export, 4, 2)
+        eg.addWidget(self.b_export, 6 if not self.audio else 4, 2)
         eg.setColumnStretch(1, 1)
         lay.addWidget(ebox)
         self.bar = QtWidgets.QProgressBar()
@@ -194,6 +206,8 @@ class MediaPanel(QtWidgets.QWidget):
         self.cover = media.mp3_cover(first.path) if first.path.suffix.lower() == ".mp3" else None
         self.cover_changed = False
         self._show_cover()
+        if self.editbox is not None:
+            self.editbox.load(folder)
         self.fill()
         self.log.clear()
         if not ffmpeg:
@@ -219,12 +233,24 @@ class MediaPanel(QtWidgets.QWidget):
                     it.setFlags(it.flags() & ~QtCore.Qt.ItemIsEditable)
                 self.table.setItem(r, c, it)
         self.table.blockSignals(False)
+        self.refresh_edit_column()
         if self.tracks:
             self.table.selectRow(min(select, len(self.tracks) - 1))
         total = sum(t.seconds for t in self.tracks)
         self.folder_label.setText(f"{self.folder} · " + tr("{} kapitol").format(len(self.tracks))
                                   + (f" · {media.fmt_time(total)}" if total else ""))
         self._update_buttons()
+
+    def refresh_edit_column(self):
+        if self.editbox is None:
+            return
+        self.table.blockSignals(True)
+        for r, t in enumerate(self.tracks[:self.table.rowCount()]):
+            it = QtWidgets.QTableWidgetItem(self.editbox.edit_for(t).summary())
+            it.setFlags(it.flags() & ~QtCore.Qt.ItemIsEditable)
+            it.setToolTip(tr("✂ oříznuto · 🎨 filtr · T text · 🔊 hlasitost · ⇢ přechod do další"))
+            self.table.setItem(r, 4, it)
+        self.table.blockSignals(False)
 
     def _title_edited(self, it: QtWidgets.QTableWidgetItem):
         if it.column() == 1 and 0 <= it.row() < len(self.tracks):
@@ -235,6 +261,8 @@ class MediaPanel(QtWidgets.QWidget):
         for b in (self.b_play, self.b_up, self.b_down, self.b_remove, self.b_redo, self.b_save, self.b_export):
             b.setEnabled(has)
         self.b_folder.setEnabled(not self.busy)
+        if self.editbox is not None:
+            self.editbox.show_track()
 
     def _fmt_changed(self, *_):
         key = self.fmt.currentData()
@@ -311,11 +339,13 @@ class MediaPanel(QtWidgets.QWidget):
         ff = film.ffmpeg_exe()
         self._busy(True)
 
-        def done(_files, err):
+        def done(files, err):
             self._busy(False)
             if err:
                 self.log.appendPlainText("✗ " + str(err))
                 return
+            if self.editbox is not None:  # úpravy patří k přejmenovaným souborům
+                self.editbox.save(folder, {t.path.name: f.name for t, f in zip(tracks, files)})
             self.log.appendPlainText(tr("✓ Změny jsou uložené."))
             self.load(folder)
 
@@ -343,6 +373,10 @@ class MediaPanel(QtWidgets.QWidget):
         tracks, titles = list(self.tracks), [t.title for t in self.tracks]
         single, q = self.single.isChecked(), self.quality.currentData()
         author, cover, burn = self.author.text().strip(), self.cover, self.burn.isChecked()
+        edited = (self.editbox is not None and self.use_edits.isChecked() and self.editbox.has_edits())
+        if edited:
+            edits, langs = self.editbox.edit_list(), list(self.editbox.langs)
+            main_lang, fade = self.editbox.main_language(), self.editbox.fade_ends.isChecked()
         if burn and not media.has_libass(ff):
             QtWidgets.QMessageBox.warning(self, tr("Titulky"), tr("Tento FFmpeg neumí vypálit titulky do obrazu."))
             return
@@ -351,6 +385,15 @@ class MediaPanel(QtWidgets.QWidget):
         prog = lambda f: bridge().later(lambda: self.bar.setValue(int(f * 1000)))  # noqa: E731
 
         def work():
+            if edited:
+                import video_edit as ve
+
+                kw = dict(height=q, burn=burn, main_lang=main_lang, langs=langs, log=self.append, progress=prog,
+                          cancel=self.cancel)
+                if single:
+                    out = out_dir / (ab.safe_name(book) + media.VIDEO_FORMATS[key][1])
+                    return [ve.export_edited(ff, tracks, titles, edits, out, key, book=book, fade_ends=fade, **kw)]
+                return ve.export_edited_parts(ff, tracks, titles, edits, out_dir, key, **kw)
             if self.audio:
                 return media.export_audio(ff, tracks, titles, out_dir, key, q, single, book, author, cover,
                                           self.append, prog, self.cancel)
@@ -519,9 +562,9 @@ class MediaPage(QtWidgets.QWidget):
         vw = QtWidgets.QWidget()
         vl = QtWidgets.QVBoxLayout(vw)
         vl.setContentsMargins(8, 10, 8, 8)
-        vl.addWidget(label("Hotový obrázkový film (nebo jiná videa po kapitolách): pořadí, názvy kapitol, odebrání, "
-                           "vytvoření kapitoly znovu a uložení jako MP4, MKV nebo WebM – po kapitolách nebo jako "
-                           "jeden film s kapitolami, s titulky přibalenými nebo vypálenými do obrazu.", "Hint"))
+        vl.addWidget(label(tr("Hotový obrázkový film (nebo jiná videa po kapitolách): pořadí, názvy kapitol, odebrání, "
+                              "střih s přechody, filtry a textem v obraze, další jazykové stopy a uložení jako MP4, "
+                              "MKV nebo WebM – po kapitolách nebo jako jeden film s kapitolami."), "Hint"))
         self.video_panel = MediaPanel(win, "video")
         vl.addWidget(self.video_panel, 1)
         self.tabs.addTab(_scroll(vw), tr("✂ Hotový film"))

@@ -1969,6 +1969,65 @@ def test_media_page_audiobook_edit_and_export(qapp, tmp_path, monkeypatch):
     win.close()
 
 
+def test_media_page_video_editing(qapp, tmp_path, monkeypatch):
+    """Média → Hotový film: střih a úpravy kapitoly, jazyková stopa, uložení změn i upraveného filmu."""
+    import shutil
+
+    import qt_main
+    import test_video_edit as tv
+    import video_edit as ve
+
+    if not shutil.which("ffmpeg"):
+        pytest.skip("chybí FFmpeg")
+    monkeypatch.setattr("film.ffmpeg_exe", lambda: shutil.which("ffmpeg"))
+    cz, en = tv.film_folders(tmp_path)
+    win = qt_main.MainWindow()
+    panel = win.media_page.video_panel
+    panel.load(cz)
+    box = panel.editbox
+    panel.table.selectRow(0)
+    box.transition.setCurrentIndex(box.transition.findData("wipeleft"))
+    box.filter.setCurrentIndex(box.filter.findData("vintage"))
+    box.text.setText("Úvod")
+    assert panel.table.item(0, 4).text() == "🎨 T ⇢"
+    panel.table.selectRow(1)
+    assert not box.transition.isEnabled() and box.text.text() == ""             # poslední kapitola: bez přechodu
+    panel.table.selectRow(0)
+    box.apply_to_all()
+    assert box.edit_for(panel.tracks[1]).filter == "vintage"
+    assert box.add_language(en, "eng") and box.lang_list.count() == 1
+    assert ve.load_edits(cz)[0]["01 Začátek.mp4"]["text"] == "Úvod"
+
+    def wait():
+        for _ in range(3000):
+            qapp.processEvents()
+            if not panel.busy:
+                break
+            QtCore.QThread.msleep(10)
+        qapp.processEvents()
+
+    panel.table.item(0, 1).setText("Úvod filmu")                               # přejmenování → úpravy jdou s ním
+    panel.save_changes()
+    wait()
+    assert "01 Úvod filmu.mp4" in ve.load_edits(cz)[0]
+    assert panel.editbox.edit_for(panel.tracks[0]).text == "Úvod" and panel.editbox.langs
+    box.open_preview = False
+    box.preview()
+    wait()
+    assert Path(box.preview_path).is_file(), panel.log.toPlainText()
+    panel.single.setChecked(True)
+    panel.fmt.setCurrentIndex(panel.fmt.findData("mkv"))
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getExistingDirectory", lambda *a, **k: str(tmp_path / "ven"))
+    (tmp_path / "ven").mkdir()
+    panel.export()
+    wait()
+    out = next((tmp_path / "ven").rglob("*.mkv"), None)
+    assert out is not None, panel.log.toPlainText()
+    text = tv.info(out)
+    assert "(eng): Audio" in text and text.count("Chapter #") == 2
+    win.close()
+
+
 def test_comic_page_script_pictures_and_export(qapp, tmp_path, monkeypatch):
     """Média → Komiks: panely z textu, úprava bublin, fotky ze složky, uložení PDF a scény filmu z obrázků."""
     import comic
