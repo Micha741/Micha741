@@ -60,7 +60,10 @@
 # Historie verzí
 
 **Nová verze**
+- 🦙 Chyba Ollamy „prediction aborted, token repeat limit reached“ už nezastaví psaní ani překlad a neradí nesmyslně „Je stažený model?“: znamená, že se model zacyklil (opakoval stejný text) a Ollama ho sama zastavila. Program to teď bere jako zacyklení – u knihy použije, co model stihl napsat, nebo část zkusí znovu, u překladu dávku rozdělí na menší. Rada „Je stažený model?“ se ukáže jen tehdy, když model opravdu chybí.
+**1.0.202 (8. 12. 2026)**
 - 🖼 Stable Diffusion v Nastavení → Součásti, stejně jako Ollama: přehled, co je stažené (program pro grafickou kartu / procesor, model a jeho velikost), volba grafická karta / jen procesor, vlastní model (📂 Vlastní model… / ↺ Výchozí sd-turbo), 📥 Stáhnout a připravit (s průběhem a ⏹ Zastavit, přerušené stahování naváže), ✔ Otestovat (nakreslí zkušební obrázek, ukáže čas a na které grafické kartě kreslí) a 📂 Složka.
+
 **1.0.200 (8. 12. 2026)**
 - 📚 Psaní knihy s Ollamou drží děj lépe: (1) na konci zadání každé kapitoly je připomenutí – jak skončila předchozí kapitola, co má být v této podle osnovy a o čem bude další (tu ještě nepsat), protože menší model se nejvíc řídí koncem zadání; (2) po každé kapitole si program vede seznam postav a faktů (kdo je kdo, vztahy, co kdo ví, předměty, místa, otevřené dějové linky) a dává ho každé další kapitole, takže model nezapomíná jména a souvislosti; (3) shrnutí kapitol jsou podrobnější (8–10 vět včetně nevyřešených linek). Platí i pro rozepsanou knihu od další kapitoly. Claude a Gemini píší beze změny.
 - 🦙 Nový doporučený model pro Ollamu: **aya-expanse:8b** – dělaný pro mnoho jazyků včetně češtiny a celý se vejde do grafické karty s 8 GB (např. RTX 3050), takže děj knihy drží lépe než gemma3:4b a přitom je rychlý. Nastavení → Ollama → 📥 Stáhnout model… ukáže doporučené modely (gemma3:4b, aya-expanse:8b, gemma3:12b) s velikostí a radou, pro jakou grafickou kartu se hodí, stáhne vybraný model přímo do Ollamy s průběhem (bez příkazového řádku) a nastaví ho. Nabízí se i v Psaní knihy u výběru modelu.

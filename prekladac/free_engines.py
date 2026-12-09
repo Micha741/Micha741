@@ -1046,8 +1046,10 @@ class OllamaEngine(_LLMEngine):
                 ) from e
             if "spojení" in msg or "odmít" in msg:  # Ollama vůbec neběží – hláška z http_request už radí, co dělat
                 raise
-            raise EngineError(f"{e} Je stažený model „{self.model}“? V příkazovém řádku: ollama list  (případně "
-                              f"ollama pull {self.model})") from e
+            if "404" in msg or "not found" in msg.lower() or "nenalezen" in msg:
+                raise EngineError(f"{e} Je stažený model „{self.model}“? V příkazovém řádku: ollama list  "
+                                  f"(případně ollama pull {self.model})") from e
+            raise
         self._add_usage(data.get("prompt_eval_count"), data.get("eval_count"))
         content = data["message"]["content"]
         if data.get("done_reason") == "repetition":
@@ -1079,6 +1081,11 @@ class OllamaEngine(_LLMEngine):
         got, last, final, checked = 0, 0.0, {}, 0
         for chunk in stream:
             if chunk.get("error"):
+                if "repeat" in str(chunk["error"]).lower():
+                    # Ollama sama zastavila zacyklený model („token repeat limit reached“) – co stihl napsat,
+                    # se použije / zkusí znovu stejně jako u zacyklení, které pozná program
+                    final = {"done_reason": "repetition"}
+                    break
                 raise EngineError(f"Ollama: {chunk['error']}")
             piece = (chunk.get("message") or {}).get("content") or ""
             parts.append(piece)
