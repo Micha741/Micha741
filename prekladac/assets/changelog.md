@@ -60,7 +60,11 @@
 # Historie verzí
 
 **Nová verze**
+- 🖥 Průběžné využití grafické karty přímo v programu: při překladu a psaní knihy se vedle proužku průběhu každých 5 s ukáže např. „🦙 aya-expanse:8b 100 % GPU · 🖥 karta 87 % · 6,1/8,0 GB“ – kolik modelu Ollamy je v grafické kartě (jako „ollama ps“) a vytížení a paměť karty NVIDIA.
+- 🦙 Nastavení → Ollama → 📋 Vybrat stažený…: nabídka modelů, které už máte v Ollamě (jako „ollama list“), včetně modelů stažených příkazem (např. hf.co/unsloth/gemma-3-12b-it-GGUF:Q3_K_M) – vybraný se hned nastaví. Stažené modely nabízí i Psaní knihy u výběru modelu.
+**1.0.206 (9. 12. 2026)**
 - 🦙 Nastavení → Ollama → Procesor pro Ollamu: Automaticky (všechna jádra), Nechat jedno jádro volné pro Windows, nebo Jen jedno jádro. Když se model nevejde celý do grafické karty (např. gemma3:12b na 8 GB), počítá zbytek procesor a může vytížit všechna jádra – s volným jádrem zůstanou Windows a ostatní programy plynulé (psaní je o něco pomalejší). U modelu, který je celý na grafické kartě (např. aya-expanse:8b), procesor skoro nepracuje.
+
 **1.0.204 (9. 12. 2026)**
 - 🦙 Chyba Ollamy „prediction aborted, token repeat limit reached“ už nezastaví psaní ani překlad a neradí nesmyslně „Je stažený model?“: znamená, že se model zacyklil (opakoval stejný text) a Ollama ho sama zastavila. Program to teď bere jako zacyklení – u knihy použije, co model stihl napsat, nebo část zkusí znovu, u překladu dávku rozdělí na menší. Rada „Je stažený model?“ se ukáže jen tehdy, když model opravdu chybí.
 

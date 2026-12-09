@@ -193,8 +193,22 @@ class WorkPanel(QtWidgets.QWidget):
         self.bar.setRange(0, 1000)
         self.logv = LogView()
         self.logv.setMinimumHeight(60)
-        bl.addWidget(self.bar)
+        top = QtWidgets.QHBoxLayout()
+        top.setSpacing(8)
+        top.addWidget(self.bar, 1)
+        # průběžné využití grafické karty (Ollama / NVIDIA) – jen při práci, když je co ukázat
+        self.hw = QtWidgets.QLabel()
+        self.hw.setObjectName("Hint")
+        self.hw.setToolTip("Využití grafické karty: kolik modelu Ollamy je v grafické kartě (jako „ollama ps“) "
+                           "a vytížení a paměť karty NVIDIA. Obnovuje se každých 5 s.")
+        self.hw.hide()
+        top.addWidget(self.hw)
+        bl.addLayout(top)
         bl.addWidget(self.logv)
+        self._hw_timer = QtCore.QTimer(self)
+        self._hw_timer.setInterval(5000)
+        self._hw_timer.timeout.connect(self._hw_tick)
+        self._hw_running = False
         self.show_log = show_log
         self.busy = False
         self.error_shown = False
@@ -253,8 +267,28 @@ class WorkPanel(QtWidgets.QWidget):
         self._eta = ""
         if on:
             self.error_shown = False
+            self._hw_timer.start()
+            QtCore.QTimer.singleShot(1500, self._hw_tick)
+        else:
+            self._hw_timer.stop()
+            self.hw.hide()
         self._fmt()
         self._update()
+
+    def _hw_tick(self):
+        """Zjistí využití grafické karty na pozadí (ollama ps / nvidia-smi trvá chvilku)."""
+        if self._hw_running or not self.busy:
+            return
+        self._hw_running = True
+        import gpu_monitor
+
+        def done(text, _err):
+            self._hw_running = False
+            if self.busy and text:
+                self.hw.setText(text)
+                self.hw.show()
+
+        run_bg(gpu_monitor.status_line, done, owner=self)
 
     def _update(self):
         log = self.show_log or self.error_shown
@@ -1135,13 +1169,34 @@ class BookPage(QtWidgets.QWidget):
         self.model_stack.setCurrentWidget(self.omodel)
         self.omodel.blockSignals(True)
         self.omodel.clear()
-        for m in dict.fromkeys(([model] if model else []) + self.MODEL_SUGGESTIONS.get(svc, [])):
+        installed = []
+        if svc == "ollama":
+            installed = getattr(self, "_ollama_installed", None)
+            if installed is None:  # stažené modely zjistit jednou na pozadí (jako „ollama list“)
+                self._ollama_installed = []
+                self._load_ollama_models()
+                installed = []
+        for m in dict.fromkeys(([model] if model else []) + installed + self.MODEL_SUGGESTIONS.get(svc, [])):
             self.omodel.addItem(m)
         self.omodel.setCurrentText(model)
         self.omodel.lineEdit().setPlaceholderText("název modelu, např. deepseek-chat" if svc == "openai" else "")
         self.omodel.setToolTip("Model této služby – stejné nastavení jako v Nastavení → Služby a klíče. "
                                "Můžete napsat i jiný název (Ollama: ollama list).")
         self.omodel.blockSignals(False)
+
+    def _load_ollama_models(self):
+        from free_engines import ollama_models
+
+        url = (self.win.cfg["engines"].get("ollama", {}).get("url") or "http://localhost:11434").strip()
+
+        def done(models, err):
+            if err or not models:
+                return
+            self._ollama_installed = list(models)
+            if self.service.currentData() == "ollama":
+                self.show_model_row("ollama", self.service_model("ollama"))
+
+        run_bg(lambda: ollama_models(url), done, owner=self)
 
     def on_other_model(self):
         svc = self.service.currentData()
@@ -1985,7 +2040,15 @@ class SettingsPage(QtWidgets.QWidget):
             b = QtWidgets.QPushButton("📥 Stáhnout model…")
             b.setToolTip("Doporučené modely (např. aya-expanse:8b) – stáhne je přímo do Ollamy, bez příkazového řádku")
             b.clicked.connect(lambda _c=False, e=w: self.ollama_download(e))
-            g.addWidget(b, r, 1)
+            b2 = QtWidgets.QPushButton("📋 Vybrat stažený…")
+            b2.setToolTip("Modely, které už máte v Ollamě stažené (jako „ollama list“) – i ty stažené příkazem, "
+                          "např. hf.co/…")
+            b2.clicked.connect(lambda _c=False, e=w, btn=b2: self.ollama_pick_installed(e, btn))
+            row = QtWidgets.QHBoxLayout()
+            row.addWidget(b)
+            row.addWidget(b2)
+            row.addStretch(1)
+            g.addLayout(row, r, 1)
             r += 1
         check = inputs.CHECK.get((name, key))
         if check is not None:
@@ -2002,6 +2065,39 @@ class SettingsPage(QtWidgets.QWidget):
             show(w.text())
             r += 1
         return r
+
+    @staticmethod
+    def _exec_menu(menu: QtWidgets.QMenu, pos):
+        return menu.exec(pos)
+
+    def ollama_pick_installed(self, model_edit: QtWidgets.QLineEdit, btn=None, models: list | None = None):
+        """📋 Vybrat stažený…: nabídka modelů stažených v Ollamě; vybraný se nastaví a uloží."""
+        from free_engines import ollama_models
+
+        if models is None:
+            url = (self.fields["ollama"]["url"].text().strip() or "http://localhost:11434")
+            try:
+                models = ollama_models(url)
+            except Exception as e:  # noqa: BLE001
+                QtWidgets.QMessageBox.warning(self, "Ollama", f"{e}\n\nJe Ollama spuštěná?")
+                return None
+        if not models:
+            QtWidgets.QMessageBox.information(self, "Ollama", "V Ollamě zatím není stažený žádný model – použijte "
+                                                              "📥 Stáhnout model…")
+            return None
+        menu = QtWidgets.QMenu(self)
+        for m in models:
+            menu.addAction(m)
+        anchor = btn or model_edit
+        act = self._exec_menu(menu, anchor.mapToGlobal(anchor.rect().bottomLeft()))
+        if act is None:
+            return None
+        model_edit.setText(act.text())
+        self.win.cfg["engines"].setdefault("ollama", {})["model"] = act.text()
+        self.win.save_cfg()
+        if hasattr(self.win.book, "_ollama_installed"):
+            self.win.book._ollama_installed = None  # nabídka u knihy se načte znovu
+        return act.text()
 
     def ollama_download(self, model_edit: QtWidgets.QLineEdit):
         """Výběr doporučeného modelu a jeho stažení do Ollamy (s průběhem); po stažení se nastaví jako model."""
