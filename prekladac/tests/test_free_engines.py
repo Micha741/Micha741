@@ -708,3 +708,27 @@ def test_ollama_other_stream_error_without_model_hint(monkeypatch):
     with pytest.raises(free_engines.EngineError) as e:
         eng._complete_once("s", [{"text": "u"}], {"type": "object"})
     assert "system memory" in str(e.value) and "ollama list" not in str(e.value)
+
+
+def test_ollama_threads_option(monkeypatch):
+    """Nastavení → Ollama → Procesor: num_thread (volné jádro pro Windows) se pošle Ollamě."""
+    import free_engines
+
+    E = free_engines.OllamaEngine
+    assert E.thread_count("auto") is None and E.thread_count("") is None
+    assert E.thread_count("keep1", cores=2) == 1 and E.thread_count("keep1", cores=6) == 5
+    assert E.thread_count("keep1", cores=1) == 1 and E.thread_count("1") == 1
+    sent = []
+
+    def lines(url, data, **kw):
+        sent.append(data)
+        yield {"message": {"content": '{"t": ["x"]}'}, "done": True}
+
+    monkeypatch.setattr(free_engines, "http_json_lines", lines)
+    monkeypatch.setattr(free_engines, "physical_cores", lambda: 2)
+    eng = E("čeština", model="gemma3:12b", threads="keep1")
+    eng._complete_once("s", [{"text": "u"}], {"type": "object"})
+    assert sent[-1]["options"]["num_thread"] == 1
+    E("čeština", model="gemma3:12b")._complete_once("s", [{"text": "u"}], {"type": "object"})
+    assert "num_thread" not in sent[-1]["options"]
+    assert free_engines.physical_cores() >= 1
