@@ -680,3 +680,31 @@ def test_ollama_pull_error_and_recommended(monkeypatch):
     assert "aya-expanse:8b" in [m for m, _, _ in free_engines.OllamaEngine.RECOMMENDED]
     monkeypatch.setattr(free_engines, "http_json", lambda url, **kw: {"models": [{"name": "gemma3:4b"}]})
     assert free_engines.ollama_models("http://x") == ["gemma3:4b"]
+
+
+def test_ollama_repeat_limit_is_repetition_not_missing_model(monkeypatch):
+    """„prediction aborted, token repeat limit reached“ = zacyklený model: BadResponse s rozepsaným textem
+    (kniha ho použije / zkusí znovu, překlad dávku rozdělí), ne rada „je stažený model?“."""
+    import free_engines
+
+    def lines(url, data, **kw):
+        yield {"message": {"content": '{"text": "Bylo jednou jedno město. Žil v něm '}}
+        yield {"error": "prediction aborted, token repeat limit reached"}
+
+    monkeypatch.setattr(free_engines, "http_json_lines", lines)
+    eng = free_engines.OllamaEngine("čeština", model="gemma3:12b")
+    with pytest.raises(free_engines.BadResponse) as e:
+        eng._complete_once("s", [{"text": "u"}], {"type": "object"}, max_tokens=500)
+    assert "zacyklil" in str(e.value) and "ollama list" not in str(e.value)
+    assert e.value.partial.startswith("Bylo jednou jedno město.")
+
+
+def test_ollama_other_stream_error_without_model_hint(monkeypatch):
+    import free_engines
+
+    monkeypatch.setattr(free_engines, "http_json_lines",
+                        lambda url, data, **kw: iter([{"error": "model requires more system memory"}]))
+    eng = free_engines.OllamaEngine("čeština", model="gemma3:12b")
+    with pytest.raises(free_engines.EngineError) as e:
+        eng._complete_once("s", [{"text": "u"}], {"type": "object"})
+    assert "system memory" in str(e.value) and "ollama list" not in str(e.value)
