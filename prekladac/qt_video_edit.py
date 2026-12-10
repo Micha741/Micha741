@@ -107,6 +107,11 @@ class EditBox(QtWidgets.QWidget):
         g.addWidget(self.fade_ends, 6, 0, 1, 4)
         lay.addWidget(box)
 
+        from qt_sounds import SoundBox
+
+        self.sounds = SoundBox(self._sounds_changed, tr("Hraje pod celým filmem dokola, na konci se ztlumí"))
+        lay.addWidget(self.sounds)
+
         lbox = QtWidgets.QGroupBox(tr("🌐 Jazykové stopy"))
         lg = QtWidgets.QGridLayout(lbox)
         lg.addWidget(label(tr("Přidejte stejný film v jiném jazyce (složku se stejnými kapitolami, např. vytvořenou "
@@ -154,7 +159,11 @@ class EditBox(QtWidgets.QWidget):
 
     def has_edits(self) -> bool:
         return (any(not e.is_empty() for e in self.edit_list()) or bool(self.langs)
-                or self.fade_ends.isChecked())
+                or self.fade_ends.isChecked() or bool(self.sounds.music_opts()))
+
+    def music_kw(self) -> dict:
+        """Hudba celého filmu pro ve.export_edited."""
+        return self.sounds.music_opts()
 
     def main_language(self) -> str:
         return self.main_lang.currentData()
@@ -174,6 +183,8 @@ class EditBox(QtWidgets.QWidget):
         self.fade_ends.setChecked(bool(opts.get("fade_ends")))
         i = self.main_lang.findData(opts.get("main_lang", "cze"))
         self.main_lang.setCurrentIndex(max(0, i))
+        self.sounds.fill_library()
+        self.sounds.set_music_opts(opts)
         self._loading = False
         self._fill_langs()
         self.show_track()
@@ -189,7 +200,8 @@ class EditBox(QtWidgets.QWidget):
         try:
             ve.save_edits(folder, clips, [lt.to_dict() for lt in self.langs],
                           {"fade_ends": self.fade_ends.isChecked(),
-                           "main_lang": self.main_language() if self.main_language() != "cze" else ""})
+                           "main_lang": self.main_language() if self.main_language() != "cze" else "",
+                           **self.sounds.music_opts()})
         except OSError:
             pass
 
@@ -220,6 +232,7 @@ class EditBox(QtWidgets.QWidget):
         self.text_pos.setCurrentIndex(self.text_pos.findData(e.text_pos))
         self.text_start.setValue(e.text_start)
         self.text_dur.setValue(e.text_dur)
+        self.sounds.set_items(e.sounds, t.seconds)
         last = self.panel.row() == len(self.panel.tracks) - 1
         self.transition.setEnabled(not last and not self.panel.busy)
         self.trans_dur.setEnabled(not last and not self.panel.busy)
@@ -235,9 +248,17 @@ class EditBox(QtWidgets.QWidget):
                 transition=self.transition.currentData(), trans_dur=self.trans_dur.value(),
                 filter=self.filter.currentData(), volume=self.volume.value(), text=self.text.text(),
                 text_pos=self.text_pos.currentData(), text_start=self.text_start.value(),
-                text_dur=self.text_dur.value())
+                text_dur=self.text_dur.value(), sounds=self.sounds.items())
             self.panel.refresh_edit_column()
         self.save()
+
+    def _sounds_changed(self, what: str):
+        if self._loading:
+            return
+        if what == "items":
+            self._changed()
+        else:
+            self.save()
 
     def apply_to_all(self):
         t = self.track()
@@ -322,6 +343,7 @@ class EditBox(QtWidgets.QWidget):
             tracks, edits = tracks[:1], edits[:1]
         out = Path(tempfile.gettempdir()) / f"prekladac-nahled-{r + 1}.mp4"
         p = self.panel
+        music = self.music_kw()
         p._busy(True)
         p.log.clear()
         prog = lambda f: bridge().later(lambda: p.bar.setValue(int(f * 1000)))  # noqa: E731
@@ -331,7 +353,7 @@ class EditBox(QtWidgets.QWidget):
                 if not t.seconds:
                     t.seconds, t.meta = media.probe(ff, t.path)
             return ve.export_edited(ff, tracks, [t.title for t in tracks], edits, out, "mp4", fast=True,
-                                    main_lang=self.main_language(), book=tr("Náhled"), log=p.append,
+                                    main_lang=self.main_language(), book=tr("Náhled"), log=p.append, **music,
                                     progress=prog, cancel=p.cancel)
 
         def done(path, err):

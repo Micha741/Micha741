@@ -1956,11 +1956,25 @@ def test_media_page_audiobook_edit_and_export(qapp, tmp_path, monkeypatch):
             QtCore.QThread.msleep(10)
         qapp.processEvents()
 
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+    sb = panel.soundbox                                                   # 🔉 zvuky na pozadí audioknihy
+    panel.table.selectRow(1)
+    sb.fill_library()
+    sb.sound.setCurrentIndex(sb.sound.findData("kroky"))
+    sb.start.setValue(0.2)
+    sb.add()
+    assert sb.list.count() == 1 and panel.sound_items == {"01 Začátek.mp3": sb.items()}
+    panel.table.selectRow(0)
+    assert sb.list.count() == 0
     panel.save_changes()
     wait()
     assert sorted(p.name for p in folder.glob("*.mp3")) == ["01 Druhá.mp3", "02 Úvod.mp3"]
+    import video_edit as ve
+
+    assert ve.load_edits(folder)[0]["02 Úvod.mp3"]["sounds"][0]["key"] == "kroky"   # i po přejmenování
     if not shutil.which("ffmpeg"):
         return
+    monkeypatch.setattr("film.ffmpeg_exe", lambda: shutil.which("ffmpeg"))
     panel.fmt.setCurrentIndex(panel.fmt.findData("m4b"))
     assert panel.single.isChecked() and not panel.single.isEnabled()
     monkeypatch.setattr(QtWidgets.QFileDialog, "getExistingDirectory", lambda *a, **k: str(tmp_path / "ven"))
@@ -1968,6 +1982,7 @@ def test_media_page_audiobook_edit_and_export(qapp, tmp_path, monkeypatch):
     panel.export()
     wait()
     assert (tmp_path / "ven" / "Zkušební kniha – M4B" / "Zkušební kniha.m4b").is_file(), panel.log.toPlainText()
+    assert "🔉" in panel.log.toPlainText()
     win.close()
 
 
@@ -1998,6 +2013,13 @@ def test_media_page_video_editing(qapp, tmp_path, monkeypatch):
     box.apply_to_all()
     assert box.edit_for(panel.tracks[1]).filter == "vintage"
     assert box.add_language(en, "eng") and box.lang_list.count() == 1
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+    box.sounds.fill_library()
+    box.sounds.sound.setCurrentIndex(box.sounds.sound.findData("dest"))
+    box.sounds.add()                                                         # 🔉 déšť pod 1. kapitolou
+    box.sounds.music.setCurrentIndex(box.sounds.music.findData("vitr"))
+    assert panel.table.item(0, 4).text() == "🎨 T 🔉 ⇢" and box.edit_for(panel.tracks[0]).text == "Úvod"
+    assert ve.load_edits(cz)[2]["music"] == "vitr" and box.music_kw()["music_vol"] == 15
     assert ve.load_edits(cz)[0]["01 Začátek.mp4"]["text"] == "Úvod"
 
     def wait():

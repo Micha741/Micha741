@@ -16,6 +16,7 @@ from pathlib import Path
 
 import film
 import media
+import sounds
 
 # přechod do další kapitoly: klíč FFmpeg xfade → popis
 TRANSITIONS = {
@@ -72,6 +73,7 @@ class ClipEdit:
     text_pos: str = "bottom"
     text_start: float = 0.0
     text_dur: float = 4.0
+    sounds: list = field(default_factory=list)  # zvuky na pozadí: [{key, start, dur, vol, loop}]
 
     def is_empty(self) -> bool:
         return self == ClipEdit()
@@ -90,6 +92,7 @@ class ClipEdit:
             e.filter = "none"
         if e.text_pos not in TEXT_POSITIONS:
             e.text_pos = "bottom"
+        e.sounds = sounds.clean_items(e.sounds)
         return e
 
     def summary(self) -> str:
@@ -103,6 +106,8 @@ class ClipEdit:
             out.append("T")
         if self.volume != 100:
             out.append("🔇" if self.volume == 0 else "🔊")
+        if self.sounds:
+            out.append("🔉")
         if self.transition != "none":
             out.append("⇢")
         return " ".join(out)
@@ -250,8 +255,8 @@ def edited_length(track: media.Track, e: ClipEdit) -> float:
 # ------------------------------------------------------------------ export
 def export_edited(ffmpeg: str, tracks: list[media.Track], titles: list[str], edits: list[ClipEdit], out: Path,
                   fmt: str = "mp4", height: int = 0, burn: bool = False, book: str = "", main_lang: str = "cze",
-                  langs: list[LangTrack] = (), fade_ends: bool = False, fast: bool = False, log=print,
-                  progress=lambda f: None, cancel=None) -> Path:
+                  langs: list[LangTrack] = (), fade_ends: bool = False, fast: bool = False, music: str = "",
+                  music_vol: int = 15, duck: bool = True, log=print, progress=lambda f: None, cancel=None) -> Path:
     """Upravený film do jednoho souboru: střih, přechody, filtry, text, další jazyky zvuku a titulků, kapitoly."""
     if not tracks:
         raise media.MediaError("Film nemá žádné kapitoly.")
@@ -334,6 +339,15 @@ def export_edited(ffmpeg: str, tracks: list[media.Track], titles: list[str], edi
                 else:
                     ks = add_input("-f", "lavfi", "-t", _num(L), "-i", "anullsrc=r=48000:cl=stereo")
                     graph.append(f"[{ks}:a]{norm},apad,atrim=end={_num(L)}[{lab}]")
+            # ---------------- zvuky na pozadí (déšť, kroky…) – do všech jazykových stop
+            if e.sounds and sounds.bed(ffmpeg, add_input, graph, e.sounds, L, f"bed{i}"):
+                n_a = 1 + len(langs)
+                if n_a > 1:
+                    graph.append(f"[bed{i}]asplit={n_a}" + "".join(f"[bed{i}c{j}]" for j in range(n_a)))
+                for j in range(n_a):
+                    src = auds[j][i]
+                    sounds.mix_into(graph, src, f"bed{i}c{j}" if n_a > 1 else f"bed{i}", f"{src}s")
+                    auds[j][i] = f"{src}s"
 
         # ---------------- spojení: střih nebo přechod
         starts = [0.0]
@@ -393,6 +407,14 @@ def export_edited(ffmpeg: str, tracks: list[media.Track], titles: list[str], edi
             (tmpd / "vypalit.srt").write_text(subs.pop(0)[1], encoding="utf-8")
             vf.append("subtitles=vypalit.srt:force_style='FontSize=20,Outline=2,MarginV=24'")
         graph.append(f"[{cur_v}]" + (",".join(vf) if vf else "null") + "[vout]")
+        if music:
+            labs = sounds.music(ffmpeg, add_input, graph, music, music_vol, total, "hudba", len(auds))
+            if labs:
+                for j in range(len(auds)):
+                    sounds.duck_mix(graph, cur_a[j], labs[j], duck, f"hm{j}")
+                    cur_a[j] = f"hm{j}"
+            else:
+                log(f"⚠ Hudba {music} nebyla nalezena – film bude bez ní.")
         for j in range(len(auds)):
             af = (f"afade=t=in:st=0:d={_num(min(1.0, total / 4))},afade=t=out:st={_num(total - min(1.0, total / 4))}:"
                   f"d={_num(min(1.0, total / 4))}" if fade_ends else "anull")

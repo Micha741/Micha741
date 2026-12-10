@@ -103,6 +103,15 @@ class MediaPanel(QtWidgets.QWidget):
             self.editbox = EditBox(self)
             lay.addWidget(self.editbox)
             self.table.itemSelectionChanged.connect(self.editbox.show_track)
+        self.soundbox = None
+        self.sound_items: dict[str, list] = {}    # audiokniha: název souboru → zvuky na pozadí
+        if self.audio:
+            from qt_sounds import SoundBox
+
+            self.soundbox = SoundBox(self._audio_sounds_changed,
+                                     tr("Hraje pod každou kapitolou dokola, na konci kapitoly se ztlumí"))
+            lay.addWidget(self.soundbox)
+            self.table.itemSelectionChanged.connect(self._show_sounds)
 
         form = QtWidgets.QFormLayout()
         self.book = QtWidgets.QLineEdit()
@@ -155,11 +164,14 @@ class MediaPanel(QtWidgets.QWidget):
         self.single = QtWidgets.QCheckBox(tr("vše do jednoho souboru (s kapitolami)"))
         eg.addWidget(self.single, 2, 0, 1, 3)
         self.burn = QtWidgets.QCheckBox(tr("vypálit titulky do obrazu (uvidí je každý přehrávač)"))
-        self.use_edits = QtWidgets.QCheckBox(tr("se střihem a úpravami (přechody, filtry, text, jazyky)"))
+        self.use_edits = QtWidgets.QCheckBox(tr("se zvuky na pozadí a hudbou") if self.audio else
+                                             tr("se střihem a úpravami (přechody, filtry, text, jazyky)"))
         self.use_edits.setChecked(True)
         if not self.audio:
             eg.addWidget(self.burn, 3, 0, 1, 3)
             eg.addWidget(self.use_edits, 5, 0, 1, 3)
+        else:
+            eg.addWidget(self.use_edits, 3, 0, 1, 3)
         self.fmt.currentIndexChanged.connect(self._fmt_changed)
         self.b_export = QtWidgets.QPushButton(tr("📤 Uložit jako…"))
         self.b_export.clicked.connect(self.export)
@@ -208,6 +220,13 @@ class MediaPanel(QtWidgets.QWidget):
         self._show_cover()
         if self.editbox is not None:
             self.editbox.load(folder)
+        if self.soundbox is not None:
+            import video_edit as ve
+
+            clips, _langs, opts = ve.load_edits(folder)
+            self.sound_items = {k: v.get("sounds") or [] for k, v in clips.items() if v.get("sounds")}
+            self.soundbox.fill_library()
+            self.soundbox.set_music_opts(opts)
         self.fill()
         self.log.clear()
         if not ffmpeg:
@@ -248,9 +267,45 @@ class MediaPanel(QtWidgets.QWidget):
         for r, t in enumerate(self.tracks[:self.table.rowCount()]):
             it = QtWidgets.QTableWidgetItem(self.editbox.edit_for(t).summary())
             it.setFlags(it.flags() & ~QtCore.Qt.ItemIsEditable)
-            it.setToolTip(tr("✂ oříznuto · 🎨 filtr · T text · 🔊 hlasitost · ⇢ přechod do další"))
+            it.setToolTip(tr("✂ oříznuto · 🎨 filtr · T text · 🔊 hlasitost · 🔉 zvuky na pozadí · ⇢ přechod do další"))
             self.table.setItem(r, 4, it)
         self.table.blockSignals(False)
+
+    # ------------------------------------------------------------ zvuky na pozadí audioknihy
+    def _show_sounds(self):
+        r = self.row()
+        if self.soundbox is not None and 0 <= r < len(self.tracks):
+            t = self.tracks[r]
+            self.soundbox.set_items(self.sound_items.get(t.path.name, []), t.seconds)
+
+    def _audio_sounds_changed(self, what: str):
+        r = self.row()
+        if what == "items" and 0 <= r < len(self.tracks):
+            items = self.soundbox.items()
+            name = self.tracks[r].path.name
+            if items:
+                self.sound_items[name] = items
+            else:
+                self.sound_items.pop(name, None)
+        self.save_sounds()
+
+    def save_sounds(self, folder: Path | None = None, names: dict[str, str] | None = None):
+        import video_edit as ve
+
+        folder = folder or self.folder
+        if self.soundbox is None or not folder:
+            return
+        if names is not None:
+            self.sound_items = {names[k]: v for k, v in self.sound_items.items() if k in names}
+        try:
+            ve.save_edits(folder, {k: {"sounds": v} for k, v in self.sound_items.items()}, [],
+                          self.soundbox.music_opts())
+        except OSError:
+            pass
+
+    def _has_sounds(self) -> bool:
+        return self.soundbox is not None and (any(self.sound_items.get(t.path.name) for t in self.tracks)
+                                              or bool(self.soundbox.music_opts()))
 
     def _title_edited(self, it: QtWidgets.QTableWidgetItem):
         if it.column() == 1 and 0 <= it.row() < len(self.tracks):
@@ -344,8 +399,10 @@ class MediaPanel(QtWidgets.QWidget):
             if err:
                 self.log.appendPlainText("✗ " + str(err))
                 return
+            names = {t.path.name: f.name for t, f in zip(tracks, files)}
             if self.editbox is not None:  # úpravy patří k přejmenovaným souborům
-                self.editbox.save(folder, {t.path.name: f.name for t, f in zip(tracks, files)})
+                self.editbox.save(folder, names)
+            self.save_sounds(folder, names)
             self.log.appendPlainText(tr("✓ Změny jsou uložené."))
             self.load(folder)
 
@@ -377,6 +434,11 @@ class MediaPanel(QtWidgets.QWidget):
         if edited:
             edits, langs = self.editbox.edit_list(), list(self.editbox.langs)
             main_lang, fade = self.editbox.main_language(), self.editbox.fade_ends.isChecked()
+            music = self.editbox.music_kw()
+        mixed = self.audio and self.use_edits.isChecked() and self._has_sounds()
+        if mixed:
+            items = [self.sound_items.get(t.path.name, []) for t in tracks]
+            mopts = self.soundbox.music_opts()
         if burn and not media.has_libass(ff):
             QtWidgets.QMessageBox.warning(self, tr("Titulky"), tr("Tento FFmpeg neumí vypálit titulky do obrazu."))
             return
@@ -389,11 +451,31 @@ class MediaPanel(QtWidgets.QWidget):
                 import video_edit as ve
 
                 kw = dict(height=q, burn=burn, main_lang=main_lang, langs=langs, log=self.append, progress=prog,
-                          cancel=self.cancel)
+                          cancel=self.cancel, **music)
                 if single:
                     out = out_dir / (ab.safe_name(book) + media.VIDEO_FORMATS[key][1])
                     return [ve.export_edited(ff, tracks, titles, edits, out, key, book=book, fade_ends=fade, **kw)]
                 return ve.export_edited_parts(ff, tracks, titles, edits, out_dir, key, **kw)
+            if self.audio and mixed:
+                import dataclasses
+                import tempfile
+
+                import sounds
+
+                with tempfile.TemporaryDirectory() as tmp:
+                    mixed_tracks = []
+                    for k, (t, its) in enumerate(zip(tracks, items), 1):
+                        if not its and not mopts:
+                            mixed_tracks.append(t)
+                            continue
+                        self.append(tr("🔉 Zvuky na pozadí: {}").format(t.path.name))
+                        out = sounds.mix_file(ff, t.path, its, Path(tmp) / f"{k:03d}.flac", t.seconds,
+                                              mopts.get("music", ""), mopts.get("music_vol", 15),
+                                              mopts.get("duck", True), self.cancel)
+                        mixed_tracks.append(dataclasses.replace(t, path=out))
+                        prog(0.3 * k / len(tracks))
+                    return media.export_audio(ff, mixed_tracks, titles, out_dir, key, q, single, book, author, cover,
+                                              self.append, lambda f: prog(0.3 + 0.7 * f), self.cancel)
             if self.audio:
                 return media.export_audio(ff, tracks, titles, out_dir, key, q, single, book, author, cover,
                                           self.append, prog, self.cancel)

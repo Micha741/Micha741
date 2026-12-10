@@ -60,6 +60,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🔉 Zvuky na pozadí pro film i audioknihu: v záložce ✂ Hotový film (u střihu kapitoly) a v 🎧 Audiokniha (hotová audiokniha) je nový panel „🔉 Zvuky na pozadí“. Pod vybranou kapitolu přidáte déšť, bouřku, hrom, vítr, sněžení, moře, les, oheň v krbu, kroky, klapot kopyt, tlukot srdce nebo tikání hodin – od zvolené sekundy, na zvolenou dobu (nebo do konce kapitoly) a se svou hlasitostí; zvuků může být víc najednou. Vestavěné zvuky vyrobí program sám (nic se nestahuje). Knihovna je otevřená: 🎵 Vlastní zvuk… nebo 📂 Složka zvuků – co do ní nakopírujete (MP3, WAV, OGG, FLAC, M4A), objeví se v nabídce. „Hudba celého díla“ hraje pod celým filmem (u audioknihy pod každou kapitolou) dokola a sama se ztiší, když se mluví. Zvuky se přidají do všech jazykových stop filmu a použijí se při 📤 Uložit jako… (zaškrtnuté „se střihem a úpravami“ / „se zvuky na pozadí a hudbou“).
 
 **1.0.215 (10. 12. 2026)**
 - 🌍 Prostředí příběhu u kreslení obrázků (Komiks, Obrázkový film): nové pole „🌍 Prostředí“ – doba, místo, roční období, oblečení a atmosféra pro všechny obrázky knihy. U knihy napsané v programu se samo vyplní shrnutím příběhu z osnovy, můžete ho upravit nebo doplnit (↺ Z osnovy vrátí původní). Tlačítko 🤖 Z knihy nechá AI přečíst začátek knihy a prostředí napsat – hodí se hlavně u knih bez osnovy (otevřený EPUB, DOCX, přepis audioknihy). AI ho přidá ke každému popisu obrázku (Stable Diffusion i Gemini) i ke scénáři komiksu, takže obrázky lépe drží svět příběhu – i když v textu panelu zrovna není, kde a kdy se děj odehrává.
