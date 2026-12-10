@@ -60,6 +60,9 @@
 # Historie verzí
 
 **Nová verze**
+- 🌍 Prostředí příběhu u kreslení obrázků (Komiks, Obrázkový film): nové pole „🌍 Prostředí“ – doba, místo, roční období, oblečení a atmosféra pro všechny obrázky knihy. U knihy napsané v programu se samo vyplní shrnutím příběhu z osnovy, můžete ho upravit nebo doplnit (↺ Z osnovy vrátí původní). Tlačítko 🤖 Z knihy nechá AI přečíst začátek knihy a prostředí napsat – hodí se hlavně u knih bez osnovy (otevřený EPUB, DOCX, přepis audioknihy). AI ho přidá ke každému popisu obrázku (Stable Diffusion i Gemini) i ke scénáři komiksu, takže obrázky lépe drží svět příběhu – i když v textu panelu zrovna není, kde a kdy se děj odehrává.
+
+**1.0.213 (10. 12. 2026)**
 - ⚡ Kreslení obrázků modelem FLUX.1 schnell (na zkoušku): Nastavení → Součásti → Stable Diffusion → ⚡ FLUX, nebo u kreslení 🧩 Model… → ⚡ FLUX.1 schnell. Kreslí kvalitnější obrázky a lépe drží popis i postavy, ale pomaleji (4 kroky, větší model). Stáhne se jednou asi 12 GB (model, dekodér obrázku a dva textové kodéry); model se vejde do grafické karty s 8 GB, textový kodér počítá procesor (doporučeno aspoň 16 GB paměti počítače). Funguje i vlastní model FLUX (.gguf s „flux“ v názvu).
 - 🖌 Komiks a obrázkový film: vlastní popis obrázku platí pro Stable Diffusion i Gemini – po přepnutí kreslení se převezme a nepíše se znovu (ani 🤖 Napsat popisy ho nepřepíše). Když je pole popisu prázdné, popis se doplní z textu děje; anglické zadání, které napsala AI pro Stable Diffusion, se pro Gemini nepoužije (Gemini dostane česky text scény).
 
