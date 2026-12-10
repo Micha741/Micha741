@@ -108,8 +108,7 @@ class MediaPanel(QtWidgets.QWidget):
         if self.audio:
             from qt_sounds import SoundBox
 
-            self.soundbox = SoundBox(self._audio_sounds_changed,
-                                     tr("Hraje pod každou kapitolou dokola, na konci kapitoly se ztlumí"))
+            self.soundbox = SoundBox(self._audio_sounds_changed, own=False, on_suggest=self.suggest_sounds)
             lay.addWidget(self.soundbox)
             self.table.itemSelectionChanged.connect(self._show_sounds)
 
@@ -164,7 +163,7 @@ class MediaPanel(QtWidgets.QWidget):
         self.single = QtWidgets.QCheckBox(tr("vše do jednoho souboru (s kapitolami)"))
         eg.addWidget(self.single, 2, 0, 1, 3)
         self.burn = QtWidgets.QCheckBox(tr("vypálit titulky do obrazu (uvidí je každý přehrávač)"))
-        self.use_edits = QtWidgets.QCheckBox(tr("se zvuky na pozadí a hudbou") if self.audio else
+        self.use_edits = QtWidgets.QCheckBox(tr("se zvuky na pozadí") if self.audio else
                                              tr("se střihem a úpravami (přechody, filtry, text, jazyky)"))
         self.use_edits.setChecked(True)
         if not self.audio:
@@ -288,6 +287,65 @@ class MediaPanel(QtWidgets.QWidget):
             else:
                 self.sound_items.pop(name, None)
         self.save_sounds()
+
+    def suggest_sounds(self, all_chapters: bool):
+        """🤖 AI navrhne zvuky podle textu kapitol knihy v okně knihy (kapitola podle čísla v názvu souboru)."""
+        ed = self.win.editor
+        proj = ed.project if ed is not None else None
+        chs = ab.chapter_texts(proj) if proj else []
+        rows = range(len(self.tracks)) if all_chapters else [self.row()]
+        jobs = [(t, chs[t.number - 1]) for t in (self.tracks[r] for r in rows if 0 <= r < len(self.tracks))
+                if t.number and 0 < t.number <= len(chs)]
+        if not jobs:
+            QtWidgets.QMessageBox.information(self, tr("Média"), tr(
+                "Otevřete v okně knihy knihu, ze které je tato audiokniha – kapitola se pozná podle čísla na začátku "
+                "názvu souboru."))
+            return
+        ed.store_current()
+        svc = proj.get("service") or "claude"
+        engines, lang, model = self.win.cfg.get("engines", {}), proj.get("language") or "čeština", proj.get("model", "")
+        ff = film.ffmpeg_exe()
+        self._busy(True)
+        self.log.clear()
+
+        def work():
+            import book_writer as bw
+            import sounds
+
+            backend = bw.make_backend(svc, engines, lang, lambda *_: None, self.cancel, model)
+            out = {}
+            for k, (t, (title, paras)) in enumerate(jobs):
+                if self.cancel.is_set():
+                    break
+                if not t.seconds and ff:
+                    t.seconds, t.meta = media.probe(ff, t.path)
+                self.append(tr("🤖 Hledám místa pro zvuky: {}").format(t.path.name))
+                try:
+                    out[t.path.name] = sounds.suggest(backend, title, paras, t.seconds, lang)
+                except bw.ModelError as e:
+                    self.append("⚠ " + str(e))
+                bridge().later(lambda f=(k + 1) / len(jobs): self.bar.setValue(int(f * 1000)))
+            return out
+
+        def done(res, err):
+            self._busy(False)
+            if err:
+                self.log.appendPlainText("✗ " + str(err))
+                return
+            n = 0
+            for name, items in res.items():
+                keep = [it for it in self.sound_items.get(name, []) if not it.get("ai")]  # ruční zůstanou
+                if keep or items:
+                    self.sound_items[name] = keep + items
+                else:
+                    self.sound_items.pop(name, None)
+                n += len(items)
+            self.save_sounds()
+            self._show_sounds()
+            self.log.appendPlainText(tr("✓ AI navrhla {} zvuků v {} kapitolách – poslechněte si je a upravte nebo "
+                                        "odeberte, co se nehodí.").format(n, len(res)))
+
+        run_bg(work, done, owner=self)
 
     def save_sounds(self, folder: Path | None = None, names: dict[str, str] | None = None):
         import video_edit as ve

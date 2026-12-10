@@ -160,3 +160,21 @@ def test_builtin_sounds_and_audiobook_mix(tmp_path, monkeypatch):
     assert 2.8 < media.probe(FF, out)[0] < 3.2 and _mean_db(out, 1.2, 1.5) > -50
     with pytest.raises(FileNotFoundError):
         sounds.sound_path(FF, "own:nic.wav")
+
+
+def test_ai_suggests_few_sounds_with_times():
+    import sounds
+
+    class Fake:
+        def complete(self, system, user, schema, max_tokens, cache=False):
+            assert "[2] Venku začalo pršet." in user and "kopyta" in user
+            return {"sounds": [{"key": "dest", "from": 2, "to": 3, "reason": "prší"},
+                               {"key": "hrom", "from": 3, "to": 3, "reason": "úder"},
+                               {"key": "neexistuje", "from": 0, "to": 0, "reason": ""}]}
+
+    paras = ["a" * 90, "b" * 100, "Venku začalo pršet.".ljust(100), "Udeřil hrom.".ljust(100)]
+    items = sounds.suggest(Fake(), "Titul 1234", paras, 40.0)           # 10 znaků titulu + 390 znaků = 40 s
+    assert [it["key"] for it in items] == ["dest", "hrom"] and all(it["ai"] for it in items)
+    assert items[0]["start"] == 20.0 and items[0]["dur"] == 20.0 and items[0]["loop"]
+    assert items[1]["start"] == 30.0 and items[1]["dur"] == 0 and not items[1]["loop"] and items[1]["vol"] == 35
+    assert sounds.suggest(Fake(), "T", [], 10) == []

@@ -1972,6 +1972,27 @@ def test_media_page_audiobook_edit_and_export(qapp, tmp_path, monkeypatch):
     import video_edit as ve
 
     assert ve.load_edits(folder)[0]["02 Úvod.mp3"]["sounds"][0]["key"] == "kroky"   # i po přejmenování
+    assert not sb.b_own.isVisible() and sb.sound.findData("own:x") < 0 and not sb.music_opts()  # jen vestavěné
+    import sounds
+
+    class FakeEd:
+        project = {"language": "čeština", "service": "gemini", "outline": {"chapters": [{"title": "Druhá"},
+                                                                                       {"title": "Úvod"}]},
+                   "chapters": [{"text": "Pršelo.\n\nKonec."}, {"text": "Ticho."}]}
+
+        def store_current(self):
+            pass
+
+    monkeypatch.setattr(win, "editor", FakeEd(), raising=False)
+    monkeypatch.setattr(bw, "make_backend", lambda *a, **k: object())
+    monkeypatch.setattr(sounds, "suggest", lambda b, title, paras, sec, lang: [
+        {"key": "dest", "start": 0, "dur": 2, "vol": 20, "ai": True}] if "Pršelo." in paras else [])
+    panel.table.selectRow(1)
+    panel.suggest_sounds(True)
+    wait()
+    assert [it["key"] for it in panel.sound_items["01 Druhá.mp3"]] == ["dest"]
+    assert [it["key"] for it in panel.sound_items["02 Úvod.mp3"]] == ["kroky"]    # ruční zvuk zůstal
+    monkeypatch.setattr(win, "editor", None, raising=False)
     if not shutil.which("ffmpeg"):
         return
     monkeypatch.setattr("film.ffmpeg_exe", lambda: shutil.which("ffmpeg"))

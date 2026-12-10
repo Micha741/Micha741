@@ -20,15 +20,20 @@ def _open(path):
 class SoundBox(QtWidgets.QGroupBox):
     """on_change("items") = změnily se zvuky kapitoly, on_change("music") = hudba celého díla."""
 
-    def __init__(self, on_change, music_hint: str = ""):
+    def __init__(self, on_change, music_hint: str = "", own: bool = True, on_suggest=None):
+        """own=False (audiokniha): jen vestavěné zvuky, aby zněly jednotně, a bez hudby celého díla;
+        on_suggest(all_chapters) = 🤖 AI navrhne zvuky podle textu kapitoly."""
         super().__init__(tr("🔉 Zvuky na pozadí"))
         self.on_change = on_change
+        self.own = own
         self._items: list[dict] = []
         self._loading = False
         g = QtWidgets.QGridLayout(self)
         g.setVerticalSpacing(4)
         g.addWidget(label(tr("Déšť, vítr, kroky, hrom… pod vybranou kapitolu. Vestavěné zvuky vyrobí program sám, "
-                             "vlastní (MP3, WAV, OGG…) přidáte tlačítkem 🎵 nebo do složky zvuků."), "Hint"),
+                             "vlastní (MP3, WAV, OGG…) přidáte tlačítkem 🎵 nebo do složky zvuků.") if own else
+                          tr("Déšť, vítr, kroky, hrom… pod vybranou kapitolu – jen vestavěné zvuky, aby audiokniha "
+                             "zněla jednotně. 🤖 AI najde v textu jen místa, kde se zvuk opravdu hodí."), "Hint"),
                     0, 0, 1, 4)
         self.list = QtWidgets.QListWidget()
         self.list.setMaximumHeight(64)
@@ -72,7 +77,17 @@ class SoundBox(QtWidgets.QGroupBox):
         self.b_dir = QtWidgets.QPushButton(tr("📂 Složka zvuků"))
         self.b_dir.setToolTip(tr("Otevře složku vlastních zvuků – co do ní nakopírujete, objeví se v nabídce"))
         self.b_dir.clicked.connect(lambda: _open(sounds.own_dir()))
-        for b in (self.b_add, self.b_del, self.b_listen, self.b_own, self.b_dir):
+        self.b_ai = QtWidgets.QPushButton(tr("🤖 Navrhnout podle textu"))
+        self.b_ai.setToolTip(tr("AI přečte kapitolu v okně knihy a dá zvuk jen tam, kde ho text popisuje (déšť, bouřka, "
+                                "cval…) – nejvýš pár zvuků, ruční zvuky zůstanou"))
+        menu = QtWidgets.QMenu(self.b_ai)
+        menu.addAction(tr("Pro vybranou kapitolu"), lambda: on_suggest and on_suggest(False))
+        menu.addAction(tr("Pro všechny kapitoly"), lambda: on_suggest and on_suggest(True))
+        self.b_ai.setMenu(menu)
+        self.b_ai.setVisible(on_suggest is not None)
+        self.b_own.setVisible(own)
+        self.b_dir.setVisible(own)
+        for b in (self.b_add, self.b_del, self.b_listen, self.b_ai, self.b_own, self.b_dir):
             brow.addWidget(b)
         brow.addStretch(1)
         g.addLayout(brow, 3, 0, 1, 4)
@@ -90,6 +105,10 @@ class SoundBox(QtWidgets.QGroupBox):
         self.duck.setChecked(True)
         for w in (self.music, self.music_vol, self.duck):
             mrow.addWidget(w)
+        if not own:
+            for k in range(mrow.count()):
+                if mrow.itemAt(k).widget():
+                    mrow.itemAt(k).widget().hide()
         mrow.addStretch(1)
         g.addLayout(mrow, 4, 0, 1, 4)
         self.music.currentIndexChanged.connect(lambda *_: self._music_changed())
@@ -99,7 +118,7 @@ class SoundBox(QtWidgets.QGroupBox):
 
     # ------------------------------------------------------------ knihovna
     def fill_library(self, select: str = ""):
-        lib = sounds.library()
+        lib = sounds.library() if self.own else {k: v[0] for k, v in sounds.BUILTIN.items()}
         cur, mus = select or self.sound.currentData(), self.music.currentData()
         self._loading = True
         self.sound.clear()
@@ -142,7 +161,7 @@ class SoundBox(QtWidgets.QGroupBox):
 
     # ------------------------------------------------------------ zvuky kapitoly
     def set_items(self, items, seconds: float = 0.0):
-        self._items = sounds.clean_items(items)
+        self._items = [it for it in sounds.clean_items(items) if self.own or it["key"] in sounds.BUILTIN]
         if seconds:
             self.start.setMaximum(max(0.0, seconds - 0.5))
             self.dur.setMaximum(seconds)
@@ -159,7 +178,8 @@ class SoundBox(QtWidgets.QGroupBox):
             name = name if it["key"].startswith("own:") else tr(name)
             when = (tr("od {} s").format(sounds._n(it["start"])) + ", "
                     + (tr("{} s").format(sounds._n(it["dur"])) if it["dur"] else tr("do konce")))
-            self.list.addItem(f"{name} – {when}, {it['vol']} %" + (" ⟳" if it["loop"] else ""))
+            self.list.addItem(("🤖 " if it.get("ai") else "") + f"{name} – {when}, {it['vol']} %"
+                              + (" ⟳" if it["loop"] else ""))
 
     def add(self):
         key = self.sound.currentData()
@@ -179,7 +199,7 @@ class SoundBox(QtWidgets.QGroupBox):
 
     # ------------------------------------------------------------ hudba
     def music_opts(self) -> dict:
-        key = self.music.currentData() or ""
+        key = (self.music.currentData() or "") if self.own else ""
         return {"music": key, "music_vol": self.music_vol.value(), "duck": self.duck.isChecked()} if key else {}
 
     def set_music_opts(self, opts: dict):

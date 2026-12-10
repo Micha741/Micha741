@@ -154,7 +154,7 @@ def clean_items(items) -> list[dict]:
             continue
         out.append({"key": str(it["key"]), "start": max(0.0, float(it.get("start") or 0)),
                     "dur": max(0.0, float(it.get("dur") or 0)), "vol": max(0, min(200, int(it.get("vol", 30)))),
-                    "loop": bool(it.get("loop", is_loop(str(it["key"]))))})
+                    "loop": bool(it.get("loop", is_loop(str(it["key"])))), **({"ai": True} if it.get("ai") else {})})
     return out
 
 
@@ -245,3 +245,54 @@ def mix_file(ffmpeg: str, src: Path, items, out: Path, seconds: float, music_key
     media.run_ffmpeg(ffmpeg, inputs + ["-filter_complex", ";".join(graph), "-map", "[out]", "-c:a", "flac",
                                        str(out)], seconds, cancel=cancel)
     return out
+
+
+# ------------------------------------------------------------------ AI: kam se zvuk hodí
+SUGGEST_MAX = 4          # nejvýš tolik zvuků na kapitolu – audiokniha nemá být přeplácaná
+SUGGEST_SCHEMA = {"type": "object", "properties": {"sounds": {"type": "array", "items": {
+    "type": "object", "properties": {"key": {"type": "string", "enum": list(BUILTIN)}, "from": {"type": "integer"},
+                                     "to": {"type": "integer"}, "reason": {"type": "string"}},
+    "required": ["key", "from", "to", "reason"], "additionalProperties": False}}},
+    "required": ["sounds"], "additionalProperties": False}
+SUGGEST_VOL = {"hrom": 35, "srdce": 25, "hodiny": 20}
+
+
+def suggest(backend, title: str, paragraphs: list[str], seconds: float, language: str = "čeština") -> list[dict]:
+    """AI najde v kapitole jen pár míst, kde zvuk opravdu pomůže (děj se odehrává v dešti, za bouřky, na koni…),
+    a vrátí zvuky s časy. Čas se odhadne podle polohy odstavce v textu (hlas čte stejným tempem)."""
+    paras = [p for p in paragraphs if p.strip()]
+    if not paras or seconds <= 1:
+        return []
+    names = "\n".join(f"- {k}: {v[0].split(' ', 1)[1]}" for k, v in BUILTIN.items())
+    text = "\n".join(f"[{i}] {p}" for i, p in enumerate(paras))
+    if len(text) > 60000:
+        text = text[:60000]
+    prompt = (f"Kapitola audioknihy „{title}“, odstavce jsou očíslované.\n\n{text}\n\n"
+              f"ZVUKY, KTERÉ MÁM:\n{names}\n\n"
+              "Najdi místa, kde zvuk na pozadí posluchači opravdu pomůže vžít se do děje – jen když text prostředí "
+              "výslovně popisuje (prší, zuří bouřka, udeří hrom, fouká vítr, sněží, jsou u moře / v lese / u ohně, "
+              "jde se, cválá se na koni, buší srdce strachy, tikají hodiny v tichu). Kde zvuk není jasně na místě, "
+              "nic nedávej – ticho je lepší než rušivý zvuk, a prázdný seznam je v pořádku. Nejvýš "
+              f"{SUGGEST_MAX} zvuky, nepřekrývej víc než dva najednou, hrom jen ke konkrétnímu úderu. "
+              "from / to = čísla odstavců, kde zvuk začne a skončí (včetně), reason = krátce proč.")
+    res = backend.complete(f"Jsi zvukový režisér audioknih. Odpovídáš v jazyce: {language}.", prompt,
+                           SUGGEST_SCHEMA, max_tokens=3000)
+    title_len = len(title)
+    total = title_len + sum(len(p) for p in paras)
+    starts, pos = [], title_len
+    for p in paras:
+        starts.append(pos)
+        pos += len(p)
+    out = []
+    for x in (res.get("sounds") or [])[:SUGGEST_MAX]:
+        key = x.get("key")
+        if key not in BUILTIN:
+            continue
+        a = min(max(0, int(x.get("from") or 0)), len(paras) - 1)
+        b = min(max(a, int(x.get("to") or a)), len(paras) - 1)
+        st = round(starts[a] / total * seconds, 1)
+        end = (starts[b] + len(paras[b])) / total * seconds
+        dur = 0.0 if not is_loop(key) else round(max(3.0, end - st), 1)
+        out.append({"key": key, "start": st, "dur": dur, "vol": SUGGEST_VOL.get(key, 20), "loop": is_loop(key),
+                    "ai": True})
+    return clean_items(out)
