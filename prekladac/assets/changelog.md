@@ -61,6 +61,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.219 (10. 12. 2026)**
 - ⚡ FLUX: oprava stahování dekodéru obrázku (ae.safetensors) – originál u Black Forest Labs vyžaduje přihlášení (chyba HTTP 401), program ho teď stáhne ze dvou veřejných kopií téhož souboru. Stačí znovu kliknout na 📥 Stáhnout a připravit – co je už stažené (model 6,8 GB), se znovu nestahuje.
 
 **1.0.217 (10. 12. 2026)**
