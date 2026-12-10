@@ -66,6 +66,7 @@ Sudowrite, Novelcrafter, Plottr (psaní); BookNPC, Bookworm (audio/čtení). Hot
 Dnes OCR (Tesseract, Gemini, Claude) z fotky / skenu / PDF bez textové vrstvy přenese jen TEXT – ilustrace,
 fotky a grafy na stránce se do výsledku (DOCX, EPUB…) nepřenesou. (EPUB, DOCX a další e-knihy si obrázky
 při překladu nechávají.)
+✓ Gemini hotovo (10. 12. 2026): obrázky se vyříznou a vloží do DOCX. ODLOŽENO: Tesseract (a Claude), PDF skeny.
 Řešení: Gemini / Claude vrátí kromě bloků textu i obdélníky obrázků na stránce (souřadnice v procentech) →
 program je vyřízne z původní fotky (PIL) a vloží do DOCX na správné místo mezi odstavce (popisek pod obrázkem
 se přeloží). U Tesseractu najít netextové oblasti z rozvržení stránky (méně spolehlivé) nebo volba „vložit celou
