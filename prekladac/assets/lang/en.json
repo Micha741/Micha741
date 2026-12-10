@@ -909,6 +909,8 @@
  "Portugalština": "Portuguese",
  "Nizozemština": "Dutch",
  "   ⚠ AI popis nenapsala ({}) – kreslím přímo podle vašeho popisu": "   ⚠ The AI did not write the description ({}) – drawing straight from your description",
+ "⚡ FLUX.1 schnell (kvalitnější, pomalejší, asi 12 GB)": "⚡ FLUX.1 schnell (better quality, slower, about 12 GB)",
+ "model FLUX.1 schnell (asi 12 GB, jednou)": "FLUX.1 schnell model (about 12 GB, once)",
  "◀ Předchozí": "◀ Previous",
  "Další ▶": "Next ▶",
  "↶ Zpět": "↶ Undo",

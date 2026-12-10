@@ -76,7 +76,57 @@ def sd_exe(engine: str) -> Path | None:
 
 def model_path(cfg: dict | None = None) -> Path:
     own = (cfg or {}).get("sd_model")
+    if own == FLUX_KEY:
+        return flux_dir() / FLUX_FILES["model"][0]
     return Path(own) if own else sd_dir() / "models" / MODEL_NAME
+
+
+# FLUX.1 schnell (Black Forest Labs, licence Apache 2.0): kvalitnější obrázky, lépe drží popis i postavy, ale
+# potřebuje čtyři soubory (asi 12 GB ke stažení) a kreslí pomaleji. Model se vejde do grafické karty s 8 GB,
+# textový kodér T5 počítá procesor (paměť počítače asi 6 GB).
+FLUX_KEY = "flux-schnell"
+FLUX_FILES = {  # role → (soubor, adresa, popis)
+    "model": ("flux1-schnell-q4_0.gguf",
+              "https://huggingface.co/leejet/FLUX.1-schnell-gguf/resolve/main/flux1-schnell-q4_0.gguf",
+              "model FLUX.1 schnell (asi 6,8 GB)"),
+    "vae": ("ae.safetensors", "https://huggingface.co/black-forest-labs/FLUX.1-schnell/resolve/main/ae.safetensors",
+            "dekodér obrázku FLUX (asi 0,3 GB)"),
+    "clip_l": ("clip_l.safetensors",
+               "https://huggingface.co/comfyanonymous/flux_text_encoders/resolve/main/clip_l.safetensors",
+               "textový kodér CLIP-L (asi 0,2 GB)"),
+    "t5xxl": ("t5xxl_fp8_e4m3fn.safetensors",
+              "https://huggingface.co/comfyanonymous/flux_text_encoders/resolve/main/t5xxl_fp8_e4m3fn.safetensors",
+              "textový kodér T5-XXL (asi 4,9 GB)"),
+}
+FLUX_SIZE = (896, 512)
+
+
+def flux_dir() -> Path:
+    return sd_dir() / "models" / "flux"
+
+
+def is_flux(path: Path) -> bool:
+    """Model FLUX (vestavěný FLUX.1 schnell nebo vlastní soubor s „flux“ v názvu)."""
+    return "flux" in path.name.lower()
+
+
+def flux_parts(model: Path) -> dict[str, Path]:
+    """Soubory k modelu FLUX: kodéry a dekodér vedle vlastního modelu, jinak ze složky stažených souborů FLUX."""
+    out = {}
+    for role, (name, _url, _what) in FLUX_FILES.items():
+        if role == "model":
+            continue
+        own = model.parent / name
+        out[role] = own if own.is_file() else flux_dir() / name
+    return out
+
+
+def model_ready(cfg: dict | None = None) -> bool:
+    """Je model (u FLUX i všechny jeho soubory) stažený?"""
+    m = model_path(cfg)
+    if not m.is_file():
+        return False
+    return all(p.is_file() for p in flux_parts(m).values()) if is_flux(m) else True
 
 
 def is_turbo(path: Path) -> bool:
@@ -93,6 +143,8 @@ SD_SIZE_XL = (1024, 576)
 
 def model_label(cfg: dict | None = None) -> str:
     own = (cfg or {}).get("sd_model")
+    if own == FLUX_KEY:
+        return "FLUX.1 schnell (kvalitnější, pomalejší)"
     return Path(own).name if own else "sd-turbo (výchozí, rychlý)"
 
 
@@ -109,10 +161,16 @@ def sd_status(cfg: dict | None = None) -> str:
         else:
             progs.append(f"{name} – nestaženo")
     m = model_path(cfg)
-    if m.is_file():
+    if is_flux(m):
+        files = [m] + list(flux_parts(m).values())
+        have = [f for f in files if f.is_file()]
+        size = f"{sum(f.stat().st_size for f in have) / 1e9:.1f}".replace(".", ",")
+        model = (f"{model_label(cfg)} ✓ ({size} GB)" if len(have) == len(files) else
+                 f"{model_label(cfg)} – staženo {len(have)} ze {len(files)} souborů (asi 12 GB, stáhne se jednou)")
+    elif m.is_file():
         size = f"{m.stat().st_size / 1e9:.1f}".replace(".", ",")
         model = f"{model_label(cfg)} ✓ ({size} GB)"
-    elif (cfg or {}).get("sd_model"):
+    elif (cfg or {}).get("sd_model") and (cfg or {}).get("sd_model") != FLUX_KEY:
         model = f"{model_label(cfg)} – soubor nenalezen"
     else:
         model = f"{model_label(cfg)} – nestažený (několik GB, stáhne se jednou)"
@@ -206,6 +264,24 @@ def ensure_sd(engine: str, cfg: dict | None, log=print, cancel=None) -> tuple[Pa
     """(sd-cli.exe, model) – co chybí, stáhne."""
     exe = sd_exe(engine) or download_sd(engine, log)
     model = model_path(cfg)
+    if is_flux(model):
+        builtin = (cfg or {}).get("sd_model") == FLUX_KEY
+        for role, (name, url, what) in FLUX_FILES.items():
+            dst = model if role == "model" else flux_parts(model)[role]
+            if dst.is_file():
+                continue
+            if role == "model" and not builtin:
+                raise ImageError(f"Vlastní model nenalezen: {model}")
+            log(f"Stahuji {what} – jednou, může to trvat i dlouho…")
+            try:
+                download_file(url, dst, log, cancel, what)
+            except ImageError as e:
+                if "Zastaveno" in str(e):
+                    raise
+                raise ImageError(f"{e} Soubor {name} můžete stáhnout i ručně z {url} a dát ho do složky "
+                                 f"{dst.parent}.") from e
+        log("  ✓ FLUX je připravený")
+        return exe, model
     if not model.is_file():
         if (cfg or {}).get("sd_model"):
             raise ImageError(f"Vlastní model nenalezen: {model}")
@@ -217,6 +293,17 @@ def ensure_sd(engine: str, cfg: dict | None, log=print, cancel=None) -> tuple[Pa
 
 def sd_command(exe: Path, model: Path, prompt: str, out: Path, engine: str, seed: int,
                size: tuple[int, int] | None = None) -> list[str]:
+    if is_flux(model):
+        parts = flux_parts(model)
+        size = size or FLUX_SIZE
+        dev = "dev" in model.name.lower()  # FLUX.1 dev potřebuje víc kroků než schnell
+        cmd = [str(exe), "--diffusion-model", str(model), "--vae", str(parts["vae"]), "--clip_l",
+               str(parts["clip_l"]), "--t5xxl", str(parts["t5xxl"]), "-p", prompt, "-W", str(size[0]),
+               "-H", str(size[1]), "--steps", "20" if dev else "4", "--cfg-scale", "1.0", "--sampling-method",
+               "euler", "--clip-on-cpu", "--vae-tiling", "-s", str(seed), "-o", str(out)]
+        if engine == "sd-cpu":
+            cmd += ["-t", str(max(1, (os.cpu_count() or 2) - 1))]
+        return cmd
     turbo = is_turbo(model)
     size = size or (SD_SIZE_XL if is_xl(model) and not turbo else SD_SIZE)
     cmd = [str(exe), "-m", str(model), "-p", prompt, "-n", NEGATIVE, "-W", str(size[0]), "-H", str(size[1]),

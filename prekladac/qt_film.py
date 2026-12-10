@@ -163,11 +163,15 @@ class AiDraw:
         if path is None:
             menu = QtWidgets.QMenu(self)
             a_file = menu.addAction(tr("📂 Vybrat soubor modelu…"))
+            a_flux = menu.addAction(tr("⚡ FLUX.1 schnell (kvalitnější, pomalejší, asi 12 GB)"))
+            a_flux.setEnabled(cfg.get("sd_model") != iai.FLUX_KEY)
             a_def = menu.addAction(tr("↺ Výchozí sd-turbo (rychlý)"))
             a_def.setEnabled(bool(cfg.get("sd_model")))
             act = menu.exec(self.b_model.mapToGlobal(self.b_model.rect().bottomLeft()))
             if act is a_def:
                 path = ""
+            elif act is a_flux:
+                path = iai.FLUX_KEY
             elif act is a_file:
                 path, _f = QtWidgets.QFileDialog.getOpenFileName(
                     self, tr("Model Stable Diffusion"), str(Path(cfg.get("sd_model") or iai.sd_dir()).parent),
@@ -414,8 +418,9 @@ class AiDraw:
         need = []
         if not iai.sd_exe(engine):
             need.append(tr("program Stable Diffusion (asi 20–30 MB)"))
-        if not iai.model_path(self.win.cfg).is_file():
-            need.append(tr("model SD-Turbo (několik GB, jednou)"))
+        if not iai.model_ready(self.win.cfg):
+            need.append(tr("model FLUX.1 schnell (asi 12 GB, jednou)") if self.win.cfg.get("sd_model") == iai.FLUX_KEY
+                        else tr("model SD-Turbo (několik GB, jednou)"))
         if not need:
             return True
         return QtWidgets.QMessageBox.question(self, tr("Kreslit AI"), tr(

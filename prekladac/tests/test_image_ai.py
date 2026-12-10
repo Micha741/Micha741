@@ -246,3 +246,48 @@ def test_sd_device_from_output():
     cpu = "total params memory size = 2380.14MB (VRAM 0.00MB, RAM 2380.14MB)"
     assert "procesorem" in iai.sd_device(cpu)
     assert iai.sd_device("loading model...") is None
+
+
+def test_flux_command_files_and_download(tmp_path, monkeypatch):
+    """⚡ FLUX.1 schnell: čtyři soubory (model, dekodér, dva textové kodéry), stáhnou se jen chybějící;
+    příkaz má --diffusion-model, kodéry, 4 kroky, CFG 1 a bez negativního popisu."""
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    cfg = {"sd_model": iai.FLUX_KEY}
+    model = iai.model_path(cfg)
+    assert iai.is_flux(model) and "FLUX" in iai.model_label(cfg) and not iai.model_ready(cfg)
+    assert "staženo 0 ze 4" in iai.sd_status(cfg)
+    got = []
+
+    def fake_download(url, dst, log, cancel, what):
+        got.append(dst.name)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(b"x")
+        return dst
+
+    monkeypatch.setattr(iai, "download_file", fake_download)
+    monkeypatch.setattr(iai, "sd_exe", lambda eng: tmp_path / "sd-cli.exe")
+    (iai.flux_dir()).mkdir(parents=True)
+    (iai.flux_dir() / "clip_l.safetensors").write_bytes(b"x")          # už stažený se nestahuje znovu
+    exe, m = iai.ensure_sd("sd-gpu", cfg, log=lambda s: None)
+    assert m == model and sorted(got) == sorted(["flux1-schnell-q4_0.gguf", "ae.safetensors",
+                                                  "t5xxl_fp8_e4m3fn.safetensors"])
+    assert iai.model_ready(cfg) and "FLUX.1 schnell (kvalitnější, pomalejší) ✓" in iai.sd_status(cfg)
+    cmd = iai.sd_command(exe, m, "a knight", tmp_path / "o.png", "sd-gpu", 3)
+    s = " ".join(cmd)
+    assert f"--diffusion-model {m}" in s and "--clip_l" in s and "--t5xxl" in s and "--vae " in s
+    assert "--steps 4" in s and "--cfg-scale 1.0" in s and "--clip-on-cpu" in s and "-n" not in cmd
+    assert "-W 896 -H 512" in s and "-m" not in cmd
+
+    own = tmp_path / "vlastni" / "flux1-dev-q4_0.gguf"                 # vlastní FLUX: kodéry ze stažených
+    own.parent.mkdir()
+    own.write_bytes(b"x")
+    cmd = iai.sd_command(exe, own, "x", tmp_path / "o.png", "sd-gpu", 1)
+    assert "--steps 20" in " ".join(cmd) and str(iai.flux_dir() / "ae.safetensors") in cmd
+
+    def refuse(url, dst, log, cancel, what):
+        raise iai.ImageError(f"{what}: server stažení odmítl (HTTP 401).")
+
+    (iai.flux_dir() / "ae.safetensors").unlink()
+    monkeypatch.setattr(iai, "download_file", refuse)
+    with pytest.raises(iai.ImageError, match="ručně"):
+        iai.ensure_sd("sd-gpu", cfg, log=lambda s: None)

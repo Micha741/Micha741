@@ -2273,6 +2273,10 @@ def test_settings_stable_diffusion_box(qapp, monkeypatch, tmp_path):
     own.write_bytes(b"x" * 1000)
     box.set_model(str(own))
     assert w.cfg["sd_model"] == str(own) and "dreamshaper_8" in box.status.text() and box.b_default.isEnabled()
+    box.b_flux.click()                                              # ⚡ FLUX.1 schnell
+    assert w.cfg["sd_model"] == image_ai.FLUX_KEY and "FLUX" in box.model_name.text()
+    assert "staženo 0 ze 4" in box.status.text() and not box.b_flux.isEnabled()
+    box.set_model(str(own))
 
     exe = tmp_path / "sd-cli.exe"
     monkeypatch.setattr(image_ai, "sd_exe", lambda eng: exe)

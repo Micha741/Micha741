@@ -909,6 +909,8 @@
  "Portugalština": "Portugiesisch",
  "Nizozemština": "Niederländisch",
  "   ⚠ AI popis nenapsala ({}) – kreslím přímo podle vašeho popisu": "   ⚠ Die KI hat keine Beschreibung geschrieben ({}) – ich zeichne direkt nach Ihrer Beschreibung",
+ "⚡ FLUX.1 schnell (kvalitnější, pomalejší, asi 12 GB)": "⚡ FLUX.1 schnell (bessere Qualität, langsamer, ca. 12 GB)",
+ "model FLUX.1 schnell (asi 12 GB, jednou)": "FLUX.1-schnell-Modell (ca. 12 GB, einmalig)",
  "◀ Předchozí": "◀ Zurück",
  "Další ▶": "Weiter ▶",
  "↶ Zpět": "↶ Rückgängig",
