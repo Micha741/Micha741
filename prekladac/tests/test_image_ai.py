@@ -314,3 +314,20 @@ def test_story_setting_from_outline_or_reader():
     iai.scene_prompt(complete, "x", proj, "Komiks")
     assert "Story setting" not in seen[-1] and "Prostředí" not in iai.gemini_scene_prompt("x", proj, "Komiks")
     assert iai.story_setting({"description": "Jen zadání"}) == "Jen zadání"   # bez osnovy: zadání
+
+
+def test_write_setting_from_book_text():
+    """🤖 Z knihy: AI dostane ukázky textu (první kapitoly víc) a napíše prostředí."""
+    seen = []
+
+    def complete(system, user, schema, max_tokens):
+        seen.append(user)
+        return {"setting": "Horská vesnice v zimě, 15. století."}
+
+    proj = {"outline": {"title": "Zima", "chapters": [{"title": "Sníh"}, {"title": "Les"}, {"title": "Hrad"}]},
+            "chapters": [{"text": "Sníh padal na vesnici. " * 400}, {"text": "V lese bylo ticho."},
+                         {"text": "Hrad stál na skále. " * 100}]}
+    assert iai.write_setting(complete, proj) == "Horská vesnice v zimě, 15. století."
+    assert "[Sníh]" in seen[0] and "[Hrad]" in seen[0] and len(seen[0]) < 16000
+    with pytest.raises(iai.ImageError):
+        iai.write_setting(complete, {"chapters": []})

@@ -2065,6 +2065,15 @@ def test_comic_page_script_pictures_and_export(qapp, tmp_path, monkeypatch):
     assert ed.project["picture_setting"].endswith("lucerny.") and page.b_setting.isEnabled()
     page.setting_from_outline()
     assert "picture_setting" not in ed.project and page.setting_edit.toPlainText() == "Horská vesnice v zimě."
+    monkeypatch.setattr(page, "_ai_complete", lambda: lambda system, user, schema, mt: {"setting": "Hrad v mlze."})
+    page.setting_from_book()                                        # 🤖 Z knihy
+    for _ in range(300):
+        qapp.processEvents()
+        if not page.busy:
+            break
+        QtCore.QThread.msleep(10)
+    assert ed.project["picture_setting"] == "Hrad v mlze." and page.setting_edit.toPlainText() == "Hrad v mlze."
+    page.setting_from_outline()
     sd = page.draw_engine.currentIndex()
     page.panels[0].update(prompt="a castle, comic book art, bold ink outlines", prompt_for="sd", prompt_ai=True)
     page.draw_engine.setCurrentIndex(page.draw_engine.findData("gemini"))

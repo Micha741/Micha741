@@ -121,7 +121,15 @@ class AiDraw:
         self.b_setting = QtWidgets.QPushButton(tr("↺ Z osnovy"))
         self.b_setting.setToolTip(tr("Vrátí prostředí podle shrnutí příběhu z osnovy knihy"))
         self.b_setting.clicked.connect(self.setting_from_outline)
-        row3.addWidget(self.b_setting, 0, Qt.AlignTop)
+        self.b_setting_ai = QtWidgets.QPushButton(tr("🤖 Z knihy"))
+        self.b_setting_ai.setToolTip(tr("AI (zvolená u „popis píše“) přečte začátek knihy a napíše prostředí "
+                                        "příběhu – hodí se hlavně u knih bez osnovy (EPUB, DOCX, přepis audioknihy)"))
+        self.b_setting_ai.clicked.connect(self.setting_from_book)
+        sb = QtWidgets.QVBoxLayout()
+        sb.setSpacing(2)
+        sb.addWidget(self.b_setting_ai)
+        sb.addWidget(self.b_setting)
+        row3.addLayout(sb)
         self._engine_changed()
         return box
 
@@ -299,6 +307,33 @@ class AiDraw:
         ed = getattr(self, "ed", None)
         if ed is not None:
             ed.mark_changed()
+
+    def setting_from_book(self):
+        proj = self.project
+        if self.busy or not proj:
+            return
+        try:
+            complete = self._ai_complete()
+        except Exception as e:  # noqa: BLE001
+            QtWidgets.QMessageBox.warning(self, tr("Prostředí příběhu"), str(e))
+            return
+        self.win.cfg["draw_prompt_service"] = self.prompt_service.currentData()
+        self.win.save_cfg()
+        self._busy(True)
+        self.append(tr("🤖 Píšu prostředí příběhu z textu knihy…"))
+
+        def done(text, err):
+            self._busy(False)
+            if err:
+                self.append("✗ " + str(err))
+                return
+            if self.project is proj:
+                self.setting_edit.setPlainText(text)  # uloží se jako vlastní prostředí
+            else:
+                proj["picture_setting"] = text
+            self.append(tr("✓ Prostředí příběhu je napsané – můžete ho upravit."))
+
+        run_bg(lambda: iai.write_setting(complete, proj), done, owner=self)
 
     def setting_from_outline(self):
         proj = self.project

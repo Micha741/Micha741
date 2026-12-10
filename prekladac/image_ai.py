@@ -548,6 +548,49 @@ def story_setting(project: dict) -> str:
     return default_setting(project)
 
 
+SETTING_SCHEMA = {"type": "object", "properties": {"setting": {"type": "string"}}, "required": ["setting"]}
+SETTING_SYSTEM = (
+    "Jsi výtvarník, který připravuje ilustrace ke knize. Z ukázek textu knihy popiš PROSTŘEDÍ příběhu pro "
+    "kreslíře: doba (historické období / současnost / budoucnost), místo a krajina, budovy a interiéry, roční "
+    "období a počasí, oblečení a vzhled lidí podle doby a společnosti, typické předměty, světlo a celková "
+    "atmosféra. Jen to, co je vidět; žádný děj, žádné převyprávění. 3–6 krátkých vět v jazyce knihy. Co text "
+    "neříká, odhadni podle žánru a doby tak, aby obrázky působily jednotně.")
+
+
+def setting_sample(project: dict, limit: int = 14000) -> str:
+    """Ukázka textu knihy pro popis prostředí: první kapitoly víc, z dalších začátky."""
+    import audiobook as ab
+
+    out, used = [], 0
+    chapters = ab.chapter_texts(project)
+    for i, (title, paras) in enumerate(chapters):
+        if used >= limit:
+            break
+        text = "\n".join(paras)
+        part = text[:6000] if i < 2 else text[:600]
+        part = part[:limit - used]
+        if part.strip():
+            out.append(f"[{title}]\n{part}")
+            used += len(part)
+    return "\n\n".join(out)
+
+
+def write_setting(complete, project: dict) -> str:
+    """🤖 Prostředí příběhu napsané AI přímo z textu knihy (hodí se hlavně u knih bez osnovy)."""
+    sample = setting_sample(project)
+    if not sample.strip():
+        raise ImageError("Kniha nemá žádný text, ze kterého by šlo prostředí popsat.")
+    o = project.get("outline") or {}
+    user = (f"Kniha: {o.get('title', '')}\n"
+            + (f"Shrnutí: {o.get('synopsis')}\n" if o.get("synopsis") else "")
+            + f"Postavy:\n{characters_text(project) or '-'}\n\nUkázky textu:\n{sample}")
+    res = complete(SETTING_SYSTEM, user, SETTING_SCHEMA, 4000)
+    text = ((res or {}).get("setting") or "").strip()
+    if not text:
+        raise ImageError("AI nevrátila popis prostředí.")
+    return text[:SETTING_CHARS * 2]
+
+
 def with_style(prompt: str, style: str) -> str:
     """Styl až za popis: Stable Diffusion dbá nejvíc na začátek zadání, tam patří postava a děj."""
     return f"{prompt.strip().rstrip('.,')}, {STYLES.get(style, '')}".strip(", ")
