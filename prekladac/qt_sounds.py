@@ -1,0 +1,217 @@
+"""🔉 Zvuky na pozadí (✂ střih filmu i hotová audiokniha): zvuky vybrané kapitoly a hudba celého díla.
+
+Knihovna je otevřená – vlastní zvuky se přidají tlačítkem nebo prostým zkopírováním do složky „vlastní“."""
+from __future__ import annotations
+
+from PySide6 import QtWidgets
+
+import film
+import sounds
+from i18n import tr
+from qt_common import label, run_bg
+
+
+def _open(path):
+    from qt_media import _open_path
+
+    _open_path(path)
+
+
+class SoundBox(QtWidgets.QGroupBox):
+    """on_change("items") = změnily se zvuky kapitoly, on_change("music") = hudba celého díla."""
+
+    def __init__(self, on_change, music_hint: str = "", own: bool = True, on_suggest=None):
+        """own=False (audiokniha): jen vestavěné zvuky, aby zněly jednotně, a bez hudby celého díla;
+        on_suggest(all_chapters) = 🤖 AI navrhne zvuky podle textu kapitoly."""
+        super().__init__(tr("🔉 Zvuky na pozadí"))
+        self.on_change = on_change
+        self.own = own
+        self._items: list[dict] = []
+        self._loading = False
+        g = QtWidgets.QGridLayout(self)
+        g.setVerticalSpacing(4)
+        g.addWidget(label(tr("Déšť, vítr, kroky, hrom… pod vybranou kapitolu. Vestavěné zvuky vyrobí program sám, "
+                             "vlastní (MP3, WAV, OGG…) přidáte tlačítkem 🎵 nebo do složky zvuků.") if own else
+                          tr("Déšť, vítr, kroky, hrom… pod vybranou kapitolu – jen vestavěné zvuky, aby audiokniha "
+                             "zněla jednotně. 🤖 AI najde v textu jen místa, kde se zvuk opravdu hodí."), "Hint"),
+                    0, 0, 1, 4)
+        self.list = QtWidgets.QListWidget()
+        self.list.setMaximumHeight(64)
+        g.addWidget(self.list, 1, 0, 1, 4)
+
+        self.sound = QtWidgets.QComboBox()
+        self.sound.setToolTip(tr("Zvuk z knihovny"))
+        self.start = QtWidgets.QDoubleSpinBox()
+        self.start.setRange(0, 36000)
+        self.start.setSuffix(" s")
+        self.start.setToolTip(tr("Od které sekundy kapitoly zvuk hraje"))
+        self.dur = QtWidgets.QDoubleSpinBox()
+        self.dur.setRange(0, 36000)
+        self.dur.setSuffix(" s")
+        self.dur.setSpecialValueText(tr("do konce"))
+        self.dur.setToolTip(tr("Jak dlouho zvuk hraje (0 = do konce kapitoly)"))
+        self.vol = QtWidgets.QSpinBox()
+        self.vol.setRange(1, 200)
+        self.vol.setValue(30)
+        self.vol.setSingleStep(5)
+        self.vol.setSuffix(" %")
+        self.vol.setToolTip(tr("Hlasitost zvuku – aby nepřehlušil hlas, stačí obvykle 20–40 %"))
+        row = QtWidgets.QHBoxLayout()
+        for w in (self.sound, QtWidgets.QLabel(tr("od:")), self.start, QtWidgets.QLabel(tr("na:")), self.dur,
+                  self.vol):
+            row.addWidget(w)
+        row.addStretch(1)
+        g.addLayout(row, 2, 0, 1, 4)
+
+        brow = QtWidgets.QHBoxLayout()
+        self.b_add = QtWidgets.QPushButton(tr("➕ Přidat zvuk"))
+        self.b_add.clicked.connect(self.add)
+        self.b_del = QtWidgets.QPushButton(tr("🗑 Odebrat"))
+        self.b_del.clicked.connect(self.remove)
+        self.b_listen = QtWidgets.QPushButton(tr("▶ Poslech"))
+        self.b_listen.setToolTip(tr("Přehraje vybraný zvuk z knihovny"))
+        self.b_listen.clicked.connect(self.listen)
+        self.b_own = QtWidgets.QPushButton(tr("🎵 Vlastní zvuk…"))
+        self.b_own.setToolTip(tr("Přidá do knihovny vlastní zvuk nebo hudbu (MP3, WAV, OGG, FLAC, M4A)"))
+        self.b_own.clicked.connect(self.choose_own)
+        self.b_dir = QtWidgets.QPushButton(tr("📂 Složka zvuků"))
+        self.b_dir.setToolTip(tr("Otevře složku vlastních zvuků – co do ní nakopírujete, objeví se v nabídce"))
+        self.b_dir.clicked.connect(lambda: _open(sounds.own_dir()))
+        self.b_ai = QtWidgets.QPushButton(tr("🤖 Navrhnout podle textu"))
+        self.b_ai.setToolTip(tr("AI přečte kapitolu v okně knihy a dá zvuk jen tam, kde ho text popisuje (déšť, bouřka, "
+                                "cval…) – nejvýš pár zvuků, ruční zvuky zůstanou"))
+        menu = QtWidgets.QMenu(self.b_ai)
+        menu.addAction(tr("Pro vybranou kapitolu"), lambda: on_suggest and on_suggest(False))
+        menu.addAction(tr("Pro všechny kapitoly"), lambda: on_suggest and on_suggest(True))
+        self.b_ai.setMenu(menu)
+        self.b_ai.setVisible(on_suggest is not None)
+        self.b_own.setVisible(own)
+        self.b_dir.setVisible(own)
+        for b in (self.b_add, self.b_del, self.b_listen, self.b_ai, self.b_own, self.b_dir):
+            brow.addWidget(b)
+        brow.addStretch(1)
+        g.addLayout(brow, 3, 0, 1, 4)
+
+        mrow = QtWidgets.QHBoxLayout()
+        mrow.addWidget(QtWidgets.QLabel(tr("Hudba celého díla:")))
+        self.music = QtWidgets.QComboBox()
+        self.music.setToolTip(music_hint or tr("Hraje pod celým dílem dokola, na konci se ztlumí"))
+        self.music_vol = QtWidgets.QSpinBox()
+        self.music_vol.setRange(1, 200)
+        self.music_vol.setValue(15)
+        self.music_vol.setSingleStep(5)
+        self.music_vol.setSuffix(" %")
+        self.duck = QtWidgets.QCheckBox(tr("ztišit, když se mluví"))
+        self.duck.setChecked(True)
+        for w in (self.music, self.music_vol, self.duck):
+            mrow.addWidget(w)
+        if not own:
+            for k in range(mrow.count()):
+                if mrow.itemAt(k).widget():
+                    mrow.itemAt(k).widget().hide()
+        mrow.addStretch(1)
+        g.addLayout(mrow, 4, 0, 1, 4)
+        self.music.currentIndexChanged.connect(lambda *_: self._music_changed())
+        self.music_vol.valueChanged.connect(lambda *_: self._music_changed())
+        self.duck.toggled.connect(lambda *_: self._music_changed())
+        self.fill_library()
+
+    # ------------------------------------------------------------ knihovna
+    def fill_library(self, select: str = ""):
+        lib = sounds.library() if self.own else {k: v[0] for k, v in sounds.BUILTIN.items()}
+        cur, mus = select or self.sound.currentData(), self.music.currentData()
+        self._loading = True
+        self.sound.clear()
+        self.music.clear()
+        self.music.addItem(tr("— bez hudby —"), "")
+        for key, name in lib.items():
+            self.sound.addItem(tr(name) if not key.startswith("own:") else name, key)
+            self.music.addItem(tr(name) if not key.startswith("own:") else name, key)
+        self.sound.setCurrentIndex(max(0, self.sound.findData(cur)))
+        self.music.setCurrentIndex(max(0, self.music.findData(mus)))
+        self._loading = False
+
+    def choose_own(self):
+        paths, _ = QtWidgets.QFileDialog.getOpenFileNames(
+            self, tr("Vlastní zvuk"), "", tr("Zvuk") + " (" + " ".join("*" + e for e in sounds.AUDIO_EXT) + ")")
+        key = ""
+        for p in paths:
+            try:
+                key = sounds.add_own(p)
+            except OSError as e:
+                QtWidgets.QMessageBox.warning(self, tr("Vlastní zvuk"), str(e))
+        if key:
+            self.fill_library(key)
+
+    def listen(self):
+        key = self.sound.currentData()
+        ff = film.ffmpeg_exe()
+        if not key or not ff:
+            return
+        self.b_listen.setEnabled(False)
+
+        def done(path, err):
+            self.b_listen.setEnabled(True)
+            if err:
+                QtWidgets.QMessageBox.warning(self, tr("Zvuk"), str(err))
+            else:
+                _open(path)
+
+        run_bg(lambda: sounds.sound_path(ff, key), done, owner=self)
+
+    # ------------------------------------------------------------ zvuky kapitoly
+    def set_items(self, items, seconds: float = 0.0):
+        self._items = [it for it in sounds.clean_items(items) if self.own or it["key"] in sounds.BUILTIN]
+        if seconds:
+            self.start.setMaximum(max(0.0, seconds - 0.5))
+            self.dur.setMaximum(seconds)
+        self._fill()
+
+    def items(self) -> list[dict]:
+        return [dict(it) for it in self._items]
+
+    def _fill(self):
+        self.list.clear()
+        lib = sounds.library()
+        for it in self._items:
+            name = lib.get(it["key"], it["key"])
+            name = name if it["key"].startswith("own:") else tr(name)
+            when = (tr("od {} s").format(sounds._n(it["start"])) + ", "
+                    + (tr("{} s").format(sounds._n(it["dur"])) if it["dur"] else tr("do konce")))
+            self.list.addItem(("🤖 " if it.get("ai") else "") + f"{name} – {when}, {it['vol']} %"
+                              + (" ⟳" if it["loop"] else ""))
+
+    def add(self):
+        key = self.sound.currentData()
+        if not key:
+            return
+        self._items.append({"key": key, "start": self.start.value(), "dur": self.dur.value(),
+                            "vol": self.vol.value(), "loop": sounds.is_loop(key)})
+        self._fill()
+        self.on_change("items")
+
+    def remove(self):
+        r = self.list.currentRow()
+        if 0 <= r < len(self._items):
+            self._items.pop(r)
+            self._fill()
+            self.on_change("items")
+
+    # ------------------------------------------------------------ hudba
+    def music_opts(self) -> dict:
+        key = (self.music.currentData() or "") if self.own else ""
+        return {"music": key, "music_vol": self.music_vol.value(), "duck": self.duck.isChecked()} if key else {}
+
+    def set_music_opts(self, opts: dict):
+        self._loading = True
+        key = opts.get("music") or ""
+        if key and self.music.findData(key) < 0:  # vlastní soubor mezitím zmizel
+            key = ""
+        self.music.setCurrentIndex(max(0, self.music.findData(key)))
+        self.music_vol.setValue(int(opts.get("music_vol") or 15))
+        self.duck.setChecked(bool(opts.get("duck", True)))
+        self._loading = False
+
+    def _music_changed(self):
+        if not self._loading:
+            self.on_change("music")

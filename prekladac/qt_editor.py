@@ -1632,6 +1632,10 @@ class BookEditor(QtWidgets.QMainWindow):
         b_ab = self._big(emoji_icon("🎧"), "Audiokniha…", self.make_audiobook)
         b_ab.setToolTip("Kapitoly do MP3 hlasem Jirka (bez internetu), Vlasta nebo Antonín (Azure)")
         ai.grid.addWidget(b_ab, 0, 1, 2, 1)
+        b_sc = self._big(emoji_icon("🧭"), "Souvislost a děj…", self.story_check)
+        b_sc.setToolTip("AI zkontroluje souvislosti knihy (rozpory mezi kapitolami, nedotažené linky) a sestaví "
+                        "časovou osu a mapu postav po kapitolách")
+        ai.grid.addWidget(b_sc, 0, 2, 2, 1)
         self._title_group = info  # Název a Autor jsou v kartě Metadata
         return self._row(look, cov, chap, ai)
 
@@ -1642,6 +1646,17 @@ class BookEditor(QtWidgets.QMainWindow):
 
         self._rewrite_dialog = RewriteDialog(self)
         self._rewrite_dialog.exec()
+
+    def story_check(self):
+        if not self.project["chapters"]:
+            return
+        from qt_storycheck import StoryCheckDialog
+
+        dlg = getattr(self, "_story_dialog", None)
+        if dlg is None or not dlg.isVisible():
+            self._story_dialog = dlg = StoryCheckDialog(self)
+        dlg.show()
+        dlg.raise_()
 
     def make_audiobook(self):
         if not self.project["chapters"]:

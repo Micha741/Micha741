@@ -761,3 +761,60 @@ def test_ollama_threads_option(monkeypatch):
     E("čeština", model="gemma3:12b")._complete_once("s", [{"text": "u"}], {"type": "object"})
     assert "num_thread" not in sent[-1]["options"]
     assert free_engines.physical_cores() >= 1
+
+
+def test_gemini_ocr_keeps_pictures_from_photo(tmp_path, monkeypatch):
+    """Fotka stránky s obrázkem: Gemini vrátí polohu obrázku, program ho vyřízne a vloží do DOCX (i s popiskem)."""
+    import docx
+    from PIL import Image
+
+    import converters
+    from free_engines import GeminiEngine
+
+    page = Image.new("RGB", (1000, 1400), "white")
+    page.paste(Image.new("RGB", (400, 300), (200, 30, 30)), (300, 400))     # červený „obrázek“ uprostřed
+    src = tmp_path / "strana.jpg"
+    page.save(src)
+    seen = {}
+
+    def fake(self, system, parts, schema, max_tokens=None, temperature=None):
+        seen["system"] = system
+        seen["enum"] = schema["properties"]["blocks"]["items"]["properties"]["style"]["enum"]
+        return {"blocks": [{"style": "heading1", "text": "Nadpis"},
+                           {"style": "image", "text": "Obr. 1: Jablko", "box_2d": [286, 300, 500, 700]},
+                           {"style": "image", "text": "", "box_2d": [0, 0, 1000, 1000]},        # celá stránka
+                           {"style": "image", "text": "", "box_2d": [1, 1, 5, 5]},              # ozdoba
+                           {"style": "image", "text": "", "box_2d": [1, 2]},                    # vadný
+                           {"style": "paragraph", "text": "Text pod obrázkem."}]}
+
+    monkeypatch.setattr(GeminiEngine, "_complete_json", fake)
+    blocks = GeminiEngine("cs", "key").image_blocks(str(src))
+    assert "image" in seen["enum"] and "box_2d" in seen["system"]
+    assert [b["style"] for b in blocks] == ["heading1", "image", "paragraph"]
+    crop = Image.open(__import__("io").BytesIO(blocks[1]["image"]))
+    assert abs(crop.size[0] - 400) < 5 and abs(crop.size[1] - 300) < 5
+    assert crop.getpixel((200, 150))[0] > 150                               # vyříznutý červený obrázek
+
+    class Segs:
+        def translate_segments(self, segments, markup, progress=None, context=""):
+            assert "" not in segments
+            return [s.upper() for s in segments]
+
+    class OCR:
+        workers = 1
+
+        def image_blocks(self, path, translate):
+            return blocks
+
+    tr = Pipeline(Segs(), OCR(), "angličtina")
+    out = tmp_path / "vysledek.docx"
+    converters.images_to_docx([str(src)], str(out), tr, True)
+    d = docx.Document(str(out))
+    texts = [p.text for p in d.paragraphs if p.text]
+    assert texts == ["NADPIS", "OBR. 1: JABLKO", "TEXT POD OBRÁZKEM."]
+    assert len(d.inline_shapes) == 1
+
+    # stránka jen s obrázkem (bez textu) se nepřeskočí
+    only = [{"style": "image", "text": "", "image": blocks[1]["image"]}]
+    tr2 = Pipeline(Segs(), type("O", (), {"workers": 1, "image_blocks": lambda s, p, t: only})(), "angličtina")
+    assert converters.images_to_docx([str(src)], str(tmp_path / "jen.docx"), tr2, False) == []

@@ -486,6 +486,29 @@ def translate_txt(src: str, dst: str, tr: Translator, log: Log = _noop, progress
 
 
 # ------------------------------------------------- bloky → DOCX (OCR/PDF)
+def _docx_picture(document, data: bytes, caption: str = "") -> None:
+    """Obrázek ze stránky (výřez z fotky) na střed, nejvýš na šířku textu; pod ním popisek kurzívou."""
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Emu, Inches
+    from PIL import Image
+
+    try:
+        w, h = Image.open(io.BytesIO(data)).size
+    except OSError:
+        return
+    sec = document.sections[-1]
+    max_w = int(sec.page_width - sec.left_margin - sec.right_margin) if sec.page_width else int(Inches(6))
+    width = min(max_w, int(Inches(w / 150)))          # ~150 DPI, ať malý výřez není rozmazaný přes celou šířku
+    width = min(width, int(Inches(8) * w / max(h, 1)))  # vysoký obrázek nejvýš asi 8″ na výšku
+    p = document.add_paragraph()
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p.add_run().add_picture(io.BytesIO(data), width=Emu(max(width, int(Inches(1)))))
+    if caption.strip():
+        c = document.add_paragraph()
+        c.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        c.add_run(caption.strip()).italic = True
+
+
 def blocks_to_docx(document, blocks: list[dict]) -> None:
     table_rows: list[list[str]] = []
 
@@ -509,6 +532,9 @@ def blocks_to_docx(document, blocks: list[dict]) -> None:
             table_rows.append([c.strip() for c in text.split(" | ")])
             continue
         flush_table()
+        if style == "image" and b.get("image"):
+            _docx_picture(document, b["image"], text)
+            continue
         if not text.strip():
             continue
         if style.startswith("heading"):
@@ -551,7 +577,7 @@ def images_to_docx(paths: list[str], dst: str, tr: Translator, translate: bool, 
     for n, path in enumerate(paths):
         log(f"  Obrázek {n + 1}/{len(paths)}: {Path(path).name}")
         blocks = tr.image_blocks(path, translate)
-        if not any(str(b.get("text") or "").strip() for b in blocks or []):
+        if not any(str(b.get("text") or "").strip() or b.get("image") for b in blocks or []):
             log("    ⚠ žádný text nenalezen – obrázek se přeskočí")
             skipped.append(Path(path).name)
             progress((n + 1) / len(paths))

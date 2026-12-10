@@ -102,3 +102,79 @@ def test_export_parts_and_plain_cut(tmp_path):
     out = ve.export_edited(FF, tracks, ["a", "b"], [ve.ClipEdit(), ve.ClipEdit()], tmp_path / "x.webm", "webm",
                            fast=True, log=lambda m: None)
     assert 6.8 < media.probe(FF, out)[0] < 7.3                                       # střih bez přechodu
+
+
+def _mean_db(path, start=None, dur=None, stream="0:a:0") -> float:
+    import re
+
+    args = [FF, "-hide_banner"] + (["-ss", str(start)] if start is not None else []) + ["-i", str(path)]
+    args += (["-t", str(dur)] if dur else []) + ["-map", stream, "-af", "volumedetect", "-f", "null", "-"]
+    text = subprocess.run(args, capture_output=True, text=True).stderr
+    m = re.search(r"mean_volume: (-?[0-9.]+|-inf) dB", text)
+    return -200.0 if not m or m.group(1) == "-inf" else float(m.group(1))
+
+
+@need_ff
+def test_sounds_in_film_and_music(tmp_path, monkeypatch):
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+    import sounds
+
+    cz, en = film_folders(tmp_path)
+    tracks = media.load_folder(cz, "video", FF)
+    lang = ve.load_language(FF, en, "eng", subs=False)
+    # druhá kapitola nemá zvuk – s deštěm od 1 s už slyšet je
+    e2 = ve.ClipEdit.from_dict({"sounds": [{"key": "dest", "start": 1, "vol": 60}, {"key": "hrom", "start": 1.5,
+                                                                                    "dur": 1}, {"vol": 5}]})
+    assert e2.summary() == "🔉" and ve.ClipEdit.from_dict(e2.to_dict()) == e2
+    assert [s["loop"] for s in e2.sounds] == [True, False]                          # hrom je jeden úder
+    out = ve.export_edited(FF, tracks, ["a", "b"], [ve.ClipEdit(), e2], tmp_path / "s.mkv", "mkv", langs=[lang],
+                           log=lambda m: None)
+    assert 6.8 < media.probe(FF, out)[0] < 7.3
+    assert _mean_db(out, 4.2, 0.6) < -80                                            # 2. kapitola, ještě ticho
+    assert _mean_db(out, 5.2, 1.5) > -45                                            # déšť (a hrom)
+    assert _mean_db(out, 5.2, 1.5, "0:a:1") < -10                                   # podkres i v anglické stopě
+    # vlastní zvuk z otevřené knihovny jako hudba celého filmu
+    own = tmp_path / "melodie.wav"
+    subprocess.run([FF, "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=f=660:d=1", str(own)], check=True)
+    key = sounds.add_own(own)
+    assert key == "own:melodie.wav" and sounds.library()[key] == "🎵 melodie"
+    out2 = ve.export_edited(FF, tracks, ["a", "b"], [ve.ClipEdit(), ve.ClipEdit()], tmp_path / "m.mp4", "mp4",
+                            music=key, music_vol=40, fast=True, log=lambda m: None)
+    assert _mean_db(out2, 4.5, 1.5) > -40                                           # hudba hraje i v tiché kapitole
+
+
+@need_ff
+def test_builtin_sounds_and_audiobook_mix(tmp_path, monkeypatch):
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+    import sounds
+
+    for key in ("dest", "hodiny", "kopyta"):
+        p = sounds.sound_path(FF, key)
+        assert p.is_file() and -2 < sounds._peak_db(FF, p) < 0                      # hlasitost srovnaná
+    assert sounds.sound_path(FF, "dest") == p.parent / "dest.wav"                     # podruhé z mezipaměti
+    voice = tmp_path / "kapitola.mp3"
+    subprocess.run([FF, "-loglevel", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", "3",
+                    str(voice)], check=True)
+    out = sounds.mix_file(FF, voice, [{"key": "kroky", "start": 1}], tmp_path / "mix.flac", 3.0,
+                          music_key="vitr", music_vol=20)
+    assert 2.8 < media.probe(FF, out)[0] < 3.2 and _mean_db(out, 1.2, 1.5) > -50
+    with pytest.raises(FileNotFoundError):
+        sounds.sound_path(FF, "own:nic.wav")
+
+
+def test_ai_suggests_few_sounds_with_times():
+    import sounds
+
+    class Fake:
+        def complete(self, system, user, schema, max_tokens, cache=False):
+            assert "[2] Venku začalo pršet." in user and "kopyta" in user
+            return {"sounds": [{"key": "dest", "from": 2, "to": 3, "reason": "prší"},
+                               {"key": "hrom", "from": 3, "to": 3, "reason": "úder"},
+                               {"key": "neexistuje", "from": 0, "to": 0, "reason": ""}]}
+
+    paras = ["a" * 90, "b" * 100, "Venku začalo pršet.".ljust(100), "Udeřil hrom.".ljust(100)]
+    items = sounds.suggest(Fake(), "Titul 1234", paras, 40.0)           # 10 znaků titulu + 390 znaků = 40 s
+    assert [it["key"] for it in items] == ["dest", "hrom"] and all(it["ai"] for it in items)
+    assert items[0]["start"] == 20.0 and items[0]["dur"] == 20.0 and items[0]["loop"]
+    assert items[1]["start"] == 30.0 and items[1]["dur"] == 0 and not items[1]["loop"] and items[1]["vol"] == 35
+    assert sounds.suggest(Fake(), "T", [], 10) == []
