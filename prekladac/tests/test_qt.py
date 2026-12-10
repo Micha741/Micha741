@@ -2057,6 +2057,14 @@ def test_comic_page_script_pictures_and_export(qapp, tmp_path, monkeypatch):
     assert page.prompt_edit.isEnabled() and page.prompt_edit.toPlainText() == ""
     page.panel_list.setCurrentRow(1)
     assert page.prompt_edit.toPlainText() == "hrad v mlze"
+    ed.project["outline"]["synopsis"] = "Horská vesnice v zimě."    # 🌍 prostředí ze shrnutí osnovy
+    page.panel_list.setCurrentRow(0)
+    page.panel_list.setCurrentRow(1)
+    assert page.setting_edit.toPlainText() == "Horská vesnice v zimě." and not page.b_setting.isEnabled()
+    page.setting_edit.setPlainText("Horská vesnice v zimě. Večer, lucerny.")
+    assert ed.project["picture_setting"].endswith("lucerny.") and page.b_setting.isEnabled()
+    page.setting_from_outline()
+    assert "picture_setting" not in ed.project and page.setting_edit.toPlainText() == "Horská vesnice v zimě."
     sd = page.draw_engine.currentIndex()
     page.panels[0].update(prompt="a castle, comic book art, bold ink outlines", prompt_for="sd", prompt_ai=True)
     page.draw_engine.setCurrentIndex(page.draw_engine.findData("gemini"))

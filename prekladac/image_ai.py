@@ -530,6 +530,24 @@ def characters_text(project: dict) -> str:
     return "\n".join(f"- {c.get('name', '')}: {c.get('description', '')}" for c in chars if c.get("name"))
 
 
+SETTING_CHARS = 1200
+
+
+def default_setting(project: dict) -> str:
+    """Prostředí příběhu z knihy: shrnutí z osnovy (u knihy napsané v programu), jinak začátek zadání."""
+    o = project.get("outline") or {}
+    text = (o.get("synopsis") or "").strip() or (project.get("description") or "").strip()
+    return text[:SETTING_CHARS]
+
+
+def story_setting(project: dict) -> str:
+    """Prostředí příběhu pro všechny obrázky knihy (doba, místo, roční období, atmosféra): co napsal čtenář
+    v poli „🌍 Prostředí příběhu“, jinak shrnutí z osnovy."""
+    if "picture_setting" in project:
+        return (project.get("picture_setting") or "").strip()[:SETTING_CHARS * 2]
+    return default_setting(project)
+
+
 def with_style(prompt: str, style: str) -> str:
     """Styl až za popis: Stable Diffusion dbá nejvíc na začátek zadání, tam patří postava a děj."""
     return f"{prompt.strip().rstrip('.,')}, {STYLES.get(style, '')}".strip(", ")
@@ -545,8 +563,11 @@ def scene_prompt(complete, scene_text: str, project: dict, style: str, context: 
     """Anglický popis obrázku pro Stable Diffusion (napíše AI); styl se přidá na konec.
 
     context = okolní děj (předchozí políčka/scéna) – aby AI věděla, kde se scéna odehrává a kdo v ní je."""
+    setting = story_setting(project)
     user = (f"Book: {(project.get('outline') or {}).get('title', '')}\n"
             f"Characters:\n{characters_text(project) or '-'}\n\n"
+            + (f"Story setting and summary (may be Czech) – keep the time period, place, season, clothing and mood "
+               f"consistent with it; draw only what happens in the CURRENT scene:\n{setting}\n\n" if setting else "")
             + (f"Story context before this scene (do not draw, only for place and people):\n{context[-2500:]}\n\n"
                if context.strip() else "")
             + f"CURRENT scene text to draw (may be Czech):\n{scene_text[:4000]}"
@@ -566,6 +587,8 @@ def gemini_scene_prompt(scene_text: str, project: dict, style: str, context: str
             f"„{(project.get('outline') or {}).get('title', '')}“. Vyber jeden výrazný okamžik. Styl: {style} "
             f"({STYLES.get(style, '')}). Na obrázku nesmí být žádný text ani písmena. Obrázek na šířku 16:9."
             + (f"\nPostavy (ať vypadají na všech obrázcích stejně):\n{chars}" if chars else "")
+            + (f"\n\nProstředí příběhu (dodrž dobu, místo, roční období, oblečení a atmosféru; kresli jen to, co se "
+               f"děje v této scéně):\n{setting}" if (setting := story_setting(project)) else "")
             + (f"\n\nPředchozí děj (jen pro představu, kde a s kým se scéna odehrává – nekresli ho):\n"
                f"{context[-2500:]}" if context.strip() else "")
             + f"\n\nText scény:\n{scene_text[:4000]}"

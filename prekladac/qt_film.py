@@ -104,6 +104,24 @@ class AiDraw:
         for w in (self.b_prompt, self.b_describe, self.b_draw, self.b_draw_all, self.b_test, self.b_model):
             row2.addWidget(w)
         row2.addStretch(1)
+        row3 = QtWidgets.QHBoxLayout()
+        box.addLayout(row3)
+        lab = QtWidgets.QLabel(tr("🌍 Prostředí:"))
+        lab.setToolTip(tr("Prostředí příběhu pro všechny obrázky knihy – doba, místo, roční období, oblečení, "
+                          "atmosféra. AI ho přidá ke každému popisu obrázku, aby obrázky držely svět příběhu."))
+        row3.addWidget(lab, 0, Qt.AlignTop)
+        self.setting_edit = QtWidgets.QPlainTextEdit()
+        self.setting_edit.setPlaceholderText(tr("Prostředí příběhu (např. středověká horská vesnice, zima, "
+                                                "večer, lucerny) – u knihy napsané v programu se vezme shrnutí "
+                                                "z osnovy, můžete ho upravit nebo doplnit"))
+        self.setting_edit.setFixedHeight(48)
+        self.setting_edit.setToolTip(lab.toolTip())
+        self.setting_edit.textChanged.connect(self._setting_edited)
+        row3.addWidget(self.setting_edit, 1)
+        self.b_setting = QtWidgets.QPushButton(tr("↺ Z osnovy"))
+        self.b_setting.setToolTip(tr("Vrátí prostředí podle shrnutí příběhu z osnovy knihy"))
+        self.b_setting.clicked.connect(self.setting_from_outline)
+        row3.addWidget(self.b_setting, 0, Qt.AlignTop)
         self._engine_changed()
         return box
 
@@ -259,7 +277,40 @@ class AiDraw:
         self.prompt_edit = ed
         return ed
 
+    # ------------------------------------------------------------ prostředí příběhu (pro všechny obrázky knihy)
+    def _show_setting(self):
+        proj = self.project
+        self.setting_edit.blockSignals(True)
+        self.setting_edit.setPlainText(iai.story_setting(proj) if proj else "")
+        self.setting_edit.blockSignals(False)
+        self.setting_edit.setEnabled(bool(proj))
+        self.b_setting.setEnabled(bool(proj) and "picture_setting" in proj)
+
+    def _setting_edited(self):
+        proj = self.project
+        if not proj:
+            return
+        text = self.setting_edit.toPlainText().strip()
+        if text == iai.default_setting(proj).strip():
+            proj.pop("picture_setting", None)  # beze změny = shrnutí z osnovy (i když se osnova později upraví)
+        else:
+            proj["picture_setting"] = text
+        self.b_setting.setEnabled("picture_setting" in proj)
+        ed = getattr(self, "ed", None)
+        if ed is not None:
+            ed.mark_changed()
+
+    def setting_from_outline(self):
+        proj = self.project
+        if proj:
+            proj.pop("picture_setting", None)
+            self._show_setting()
+            ed = getattr(self, "ed", None)
+            if ed is not None:
+                ed.mark_changed()
+
     def _set_prompt_edit(self, k: int):
+        self._show_setting()
         items = self._draw_items() if self.project else []
         sc = items[k] if 0 <= k < len(items) else None
         self.prompt_edit.blockSignals(True)

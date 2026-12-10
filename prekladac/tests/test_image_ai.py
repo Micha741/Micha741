@@ -291,3 +291,26 @@ def test_flux_command_files_and_download(tmp_path, monkeypatch):
     monkeypatch.setattr(iai, "download_file", refuse)
     with pytest.raises(iai.ImageError, match="ručně"):
         iai.ensure_sd("sd-gpu", cfg, log=lambda s: None)
+
+
+def test_story_setting_from_outline_or_reader():
+    """🌍 Prostředí příběhu: shrnutí z osnovy jde ke každému popisu obrázku; čtenář ho může upravit / doplnit."""
+    seen = []
+
+    def complete(system, user, schema, max_tokens):
+        seen.append(user)
+        return {"prompt": "a girl in a snowy village"}
+
+    proj = {"outline": {"title": "Zima", "synopsis": "Středověká horská vesnice v zimě, chudí lidé, lucerny."},
+            "description": "Zadání"}
+    assert iai.story_setting(proj).startswith("Středověká horská vesnice")
+    iai.scene_prompt(complete, "Rozárka šla ven.", proj, "Komiks")
+    assert "Story setting" in seen[-1] and "Středověká horská vesnice" in seen[-1]
+    assert "Prostředí příběhu" in iai.gemini_scene_prompt("Rozárka šla ven.", proj, "Komiks")
+    proj["picture_setting"] = "Středověká horská vesnice v zimě. Večer, sníh, teplé světlo luceren."
+    iai.scene_prompt(complete, "x", proj, "Komiks")
+    assert "teplé světlo luceren" in seen[-1]
+    proj["picture_setting"] = ""                                     # čtenář prostředí smazal = bez prostředí
+    iai.scene_prompt(complete, "x", proj, "Komiks")
+    assert "Story setting" not in seen[-1] and "Prostředí" not in iai.gemini_scene_prompt("x", proj, "Komiks")
+    assert iai.story_setting({"description": "Jen zadání"}) == "Jen zadání"   # bez osnovy: zadání

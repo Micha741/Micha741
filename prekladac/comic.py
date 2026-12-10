@@ -118,13 +118,16 @@ def ai_panels(paras: list[str], project: dict, complete, style: str = "", log=pr
     if cur:
         chunks.append(cur)
     chars = iai.characters_text(project)
+    setting = iai.story_setting(project)
     panels = []
     for n, part in enumerate(chunks, 1):
         if cancel is not None and cancel.is_set():
             raise ab.AudiobookError("Zastaveno.")
         log(f"   🤖 část {n}/{len(chunks)}…")
         user = (f"Kniha: {(project.get('outline') or {}).get('title', '')}\nPostavy:\n{chars or '-'}\n\n"
-                "Úryvek:\n" + "\n\n".join(part))
+                + (f"Prostředí příběhu (pro popisy obrázků – doba, místo, roční období, atmosféra):\n{setting}\n\n"
+                   if setting else "")
+                + "Úryvek:\n" + "\n\n".join(part))
         res = complete(AI_SYSTEM, user, AI_SCHEMA, 8000) or {}
         got = res.get("panels") or []
         speech = any(seg["k"] == "s" for para in cs.chapter_segments(part) for seg in para)
