@@ -61,6 +61,7 @@
 # Historie verzí
 
 **Nová verze**
+- ⚡ FLUX: oprava stahování dekodéru obrázku (ae.safetensors) – originál u Black Forest Labs vyžaduje přihlášení (chyba HTTP 401), program ho teď stáhne ze dvou veřejných kopií téhož souboru. Stačí znovu kliknout na 📥 Stáhnout a připravit – co je už stažené (model 6,8 GB), se znovu nestahuje.
 
 **1.0.217 (10. 12. 2026)**
 - 🖼 Obrázky z nafocených stránek a skenů (OCR přes Google Gemini): kromě textu se do výsledku (DOCX, EPUB, PDF…) přenesou i ilustrace, fotky a grafy ze stránky – Gemini najde, kde na stránce jsou, program je vyřízne z původní fotky a vloží na správné místo mezi odstavce; popisek pod obrázkem se přeloží s textem. Drobné ozdoby se vynechají. Stránka jen s obrázkem (bez textu) se už nepřeskočí. Fotky z mobilu otočené jen značkou EXIF se posílají tak, jak se zobrazují. (U Tesseractu a Claude zatím jen text.)
