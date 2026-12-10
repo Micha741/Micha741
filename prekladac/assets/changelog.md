@@ -60,6 +60,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🖌 Komiks a obrázkový film: vlastní popis obrázku platí pro Stable Diffusion i Gemini – po přepnutí kreslení se převezme a nepíše se znovu (ani 🤖 Napsat popisy ho nepřepíše). Když je pole popisu prázdné, popis se doplní z textu děje; anglické zadání, které napsala AI pro Stable Diffusion, se pro Gemini nepoužije (Gemini dostane česky text scény).
 
 **1.0.211 (9. 12. 2026)**
 - 🔧 Gemini: „odpověď byla useknuta (příliš dlouhá)“ – novější modely Gemini nejdřív přemýšlejí a přemýšlení se počítá do limitu délky odpovědi, takže ho vyčerpaly dřív, než odpověď napsaly. Nejčastěji u popisu obrázku pro Stable Diffusion (Komiks, Obrázkový film), který měl limit jen 600 tokenů – teď má rezervu a program při useknutí sám zkusí znovu s mnohem vyšším limitem (až 65 536 tokenů, platí i pro scénář komiksu a osnovu knihy). Když AI popis přesto nenapíše a panel má váš vlastní popis, nakreslí se přímo podle něj místo chyby.

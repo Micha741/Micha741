@@ -199,7 +199,7 @@ class AiDraw:
         if self.busy or not self.project or not items:
             return
         kind = self._prompt_kind()
-        todo = [k for k, it in enumerate(items) if not (it.get("prompt") and it.get("prompt_for") == kind)]
+        todo = [k for k, it in enumerate(items) if not self._prompt_of(it, kind)]  # vlastní popis se nepřepíše
         if not todo:
             QtWidgets.QMessageBox.information(self, tr("Popis obrázku"), tr("Všechny obrázky už popis mají."))
             return
@@ -259,10 +259,18 @@ class AiDraw:
         items = self._draw_items() if self.project else []
         sc = items[k] if 0 <= k < len(items) else None
         self.prompt_edit.blockSignals(True)
-        self.prompt_edit.setPlainText(sc.get("prompt", "") if sc and sc.get("prompt_for") == self._prompt_kind()
-                                      else "")
+        self.prompt_edit.setPlainText(self._prompt_of(sc) if sc else "")
         self.prompt_edit.blockSignals(False)
         self.prompt_edit.setEnabled(sc is not None)
+
+    def _prompt_of(self, sc: dict, kind: str | None = None) -> str:
+        """Popis obrázku pro zvolený způsob kreslení. Vlastní (ručně napsaný) popis platí pro všechny způsoby –
+        po přepnutí ze Stable Diffusion na Gemini se převezme. Popis od AI je hotové zadání jen pro svůj způsob."""
+        kind = kind or self._prompt_kind()
+        p = sc.get("prompt") or ""
+        if not p:
+            return ""
+        return p if sc.get("prompt_for") == kind or not iai.is_ai_prompt(sc) else ""
 
     def _prompt_edited(self):
         items = self._draw_items() if self.project else []
@@ -275,7 +283,7 @@ class AiDraw:
             if text != sc.get("prompt"):
                 sc.pop("prompt_ai", None)  # vlastní popis = přání, AI ho při kreslení spojí s dějem
             sc["prompt"], sc["prompt_for"] = text, kind
-        elif sc.get("prompt_for") == kind:
+        elif self._prompt_of(sc, kind):
             for f in ("prompt", "prompt_for", "prompt_ai"):
                 sc.pop(f, None)
         self._store_items()
@@ -290,7 +298,7 @@ class AiDraw:
         sc = self._draw_items()[k]
         source = self._draw_text(k)
         context = self._draw_context(k)
-        cur = sc.get("prompt", "") if sc.get("prompt_for") == kind else ""
+        cur = self._prompt_of(sc, kind)
         dlg = QtWidgets.QDialog(self)
         dlg.setWindowTitle(tr("Popis obrázku – {} {}").format(tr(self.DRAW_WHAT), k + 1))
         dlg.resize(640, 520)
@@ -432,11 +440,11 @@ class AiDraw:
         self.win.save_cfg()
         if not self._confirm_downloads(engine):
             return
-        def ready(k):  # hotové zadání od AI – kreslí se rovnou
-            return items[k].get("prompt_for") == kind and items[k].get("prompt") and iai.is_ai_prompt(items[k])
+        def ready(k):  # hotové zadání od AI pro tento způsob kreslení – kreslí se rovnou
+            return bool(self._prompt_of(items[k], kind)) and iai.is_ai_prompt(items[k])
 
-        def own(k):  # vlastní popis = přání čtenáře
-            return items[k].get("prompt_for") == kind and items[k].get("prompt") and not iai.is_ai_prompt(items[k])
+        def own(k):  # vlastní popis = přání čtenáře (platí pro Stable Diffusion i Gemini)
+            return bool(self._prompt_of(items[k], kind)) and not iai.is_ai_prompt(items[k])
 
         complete = None
         if kind == "sd" and not all(ready(k) for k in todo):

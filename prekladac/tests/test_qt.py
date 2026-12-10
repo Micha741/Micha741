@@ -1915,10 +1915,12 @@ def test_film_page_draws_missing_pictures(qapp, tmp_path, monkeypatch):
         if not page.busy:
             break
         QtCore.QThread.msleep(10)
-    assert all(x.get("prompt_for") == "gemini" for x in page.scenes)
-    assert [x["prompt"].startswith("a forest") for x in page.scenes] == [True, False, True]  # hotový popis zůstal
+    # vlastní popis („dívka s lucernou“, psaný u Stable Diffusion) platí i pro Gemini a AI ho nepřepíše
+    assert page.scenes[0]["prompt"] == "dívka s lucernou" and not page.scenes[0].get("prompt_ai")
+    assert all(x.get("prompt_for") == "gemini" for x in page.scenes[1:])
+    assert page.scenes[2]["prompt"].startswith("a forest")                          # hotový popis zůstal
     page.scene_list.setCurrentRow(0)
-    assert "a forest" in page.prompt_edit.toPlainText()
+    assert page.prompt_edit.toPlainText() == "dívka s lucernou"
     assert win.cfg["draw_engine"] == "gemini" and win.cfg["draw_style"] == "Komiks"
     ed.dirty = False
     win.close()
@@ -2055,6 +2057,16 @@ def test_comic_page_script_pictures_and_export(qapp, tmp_path, monkeypatch):
     assert page.prompt_edit.isEnabled() and page.prompt_edit.toPlainText() == ""
     page.panel_list.setCurrentRow(1)
     assert page.prompt_edit.toPlainText() == "hrad v mlze"
+    sd = page.draw_engine.currentIndex()
+    page.panels[0].update(prompt="a castle, comic book art, bold ink outlines", prompt_for="sd", prompt_ai=True)
+    page.draw_engine.setCurrentIndex(page.draw_engine.findData("gemini"))
+    assert page.prompt_edit.toPlainText() == "hrad v mlze"           # vlastní popis platí i pro Gemini
+    page.panel_list.setCurrentRow(0)
+    assert page.prompt_edit.toPlainText() == ""                     # zadání od AI pro SD ne – Gemini popíše děj
+    page.draw_engine.setCurrentIndex(sd)
+    assert page.prompt_edit.toPlainText().startswith("a castle")
+    page.panels[0] = {k: v for k, v in page.panels[0].items() if not k.startswith("prompt")}
+    page.panel_list.setCurrentRow(1)
     for _ in range(300):                                            # komiks se uloží sám (bez tlačítka Uložit)
         qapp.processEvents()
         if not ed.dirty:
