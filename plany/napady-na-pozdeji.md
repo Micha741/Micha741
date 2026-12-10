@@ -42,3 +42,31 @@ a vlastního popisu. NEbere původní zadání knihy ani shrnutí osnovy → mů
    atmosféra) ze shrnutí osnovy / zadání – krátce, ať nepřehluší obsah panelu.
 2. Komiks / film bez napsané knihy (otevřený EPUB/DOCX, přepis audioknihy): osnova ani zadání nejsou – prostředí
    by napsala AI z prvních kapitol, nebo by ho zadal uživatel do pole „Prostředí příběhu“ (jednou pro celou knihu).
+
+---
+
+# Nápady z porovnání s konkurencí (10. 12. 2026)
+Konkurence: Calibre Ebook Translator, Tolmach, BookTrans, Inkora, Immersive Translate (překlad knih);
+Sudowrite, Novelcrafter, Plottr (psaní); BookNPC, Bookworm (audio/čtení). Hotové jsou body označené ✓.
+1. ✓ Kontrola souvislosti knihy (rozpory mezi kapitolami, nedotažené linky) – 🧭 Souvislost a děj.
+2. ✓ Časová osa a mapa děje (postavy po kapitolách) – 🧭 Souvislost a děj.
+3. ✓ Zvuky na pozadí audioknihy a filmu (déšť, hrom, kroky… + otevřená knihovna vlastních zvuků, hudba).
+4. Dvojjazyčná e-kniha (originál a překlad odstavec po odstavci / vedle sebe) – EPUB, DOCX, PDF; na učení jazyků.
+5. Karty postav s portrétem: jednou nakreslený vzhled postavy (Stable Diffusion / Gemini) se použije u všech
+   obrázků komiksu a filmu, ať postava vypadá pořád stejně; v kartě jméno, popis, hlas audioknihy.
+6. Export pro Amazon KDP a tisk: PDF se spadávkou a zrcadlenými okraji, obálka s hřbetem podle počtu stran,
+   EPUB podle požadavků KDP, kontrola před nahráním.
+7. Android: stejné funkce jako ve Windows tam, kde to dává smysl (souvislost a děj, zvuky audioknihy).
+8. Další podkresy: možnost stáhnout zvuky z bezplatných knihoven (Freesound – CC0) přímo z programu;
+   automatický návrh zvuků podle textu kapitoly (AI pozná „pršelo“, „cválal“ → déšť, kopyta).
+9. Souvislost a děj: z rozporu jedním klikem „✨ Opravit“ (přepis jen dotčeného odstavce s náhledem);
+   časová osa jako graf (čas příběhu vodorovně, postavy jako linky).
+
+# Nápad: obrázky v nafocených stránkách a skenech (dotaz 10. 12. 2026)
+Dnes OCR (Tesseract, Gemini, Claude) z fotky / skenu / PDF bez textové vrstvy přenese jen TEXT – ilustrace,
+fotky a grafy na stránce se do výsledku (DOCX, EPUB…) nepřenesou. (EPUB, DOCX a další e-knihy si obrázky
+při překladu nechávají.)
+Řešení: Gemini / Claude vrátí kromě bloků textu i obdélníky obrázků na stránce (souřadnice v procentech) →
+program je vyřízne z původní fotky (PIL) a vloží do DOCX na správné místo mezi odstavce (popisek pod obrázkem
+se přeloží). U Tesseractu najít netextové oblasti z rozvržení stránky (méně spolehlivé) nebo volba „vložit celou
+stránku jako obrázek za text“.
