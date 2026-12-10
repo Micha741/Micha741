@@ -344,6 +344,50 @@ OCR_INSTRUCTIONS = (
 )
 
 
+OCR_IMAGE_RULE = (
+    " Obrázky na stránce (ilustrace, fotografie, kresby, grafy, schémata – ne celá stránka, ne písmo, ne ozdobné "
+    "linky) vrať jako blok style=image na místě, kde jsou v pořadí čtení: box_2d = [ymin, xmin, ymax, xmax] "
+    "v rozsahu 0–1000 vůči celé fotce, text = popisek pod obrázkem (jinak prázdný). Text popisku už nevracej "
+    "znovu jako odstavec."
+)
+IMAGE_MIN_AREA = 0.004   # menší „obrázky“ (ikonky, ozdoby) se vynechají
+IMAGE_MAX_AREA = 0.85    # „obrázek“ přes skoro celou fotku = celá stránka, ne ilustrace
+
+
+def crop_images(path: str, blocks: list[dict]) -> list[dict]:
+    """Bloky style=image s box_2d → výřez z původní fotky (bajty v "image"); nepoužitelné obrázky vynechá."""
+    import io
+
+    from PIL import Image, ImageOps
+
+    out, img = [], None
+    for b in blocks or []:
+        if b.get("style") != "image":
+            out.append({"style": b.get("style") or "paragraph", "text": b.get("text") or ""})
+            continue
+        box = b.get("box_2d") or []
+        if len(box) != 4:
+            continue
+        y0, x0, y1, x1 = (min(1000, max(0, int(v))) for v in box)
+        y0, y1 = sorted((y0, y1))
+        x0, x1 = sorted((x0, x1))
+        area = (y1 - y0) * (x1 - x0) / 1e6
+        if not IMAGE_MIN_AREA <= area <= IMAGE_MAX_AREA:
+            continue
+        if img is None:
+            img = ImageOps.exif_transpose(Image.open(path))
+            img.load()
+        W, H = img.size
+        part = img.crop((x0 * W // 1000, y0 * H // 1000, max(x0 * W // 1000 + 1, x1 * W // 1000),
+                         max(y0 * H // 1000 + 1, y1 * H // 1000)))
+        buf = io.BytesIO()
+        if part.mode not in ("RGB", "L"):
+            part = part.convert("RGB")
+        part.save(buf, format="JPEG", quality=90)
+        out.append({"style": "image", "text": (b.get("text") or "").strip(), "image": buf.getvalue()})
+    return out
+
+
 # ======================================================== překladače
 class Engine:
     """Základ: přeloží jednu dávku úseků. Dávkování a opakování řeší EngineTranslator."""
@@ -945,10 +989,20 @@ class GeminiEngine(_LLMEngine):
         return self._complete_json(OCR_INSTRUCTIONS, [part, {"text": "Zpracuj tento materiál."}], schema)["blocks"]
 
     def image_blocks(self, path: str, translate: bool = False) -> list[dict]:
+        """Text z fotky / skenu stránky – i s obrázky na stránce (ilustrace, fotky, grafy): Gemini vrátí jejich
+        polohu a program je vyřízne z původní fotky (blok style="image", bajty PNG/JPEG v "image")."""
         from claude_client import _prepare_image
 
         media, data = _prepare_image(path)
-        return self._blocks({"inline_data": {"mime_type": media, "data": data}})
+        schema = {"type": "OBJECT", "properties": {"blocks": {"type": "ARRAY", "items": {
+            "type": "OBJECT", "properties": {"style": {"type": "STRING", "enum": BLOCK_STYLES + ["image"]},
+                                             "text": {"type": "STRING"},
+                                             "box_2d": {"type": "ARRAY", "items": {"type": "INTEGER"}}},
+            "required": ["style", "text"]}}}, "required": ["blocks"]}
+        blocks = self._complete_json(OCR_INSTRUCTIONS + OCR_IMAGE_RULE,
+                                     [{"inline_data": {"mime_type": media, "data": data}},
+                                      {"text": "Zpracuj tento materiál."}], schema)["blocks"]
+        return crop_images(path, blocks)
 
     def pdf_blocks(self, pdf_bytes: bytes, translate: bool = False) -> list[dict]:
         import base64
@@ -1532,6 +1586,8 @@ class Pipeline:
     def _translate_blocks(self, blocks: list[dict]) -> list[dict]:
         pieces, where = [], []
         for bi, b in enumerate(blocks):
+            if not b["text"].strip():
+                continue  # obrázek bez popisku
             cells = b["text"].split(" | ") if b["style"] == "table_row" else [b["text"]]
             for ci, c in enumerate(cells):
                 pieces.append(c)
@@ -1540,7 +1596,7 @@ class Pipeline:
         rows: dict[int, list[str]] = {}
         for (bi, ci, n), t in zip(where, out):
             rows.setdefault(bi, [""] * n)[ci] = t
-        return [{"style": b["style"], "text": " | ".join(rows.get(bi, [b["text"]]))} for bi, b in enumerate(blocks)]
+        return [dict(b, text=" | ".join(rows.get(bi, [b["text"]]))) for bi, b in enumerate(blocks)]
 
     def image_blocks(self, path: str, translate: bool) -> list[dict]:
         blocks = self._need_ocr().image_blocks(path, False)

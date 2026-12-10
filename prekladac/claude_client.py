@@ -100,9 +100,10 @@ def _prepare_image(path: str) -> tuple[str, str]:
     with open(path, "rb") as f:
         raw = f.read()
     img = Image.open(io.BytesIO(raw))
-    img = ImageOps.exif_transpose(img)
     fmt = (img.format or "").upper()
-    ok_format = fmt in {"JPEG", "PNG", "WEBP", "GIF"}
+    rotated = img.getexif().get(0x0112, 1) not in (0, 1)  # otočená fotka z mobilu: poslat tak, jak se zobrazuje
+    img = ImageOps.exif_transpose(img)
+    ok_format = fmt in {"JPEG", "PNG", "WEBP", "GIF"} and not rotated
     if ok_format and max(img.size) <= MAX_IMAGE_EDGE and len(raw) <= MAX_IMAGE_BYTES:
         media = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp", "GIF": "image/gif"}[fmt]
         return media, base64.standard_b64encode(raw).decode("ascii")
