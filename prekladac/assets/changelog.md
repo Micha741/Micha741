@@ -60,6 +60,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.215 (10. 12. 2026)**
 - 🌍 Prostředí příběhu u kreslení obrázků (Komiks, Obrázkový film): nové pole „🌍 Prostředí“ – doba, místo, roční období, oblečení a atmosféra pro všechny obrázky knihy. U knihy napsané v programu se samo vyplní shrnutím příběhu z osnovy, můžete ho upravit nebo doplnit (↺ Z osnovy vrátí původní). Tlačítko 🤖 Z knihy nechá AI přečíst začátek knihy a prostředí napsat – hodí se hlavně u knih bez osnovy (otevřený EPUB, DOCX, přepis audioknihy). AI ho přidá ke každému popisu obrázku (Stable Diffusion i Gemini) i ke scénáři komiksu, takže obrázky lépe drží svět příběhu – i když v textu panelu zrovna není, kde a kdy se děj odehrává.
 
 **1.0.213 (10. 12. 2026)**
