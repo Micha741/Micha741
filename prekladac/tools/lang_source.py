@@ -1547,6 +1547,8 @@ E += [
     ('Portugalština', 'Portuguese', 'Portugalčina', 'Portugiesisch'),
     ('Nizozemština', 'Dutch', 'Holandčina', 'Niederländisch'),
     ('   ⚠ AI popis nenapsala ({}) – kreslím přímo podle vašeho popisu', '   ⚠ The AI did not write the description ({}) – drawing straight from your description', '   ⚠ AI popis nenapísala ({}) – kreslím priamo podľa vášho popisu', '   ⚠ Die KI hat keine Beschreibung geschrieben ({}) – ich zeichne direkt nach Ihrer Beschreibung'),
+    ('⚡ FLUX.1 schnell (kvalitnější, pomalejší, asi 12 GB)', '⚡ FLUX.1 schnell (better quality, slower, about 12 GB)', '⚡ FLUX.1 schnell (kvalitnejší, pomalší, asi 12 GB)', '⚡ FLUX.1 schnell (bessere Qualität, langsamer, ca. 12 GB)'),
+    ('model FLUX.1 schnell (asi 12 GB, jednou)', 'FLUX.1 schnell model (about 12 GB, once)', 'model FLUX.1 schnell (asi 12 GB, raz)', 'FLUX.1-schnell-Modell (ca. 12 GB, einmalig)'),
     ("◀ Předchozí", "◀ Previous", "◀ Predchádzajúca", "◀ Zurück"),
     ("Další ▶", "Next ▶", "Ďalšia ▶", "Weiter ▶"),
     ("↶ Zpět", "↶ Undo", "↶ Späť", "↶ Rückgängig"),

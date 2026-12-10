@@ -42,8 +42,13 @@ class SdBox(QtWidgets.QGroupBox):
         self.b_own.clicked.connect(self.choose_own)
         self.b_default = QtWidgets.QPushButton("↺ Výchozí sd-turbo")
         self.b_default.clicked.connect(lambda: self.set_model(""))
+        self.b_flux = QtWidgets.QPushButton("⚡ FLUX")
+        self.b_flux.setToolTip("FLUX.1 schnell: kvalitnější obrázky, lépe drží popis i postavy, ale kreslí "
+                               "pomaleji a stahuje se asi 12 GB (grafická karta s 8 GB, v počítači aspoň 16 GB paměti)")
+        self.b_flux.clicked.connect(lambda: self.set_model(iai.FLUX_KEY))
         mrow.addWidget(self.model_name, 1)
         mrow.addWidget(self.b_own)
+        mrow.addWidget(self.b_flux)
         mrow.addWidget(self.b_default)
         g.addLayout(mrow, 3, 1)
         row = QtWidgets.QHBoxLayout()
@@ -79,6 +84,7 @@ class SdBox(QtWidgets.QGroupBox):
         self.status.setText(iai.sd_status(cfg))
         self.model_name.setText(iai.model_label(cfg))
         self.b_default.setEnabled(bool(cfg.get("sd_model")) and not self.busy)
+        self.b_flux.setEnabled(cfg.get("sd_model") != iai.FLUX_KEY and not self.busy)
 
     def set_model(self, path: str):
         cfg = self.win.cfg
@@ -117,7 +123,7 @@ class SdBox(QtWidgets.QGroupBox):
 
     def _set_busy(self, on: bool):
         self.busy = on
-        for b in (self.b_get, self.b_test, self.b_own, self.engine):
+        for b in (self.b_get, self.b_test, self.b_own, self.b_flux, self.engine):
             b.setEnabled(not on)
         self.b_stop.setVisible(on)
         if on:
@@ -128,7 +134,7 @@ class SdBox(QtWidgets.QGroupBox):
     def prepare(self):
         engine = self.engine.currentData()
         cfg = self.win.cfg
-        if iai.sd_exe(engine) and iai.model_path(cfg).is_file():
+        if iai.sd_exe(engine) and iai.model_ready(cfg):
             self._show("✓ Program i model jsou připravené – vyzkoušejte je tlačítkem ✔ Otestovat.")
             return
         self._set_busy(True)
@@ -142,8 +148,8 @@ class SdBox(QtWidgets.QGroupBox):
     def test(self):
         engine = self.engine.currentData()
         cfg = self.win.cfg
-        if not (iai.sd_exe(engine) and iai.model_path(cfg).is_file()) and QtWidgets.QMessageBox.question(
-                self, "Stable Diffusion", "Nejdřív se stáhne, co chybí (program asi 30 MB, model několik GB). "
+        if not (iai.sd_exe(engine) and iai.model_ready(cfg)) and QtWidgets.QMessageBox.question(
+                self, "Stable Diffusion", "Nejdřív se stáhne, co chybí (program asi 30 MB, model několik GB, FLUX asi 12 GB). "
                                           "Pokračovat?") != QtWidgets.QMessageBox.Yes:
             return
         self._set_busy(True)
