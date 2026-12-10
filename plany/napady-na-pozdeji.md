@@ -32,3 +32,13 @@ Domluveno 5. 12. 2026. Integrovat až po vyzkoušení, jak Ollama funguje na po�
    (placené) nebo Stable Diffusion v počítači (zdarma, RTX 3050 ~10–30 s/obrázek). Potíž: stejný vzhled postav.
 2. Komiks – scény + texty do bublin (z repliky a mluvčích z vícehlasé audioknihy, modul cast.py).
 3. Video „živá kniha“ – ilustrace s pomalým přibližováním + vícehlasá audiokniha + titulky → MP4.
+
+---
+
+# Nápad: „prostředí příběhu“ v popisu obrázků (komiks, obrázkový film) – domluveno 10. 12. 2026
+Dnes AI píše popis obrázku z textu panelu / scény, předchozího děje, seznamu postav z osnovy, názvu knihy, stylu
+a vlastního popisu. NEbere původní zadání knihy ani shrnutí osnovy → může nakreslit jinou dobu, místo, roční období.
+1. Kniha napsaná v programu: přidat do popisu obrázku pár vět „prostředí příběhu“ (doba, místo, roční období,
+   atmosféra) ze shrnutí osnovy / zadání – krátce, ať nepřehluší obsah panelu.
+2. Komiks / film bez napsané knihy (otevřený EPUB/DOCX, přepis audioknihy): osnova ani zadání nejsou – prostředí
+   by napsala AI z prvních kapitol, nebo by ho zadal uživatel do pole „Prostředí příběhu“ (jednou pro celou knihu).
