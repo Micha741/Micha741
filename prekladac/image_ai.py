@@ -85,11 +85,15 @@ def model_path(cfg: dict | None = None) -> Path:
 # potřebuje čtyři soubory (asi 12 GB ke stažení) a kreslí pomaleji. Model se vejde do grafické karty s 8 GB,
 # textový kodér T5 počítá procesor (paměť počítače asi 6 GB).
 FLUX_KEY = "flux-schnell"
-FLUX_FILES = {  # role → (soubor, adresa, popis)
+FLUX_FILES = {  # role → (soubor, adresa nebo n-tice záložních adres, popis)
     "model": ("flux1-schnell-q4_0.gguf",
               "https://huggingface.co/leejet/FLUX.1-schnell-gguf/resolve/main/flux1-schnell-q4_0.gguf",
               "model FLUX.1 schnell (asi 6,8 GB)"),
-    "vae": ("ae.safetensors", "https://huggingface.co/black-forest-labs/FLUX.1-schnell/resolve/main/ae.safetensors",
+    # originál u Black Forest Labs je za přihlášením (HTTP 401) – stejný soubor bez přihlášení z kopií
+    "vae": ("ae.safetensors",
+            ("https://huggingface.co/second-state/FLUX.1-schnell-GGUF/resolve/main/ae.safetensors",
+             "https://huggingface.co/Comfy-Org/Lumina_Image_2.0_Repackaged/resolve/main/split_files/vae/ae.safetensors",
+             "https://huggingface.co/black-forest-labs/FLUX.1-schnell/resolve/main/ae.safetensors"),
             "dekodér obrázku FLUX (asi 0,3 GB)"),
     "clip_l": ("clip_l.safetensors",
                "https://huggingface.co/comfyanonymous/flux_text_encoders/resolve/main/clip_l.safetensors",
@@ -273,13 +277,19 @@ def ensure_sd(engine: str, cfg: dict | None, log=print, cancel=None) -> tuple[Pa
             if role == "model" and not builtin:
                 raise ImageError(f"Vlastní model nenalezen: {model}")
             log(f"Stahuji {what} – jednou, může to trvat i dlouho…")
-            try:
-                download_file(url, dst, log, cancel, what)
-            except ImageError as e:
-                if "Zastaveno" in str(e):
-                    raise
-                raise ImageError(f"{e} Soubor {name} můžete stáhnout i ručně z {url} a dát ho do složky "
-                                 f"{dst.parent}.") from e
+            urls = (url,) if isinstance(url, str) else tuple(url)
+            for k, u in enumerate(urls):
+                try:
+                    download_file(u, dst, log, cancel, what)
+                    break
+                except ImageError as e:
+                    if "Zastaveno" in str(e):
+                        raise
+                    if k + 1 < len(urls):  # další kopie souboru
+                        log(f"  ⚠ {e} – zkouším jiný zdroj…")
+                        continue
+                    raise ImageError(f"{e} Soubor {name} můžete stáhnout i ručně z {urls[0]} a dát ho do složky "
+                                     f"{dst.parent}.") from e
         log("  ✓ FLUX je připravený")
         return exe, model
     if not model.is_file():

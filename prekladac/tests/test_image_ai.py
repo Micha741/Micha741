@@ -292,6 +292,19 @@ def test_flux_command_files_and_download(tmp_path, monkeypatch):
     with pytest.raises(iai.ImageError, match="ručně"):
         iai.ensure_sd("sd-gpu", cfg, log=lambda s: None)
 
+    tried = []
+
+    def gated_original(url, dst, log, cancel, what):                   # originál za přihlášením → kopie
+        tried.append(url)
+        if len(tried) == 1:
+            raise iai.ImageError(f"{what}: server stažení odmítl (HTTP 401).")
+        dst.write_bytes(b"x")
+
+    monkeypatch.setattr(iai, "download_file", gated_original)
+    iai.ensure_sd("sd-gpu", cfg, log=lambda s: None)
+    assert len(tried) == 2 and "black-forest-labs" not in tried[0] + tried[1]
+    assert (iai.flux_dir() / "ae.safetensors").is_file()
+
 
 def test_story_setting_from_outline_or_reader():
     """🌍 Prostředí příběhu: shrnutí z osnovy jde ke každému popisu obrázku; čtenář ho může upravit / doplnit."""
