@@ -20,6 +20,7 @@
 - Návody ke službám mají klikací odkazy.
 - Přirozené hlasy pro čtení nahlas přes internet: Microsoft Azure (Vlasta, Antonín) a Google Cloud (Wavenet) – klíč v Nastavení → Služby a klíče (šifrovaně), měsíčně zdarma.
 - Obálka a název: kniha s obálkou (vlastní obrázek nebo obálka s názvem) už nemá navíc titulní stranu – název je jen v metadatech; bez obálky je na začátku jen název (EPUB, MOBI, Word, PDF, ODT, RTF, tisk, čtečka).
+- Napsat knihu → Kniha → 🧭 Souvislost a děj: kontrola souvislosti (rozpory mezi kapitolami, nedotažené dějové linky), časová osa a mapa postav po kapitolách.
 - Napsat knihu → Kniha → 📚 Další díl: zadání pro pokračování z hotové knihy (původní zadání, děj, postavy, co se stalo v kapitolách); nový díl se uloží jako nová kniha se sérií a číslem dílu v metadatech.
 - Obrázky bez textu (OCR nic nenajde) se přeskočí: nevznikne prázdný soubor ani prázdná stránka, v záznamu a v okně Hotovo je vidět, které obrázky se přeskočily.
 - Okno knihy: karta Metadata (název, podtitul, autor, anotace, vydavatel, datum, ISBN, žánr a klíčová slova, série a díl, práva) – ukládá se do EPUB, MOBI a Wordu. Tlačítko Exportovat jen v kartě Export.
@@ -60,6 +61,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🧭 Souvislost a děj (okno knihy → Kniha → 🧭 Souvislost a děj…): AI projde knihu kapitolu po kapitole a u každé si zapíše, kdy a kde se odehrává, kdo v ní vystupuje, co se stane a jaká nová fakta musí dál platit (vzhled, věk, vztahy, zranění, kdo co ví nebo má). Přitom hledá rozpory s dřívějšími kapitolami – jiné jméno nebo barva očí, mrtvá postava znovu mluví, čas jde pozpátku, předmět se objeví bez vysvětlení – a nakonec nedotažené dějové linky celé knihy. Výsledek je ve třech záložkách: 🔎 Rozpory (s citací a návrhem opravy; dvojklik skočí přímo na místo v textu), 🕒 Časová osa (kdy, kde, kdo a co v každé kapitole) a 🗺 Mapa postav (která postava je ve které kapitole). Mapa se uloží s knihou a při další kontrole se projdou jen změněné kapitoly a ty po nich (⏹ Zastavit nic neztratí). 💾 Uložit přehled… uloží vše jako stránku HTML k vytištění. Funguje s Claude, Gemini, OpenAI-kompatibilními službami i Ollamou.
 - 🔉 Zvuky na pozadí pro film i audioknihu: v záložce ✂ Hotový film (u střihu kapitoly) a v 🎧 Audiokniha (hotová audiokniha) je nový panel „🔉 Zvuky na pozadí“. Pod vybranou kapitolu přidáte déšť, bouřku, hrom, vítr, sněžení, moře, les, oheň v krbu, kroky, klapot kopyt, tlukot srdce nebo tikání hodin – od zvolené sekundy, na zvolenou dobu (nebo do konce kapitoly) a se svou hlasitostí; zvuků může být víc najednou. Vestavěné zvuky vyrobí program sám (nic se nestahuje). Knihovna je otevřená: 🎵 Vlastní zvuk… nebo 📂 Složka zvuků – co do ní nakopírujete (MP3, WAV, OGG, FLAC, M4A), objeví se v nabídce. „Hudba celého díla“ hraje pod celým filmem (u audioknihy pod každou kapitolou) dokola a sama se ztiší, když se mluví. Zvuky se přidají do všech jazykových stop filmu a použijí se při 📤 Uložit jako… (zaškrtnuté „se střihem a úpravami“ / „se zvuky na pozadí a hudbou“).
 
 **1.0.215 (10. 12. 2026)**

@@ -2388,3 +2388,40 @@ def test_work_panel_gpu_indicator(qapp, monkeypatch):
     assert p.hw.text() == "🦙 aya-expanse:8b 100 % GPU" and not p.hw.isHidden()
     p.set_busy(False)
     assert p.hw.isHidden() and not p._hw_timer.isActive()
+
+
+def test_story_check_dialog(qapp, tmp_path, monkeypatch):
+    """Kniha → 🧭 Souvislost a děj: kontrola, tabulky rozporů, časové osy a postav, skok na citované místo."""
+    from qt_editor import BookEditor
+    from qt_storycheck import StoryCheckDialog
+
+    import test_story_check as tsc
+
+    monkeypatch.setattr(bw, "make_backend", lambda *a, **k: tsc.Fake())
+    proj = tsc.project()
+    proj["outline"]["characters"] = []
+    p = tmp_path / "s.kniha.json"
+    bw.save_project(p, proj)
+    ed = BookEditor(proj, p, None, text_assist={}, save_options=lambda: None, app_cfg={"engines": {}})
+    dlg = StoryCheckDialog(ed)
+    assert dlg.issues.rowCount() == 0 and "nebyla" in dlg.status.text()
+    dlg.run()
+    for _ in range(300):
+        qapp.processEvents()
+        if not dlg.busy:
+            break
+        QtCore.QThread.msleep(10)
+    qapp.processEvents()
+    assert dlg.issues.rowCount() == 5 and dlg.timeline.rowCount() == 3 and dlg.people.rowCount() == 2
+    assert dlg.timeline.item(0, 2).text() == "pondělí ráno" and dlg.people.item(0, 1).text() == "●"
+    assert ed.project["story_map"]["threads"] and ed.dirty                           # uloží se s knihou
+    dlg.go(dlg.issues, 0, 3)                                                         # skok na „hnědýma očima“
+    assert ed.cur == 1 and ed.text.textCursor().selectedText() == "hnědýma očima"
+    out = tmp_path / "prehled.html"
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *a, **k: (str(out), ""))
+    monkeypatch.setattr(QtGui.QDesktopServices, "openUrl", lambda *a: True)
+    dlg.save_report()
+    assert "Časová osa" in out.read_text(encoding="utf-8")
+    dlg.close()
+    ed.dirty = False
+    ed.close()
