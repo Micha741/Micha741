@@ -75,11 +75,11 @@ def test_ollama_engine_waits_for_drawing(monkeypatch):
 
     monkeypatch.setattr(e, "_chat_stream", chat)
     gpu_guard.acquire("sd")
-    started = time.monotonic()
     t = threading.Thread(target=lambda: e._complete_once("s", [{"text": "x"}], {}))
     t.start()
     time.sleep(0.4)
     assert not seen                                     # během kreslení Ollama čeká
+    released = time.monotonic()
     gpu_guard.release()
     t.join(3)
-    assert seen and seen[0] - started >= 0.4
+    assert seen and seen[0] >= released                 # až po uvolnění grafiky
