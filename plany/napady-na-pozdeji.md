@@ -71,3 +71,20 @@ při překladu nechávají.)
 program je vyřízne z původní fotky (PIL) a vloží do DOCX na správné místo mezi odstavce (popisek pod obrázkem
 se přeloží). U Tesseractu najít netextové oblasti z rozvržení stránky (méně spolehlivé) nebo volba „vložit celou
 stránku jako obrázek za text“.
+
+---
+
+# Nápad: FLUX na víc než ilustrace knih (dotaz 10. 12. 2026)
+FLUX.1 schnell (Apache 2.0 – obrázky jde použít i komerčně; FLUX.1 dev jen nekomerčně) je obecný model na
+kreslení. Co by šlo v programu využít později:
+1. Nápisy ve scéně: krátké texty (1–3 slova, nejlépe bez diakritiky) v uvozovkách v popisu obrázku, např.
+   cedule „HOSPODA“. Důležité texty (bubliny, obálka, text ve filmu) dál kreslí program sám – správná čeština.
+2. Design her: koncepty postav a prostředí, pozadí pro 2D hry / vizuální novely, ikony předmětů a kouzel,
+   herní karty, textury (navazující bez švů – doplněk / úprava), pixel art a sprity přes LoRA.
+3. Další použití: plakáty a obrázky na sociální sítě (propagace knihy), storyboard k filmu, návrhy log,
+   úprava fotek (dokreslení, výměna pozadí, „v tomto stylu“ – potřebuje doplňky).
+Potíže, které by bylo potřeba vyřešit:
+- stejný vzhled postavy napříč obrázky (LoRA natrénovaná na postavu / referenční obrázek) – stejný problém
+  jako u komiksu, viz nápad „karty postav s portrétem“;
+- průhledné pozadí (sprity, ikony) – FLUX ho nekreslí, odstranit pozadí dodatečně (např. rembg);
+- animace (snímky pohybu) zatím nespolehlivé.

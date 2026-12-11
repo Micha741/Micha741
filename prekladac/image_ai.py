@@ -103,6 +103,103 @@ FLUX_FILES = {  # role → (soubor, adresa nebo n-tice záložních adres, popis
               "textový kodér T5-XXL (asi 4,9 GB)"),
 }
 FLUX_SIZE = (896, 512)
+# úsporný textový kodér (GGUF Q4_0, asi 2,8 GB místo 4,9 GB v paměti počítače) – pro počítače s méně než 16 GB
+# paměti, kde se plný kodér spolu s Windows nevejde a počítač se zasekne
+FLUX_T5_LITE = ("t5xxl-Q4_0.gguf",
+                ("https://huggingface.co/second-state/FLUX.1-schnell-GGUF/resolve/main/t5xxl-Q4_0.gguf",),
+                "úsporný textový kodér T5-XXL (asi 2,8 GB)")
+
+
+def ram_gb() -> float | None:
+    """Velikost paměti počítače v GB (None = nejde zjistit)."""
+    return _ram()[0]
+
+
+def ram_free_gb() -> float | None:
+    """Kolik paměti počítače je právě volné (GB)."""
+    return _ram()[1]
+
+
+def _ram() -> tuple[float | None, float | None]:
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            class MS(ctypes.Structure):
+                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                            ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                            ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                            ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                            ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+
+            ms = MS()
+            ms.dwLength = ctypes.sizeof(MS)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(ms)):
+                return ms.ullTotalPhys / 2**30, ms.ullAvailPhys / 2**30
+            return None, None
+        total = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
+        free = None
+        try:
+            for line in Path("/proc/meminfo").read_text().splitlines():
+                if line.startswith("MemAvailable:"):
+                    free = int(line.split()[1]) / 2**20
+        except (OSError, ValueError, IndexError):
+            pass
+        return total, free
+    except (OSError, ValueError, AttributeError):
+        return None, None
+
+
+def vram_gb() -> tuple[float | None, float | None]:
+    """(celkem, volno) paměti grafické karty v GB – zatím jen NVIDIA (nvidia-smi); jinak (None, None)."""
+    import gpu_monitor
+
+    exe = gpu_monitor._nvidia_smi()
+    if not exe:
+        return None, None
+    try:
+        out = subprocess.run([exe, "--query-gpu=memory.total,memory.used", "--format=csv,noheader,nounits"],
+                             capture_output=True, text=True, timeout=5, creationflags=_NO_WINDOW)
+        total, used = (float(x) / 1024 for x in out.stdout.strip().splitlines()[0].split(",")[:2])
+        return total, total - used
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return None, None
+
+
+FLUX_VRAM = 7.0           # GB volné grafické paměti pro model FLUX (6,8 GB) a výpočet
+FLUX_RAM_EXTRA = 1.5      # GB paměti počítače navíc k textovému kodéru (program, obrázek, CLIP)
+
+
+def flux_fits(cfg: dict | None, engine: str) -> tuple[bool, str]:
+    """Vejde se teď FLUX do paměti? (ano/ne, důvod). Co nejde zjistit, se bere jako v pořádku."""
+    need_ram = (2.8 if flux_lite(cfg) else 4.9) + FLUX_RAM_EXTRA + (6.8 if engine == "sd-cpu" else 0)
+    free_ram = ram_free_gb()
+    gb = lambda v: f"{v:.1f}".replace(".", ",")  # noqa: E731
+    if free_ram is not None and free_ram < need_ram:
+        return False, f"na FLUX teď nestačí paměť počítače (volno {gb(free_ram)} GB, potřeba asi {gb(need_ram)} GB)"
+    if engine == "sd-gpu":
+        total, free = vram_gb()
+        if total is not None and total < FLUX_VRAM + 0.5:
+            return False, f"grafická karta má jen {gb(total)} GB paměti (FLUX potřebuje 8 GB)"
+        if free is not None and free < FLUX_VRAM:
+            return False, (f"v grafické kartě je teď volno jen {gb(free)} GB (FLUX potřebuje asi {gb(FLUX_VRAM)} GB) "
+                           "– grafiku používá jiný program")
+    return True, ""
+
+
+def flux_lite(cfg: dict | None = None) -> bool:
+    """Úsporný FLUX (menší textový kodér): podle Nastavení, jinak sám u počítače s méně než 16 GB paměti."""
+    if cfg and "flux_lite" in cfg:
+        return bool(cfg["flux_lite"])
+    ram = ram_gb()
+    return ram is not None and ram < 15
+
+
+def flux_files(cfg: dict | None = None) -> dict:
+    files = dict(FLUX_FILES)
+    if flux_lite(cfg):
+        files["t5xxl"] = FLUX_T5_LITE
+    return files
 
 
 def flux_dir() -> Path:
@@ -114,10 +211,10 @@ def is_flux(path: Path) -> bool:
     return "flux" in path.name.lower()
 
 
-def flux_parts(model: Path) -> dict[str, Path]:
+def flux_parts(model: Path, cfg: dict | None = None) -> dict[str, Path]:
     """Soubory k modelu FLUX: kodéry a dekodér vedle vlastního modelu, jinak ze složky stažených souborů FLUX."""
     out = {}
-    for role, (name, _url, _what) in FLUX_FILES.items():
+    for role, (name, _url, _what) in flux_files(cfg).items():
         if role == "model":
             continue
         own = model.parent / name
@@ -130,7 +227,7 @@ def model_ready(cfg: dict | None = None) -> bool:
     m = model_path(cfg)
     if not m.is_file():
         return False
-    return all(p.is_file() for p in flux_parts(m).values()) if is_flux(m) else True
+    return all(p.is_file() for p in flux_parts(m, cfg).values()) if is_flux(m) else True
 
 
 def is_turbo(path: Path) -> bool:
@@ -143,6 +240,21 @@ def is_xl(path: Path) -> bool:
 
 
 SD_SIZE_XL = (1024, 576)
+
+
+def machine_note(cfg: dict | None = None) -> str:
+    """Pro Nastavení: paměť počítače a grafiky a co to znamená pro FLUX."""
+    ram, (vram, _free) = ram_gb(), vram_gb()
+    gb = lambda v: f"{v:.0f}"  # noqa: E731
+    parts = ([f"paměť {gb(ram)} GB"] if ram else []) + ([f"grafika {gb(vram)} GB"] if vram else [])
+    if not parts:
+        return ""
+    note = "Tento počítač: " + ", ".join(parts)
+    if (vram is not None and vram < FLUX_VRAM + 0.5) or (ram is not None and ram < 10):
+        note += " – na FLUX je málo, kreslit bude sd-turbo (FLUX by počítač zasekl)."
+    elif ram is not None and ram < 15:
+        note += " – FLUX poběží úsporně; když zrovna nebude stačit paměť, obrázek nakreslí sd-turbo."
+    return note
 
 
 def model_label(cfg: dict | None = None) -> str:
@@ -166,11 +278,13 @@ def sd_status(cfg: dict | None = None) -> str:
             progs.append(f"{name} – nestaženo")
     m = model_path(cfg)
     if is_flux(m):
-        files = [m] + list(flux_parts(m).values())
+        files = [m] + list(flux_parts(m, cfg).values())
         have = [f for f in files if f.is_file()]
         size = f"{sum(f.stat().st_size for f in have) / 1e9:.1f}".replace(".", ",")
+        lite = flux_lite(cfg)
         model = (f"{model_label(cfg)} ✓ ({size} GB)" if len(have) == len(files) else
-                 f"{model_label(cfg)} – staženo {len(have)} ze {len(files)} souborů (asi 12 GB, stáhne se jednou)")
+                 f"{model_label(cfg)} – staženo {len(have)} ze {len(files)} souborů (asi {10 if lite else 12} GB, "
+                 "stáhne se jednou)") + (" · úsporný textový kodér" if lite else "")
     elif m.is_file():
         size = f"{m.stat().st_size / 1e9:.1f}".replace(".", ",")
         model = f"{model_label(cfg)} ✓ ({size} GB)"
@@ -270,8 +384,8 @@ def ensure_sd(engine: str, cfg: dict | None, log=print, cancel=None) -> tuple[Pa
     model = model_path(cfg)
     if is_flux(model):
         builtin = (cfg or {}).get("sd_model") == FLUX_KEY
-        for role, (name, url, what) in FLUX_FILES.items():
-            dst = model if role == "model" else flux_parts(model)[role]
+        for role, (name, url, what) in flux_files(cfg).items():
+            dst = model if role == "model" else flux_parts(model, cfg)[role]
             if dst.is_file():
                 continue
             if role == "model" and not builtin:
@@ -302,9 +416,9 @@ def ensure_sd(engine: str, cfg: dict | None, log=print, cancel=None) -> tuple[Pa
 
 
 def sd_command(exe: Path, model: Path, prompt: str, out: Path, engine: str, seed: int,
-               size: tuple[int, int] | None = None) -> list[str]:
+               size: tuple[int, int] | None = None, cfg: dict | None = None) -> list[str]:
     if is_flux(model):
-        parts = flux_parts(model)
+        parts = flux_parts(model, cfg)
         size = size or FLUX_SIZE
         dev = "dev" in model.name.lower()  # FLUX.1 dev potřebuje víc kroků než schnell
         cmd = [str(exe), "--diffusion-model", str(model), "--vae", str(parts["vae"]), "--clip_l",
@@ -383,18 +497,41 @@ def stop_all() -> int:
 
 def sd_generate(prompt: str, engine: str, cfg: dict | None = None, log=print, cancel=None,
                 seed: int | None = None) -> bytes:
-    """Nakreslí obrázek Stable Diffusion a vrátí PNG; průběh (načítání modelu, kroky, čas) píše do záznamu."""
+    """Nakreslí obrázek Stable Diffusion a vrátí PNG; průběh (načítání modelu, kroky, čas) píše do záznamu.
+    Ollama mezitím nesmí mít model v grafice – kreslení počká, až dopíše, a model jí uvolní (gpu_guard)."""
+    import gpu_guard
+
+    exe, model = ensure_sd(engine, cfg, log, cancel)
+    try:
+        gpu_guard.acquire("sd", log, cancel)  # Ollama a kreslení naráz se do grafiky nevejdou
+    except gpu_guard.Busy as e:
+        raise ImageError(str(e)) from e
+    try:
+        gpu_guard.free_ollama(((cfg or {}).get("engines") or {}).get("ollama", {}).get("url", ""), log)
+        if is_flux(model) and (cfg or {}).get("flux_auto", True):
+            ok, why = flux_fits(cfg, engine)
+            if not ok:  # raději sd-turbo než zaseknutý počítač
+                log(f"   ⚠ {why} – aby se počítač nezasekl, tento obrázek nakreslí sd-turbo "
+                    "(FLUX zase, až bude paměť volná; zavřete třeba prohlížeč)")
+                cfg = {**(cfg or {}), "sd_model": ""}
+                exe, model = ensure_sd(engine, cfg, log, cancel)
+        return _sd_generate(exe, model, prompt, engine, log, cancel, seed, cfg)
+    finally:
+        gpu_guard.release()
+
+
+def _sd_generate(exe: Path, model: Path, prompt: str, engine: str, log, cancel, seed: int | None,
+                 cfg: dict | None = None) -> bytes:
     import threading
     import time
 
-    exe, model = ensure_sd(engine, cfg, log, cancel)
     seed = random.randint(1, 2**31 - 1) if seed is None else seed
     log("   Stable Diffusion kreslí ({}) – načítá model, první obrázek trvá déle{}…".format(
         "grafická karta" if engine == "sd-gpu" else "jen procesor",
         "" if engine == "sd-gpu" else ", na procesoru i několik minut"))
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "obrazek.png"
-        cmd = sd_command(exe, model, prompt, out, engine, seed)
+        cmd = sd_command(exe, model, prompt, out, engine, seed, cfg=cfg)
         proc = subprocess.Popen(cmd, cwd=str(exe.parent), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 creationflags=_NO_WINDOW)
         _RUNNING.add(proc)

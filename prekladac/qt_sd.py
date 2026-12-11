@@ -51,6 +51,23 @@ class SdBox(QtWidgets.QGroupBox):
         mrow.addWidget(self.b_flux)
         mrow.addWidget(self.b_default)
         g.addLayout(mrow, 3, 1)
+        self.lite = QtWidgets.QCheckBox("úsporný FLUX – menší textový kodér (o 2 GB méně paměti počítače)")
+        ram = iai.ram_gb()
+        self.lite.setToolTip("Pro počítače s méně než 16 GB paměti" + (f" (tento má {ram:.0f} GB)" if ram else "")
+                             + ": plný textový kodér FLUX si vezme asi 5 GB a spolu s Windows se nemusí vejít – "
+                             "počítač se pak zasekne. Úsporný má asi 2,8 GB, obrázky jsou skoro stejné.")
+        self.lite.toggled.connect(self._lite_changed)
+        self.auto = QtWidgets.QCheckBox("když na FLUX zrovna nestačí paměť, nakreslit obrázek sd-turbo")
+        self.auto.setToolTip("Před každým obrázkem se zjistí volná paměť počítače a grafické karty. Když by se FLUX "
+                             "nevešel (běží jiné programy), obrázek nakreslí rychlé sd-turbo místo zaseknutého "
+                             "počítače – a další obrázek zase FLUX, až bude paměť volná.")
+        self.auto.toggled.connect(self._auto_changed)
+        self.machine = label("", "Hint")
+        fl = QtWidgets.QVBoxLayout()
+        fl.setSpacing(2)
+        for w in (self.lite, self.auto, self.machine):
+            fl.addWidget(w)
+        g.addLayout(fl, 4, 1)
         row = QtWidgets.QHBoxLayout()
         self.b_get = QtWidgets.QPushButton("📥 Stáhnout a připravit")
         self.b_get.setToolTip("Stáhne program Stable Diffusion a model (co chybí); přerušené stahování příště naváže")
@@ -68,10 +85,10 @@ class SdBox(QtWidgets.QGroupBox):
         for b in (self.b_get, self.b_test, self.b_stop, b_dir):
             row.addWidget(b)
         row.addStretch(1)
-        g.addLayout(row, 4, 0, 1, 2)
+        g.addLayout(row, 5, 0, 1, 2)
         self.progress = label("", "Hint")
         self.progress.hide()
-        g.addWidget(self.progress, 5, 0, 1, 2)
+        g.addWidget(self.progress, 6, 0, 1, 2)
         self.refresh()
 
     # ------------------------------------------------------------------ stav
@@ -85,6 +102,27 @@ class SdBox(QtWidgets.QGroupBox):
         self.model_name.setText(iai.model_label(cfg))
         self.b_default.setEnabled(bool(cfg.get("sd_model")) and not self.busy)
         self.b_flux.setEnabled(cfg.get("sd_model") != iai.FLUX_KEY and not self.busy)
+        self.lite.blockSignals(True)
+        self.lite.setChecked(iai.flux_lite(cfg))
+        self.lite.blockSignals(False)
+        flux = iai.is_flux(iai.model_path(cfg))
+        self.lite.setVisible(flux)
+        self.auto.blockSignals(True)
+        self.auto.setChecked(cfg.get("flux_auto", True))
+        self.auto.blockSignals(False)
+        self.auto.setVisible(flux)
+        if flux and not self.machine.text():
+            self.machine.setText(iai.machine_note(cfg))
+        self.machine.setVisible(flux and bool(self.machine.text()))
+
+    def _auto_changed(self, on: bool):
+        self.win.cfg["flux_auto"] = on
+        self.win.save_cfg()
+
+    def _lite_changed(self, on: bool):
+        self.win.cfg["flux_lite"] = on
+        self.win.save_cfg()
+        self.refresh()
 
     def set_model(self, path: str):
         cfg = self.win.cfg

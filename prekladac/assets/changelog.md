@@ -61,6 +61,10 @@
 # Historie verzí
 
 **Nová verze**
+- ⚡ FLUX pro slabší počítače: (1) úsporný FLUX – menší textový kodér T5 (asi 2,8 GB místo 4,9 GB v paměti počítače, obrázky skoro stejné); na počítači s méně než 16 GB paměti se zapne sám. (2) Automatické přepínání – před každým obrázkem program zjistí volnou paměť počítače a grafické karty (NVIDIA); když by se FLUX zrovna nevešel (běží prohlížeč nebo jiné programy, grafika má méně než 8 GB), obrázek nakreslí rychlé sd-turbo místo zaseknutého počítače a v záznamu napíše proč; další obrázek zase FLUX, až bude paměť volná. Obojí jde přepnout v Nastavení → Součásti → Stable Diffusion, kde je vidět i paměť tohoto počítače.
+- 🛡 Ollama a kreslení obrázků (Stable Diffusion, FLUX) už nepoběží naráz – oba potřebují gigabajty grafické paměti a spolu se nevejdou (počítač se mohl zaseknout). Kreslení počká, až Ollama dopíše rozepsanou odpověď, a pak ji požádá, ať model z grafické karty i paměti uvolní (jinak ho drží ještě 5 minut); v záznamu je vidět „⏳ čekám…“ a „🧹 Uvolňuji grafickou kartu…“. Ollama zase počká, až se obrázek dokreslí, a model si pak sama znovu načte. Platí i pro Ollamu spuštěnou jiným programem.
+
+**1.0.219 (10. 12. 2026)**
 - ⚡ FLUX: oprava stahování dekodéru obrázku (ae.safetensors) – originál u Black Forest Labs vyžaduje přihlášení (chyba HTTP 401), program ho teď stáhne ze dvou veřejných kopií téhož souboru. Stačí znovu kliknout na 📥 Stáhnout a připravit – co je už stažené (model 6,8 GB), se znovu nestahuje.
 
 **1.0.217 (10. 12. 2026)**

@@ -1138,7 +1138,16 @@ class OllamaEngine(_LLMEngine):
         try:
             # vždy po kouscích: pomalý model (větší, než se vejde do grafiky) píše i desítky minut – dokud chodí
             # text, čekání nevyprší; navíc se hned pozná zacyklení
-            data = self._chat_stream(body, self.expect_chars or max(400, len(body["messages"][1]["content"])))
+            import gpu_guard
+
+            try:  # kreslení Stable Diffusion / FLUX a Ollama naráz se do grafiky nevejdou – počkat
+                gpu_guard.acquire("ollama", None, self.cancel_event)
+            except gpu_guard.Busy as e:
+                raise EngineError(str(e)) from e
+            try:
+                data = self._chat_stream(body, self.expect_chars or max(400, len(body["messages"][1]["content"])))
+            finally:
+                gpu_guard.release()
         except EngineError as e:
             msg = str(e)
             if "timed out" in msg or "vypršel" in msg:
