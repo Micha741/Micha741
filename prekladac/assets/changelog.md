@@ -61,6 +61,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🐞 Opraveno: uložení do Wordu (DOCX) mohlo skončit chybou „exceeded 255 char limit for property“ – Word dovolí ve vlastnostech dokumentu (název, autor, popis, klíčová slova, série) nejvýš 255 znaků a dlouhý popis knihy nebo název po překladu se do nich nevešel. Delší text se teď zkrátí na celé slovo s „…“ (v dokumentu samotném zůstane celý).
 - 🔁 Gemini a omezení požadavků (HTTP 429): program pozná vyčerpaný **denní** limit bezplatného Gemini a nečeká zbytečně – hned zkusí jiný model Gemini (každý má svůj limit; „pro“ vynechá, ten má zdarma nejmenší). Když nejde žádný, **zbytek překladu sám dokončí jiný překladač** – DeepL, máte-li k němu klíč, jinak bezplatný Google Překladač; v záznamu napíše proč a přes co překládá dál (vlastní pokyny a slovníček u náhradního překladače neplatí a jeho překlady se neukládají do mezipaměti Gemini). U minutového limitu čeká přesně tak dlouho, jak Google řekne. Hláška u denního limitu říká, že se obnoví kolem 9:00 ráno našeho času.
 
 **1.0.224 (11. 12. 2026)**

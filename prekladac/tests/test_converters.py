@@ -335,3 +335,20 @@ def test_images_without_text_are_skipped(tmp_path):
     sk = []
     assert app.run_jobs([files[0]], False, app.SAME_FORMAT, Tr(), str(tmp_path / "c"), True, lambda *_: None,
                         lambda *_: None, None, threading.Event(), sk) == [] and sk == ["prazdny.png"]
+
+
+def test_long_docx_properties_are_shortened(tmp_path):
+    """Word dovolí ve vlastnostech dokumentu nejvýš 255 znaků – dlouhý (přeložený) popis nebo název se zkrátí."""
+    import docx
+
+    import converters
+    import ebook
+
+    long = "Velmi dlouhý popis knihy, " * 30
+    assert len(converters.docx_prop(long)) <= 255 and converters.docx_prop(long).endswith("…")
+    assert converters.docx_prop("  krátký   název ") == "krátký název"
+    d = docx.Document()
+    ebook.docx_meta(d, {"description": long, "subtitle": long, "subjects": long, "series": long})
+    converters.stamp_docx(d, long)
+    d.save(tmp_path / "x.docx")
+    assert docx.Document(tmp_path / "x.docx").core_properties.comments.startswith("Velmi dlouhý popis")
