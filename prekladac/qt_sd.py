@@ -57,7 +57,17 @@ class SdBox(QtWidgets.QGroupBox):
                              + ": plný textový kodér FLUX si vezme asi 5 GB a spolu s Windows se nemusí vejít – "
                              "počítač se pak zasekne. Úsporný má asi 2,8 GB, obrázky jsou skoro stejné.")
         self.lite.toggled.connect(self._lite_changed)
-        g.addWidget(self.lite, 4, 1)
+        self.auto = QtWidgets.QCheckBox("když na FLUX zrovna nestačí paměť, nakreslit obrázek sd-turbo")
+        self.auto.setToolTip("Před každým obrázkem se zjistí volná paměť počítače a grafické karty. Když by se FLUX "
+                             "nevešel (běží jiné programy), obrázek nakreslí rychlé sd-turbo místo zaseknutého "
+                             "počítače – a další obrázek zase FLUX, až bude paměť volná.")
+        self.auto.toggled.connect(self._auto_changed)
+        self.machine = label("", "Hint")
+        fl = QtWidgets.QVBoxLayout()
+        fl.setSpacing(2)
+        for w in (self.lite, self.auto, self.machine):
+            fl.addWidget(w)
+        g.addLayout(fl, 4, 1)
         row = QtWidgets.QHBoxLayout()
         self.b_get = QtWidgets.QPushButton("📥 Stáhnout a připravit")
         self.b_get.setToolTip("Stáhne program Stable Diffusion a model (co chybí); přerušené stahování příště naváže")
@@ -95,7 +105,19 @@ class SdBox(QtWidgets.QGroupBox):
         self.lite.blockSignals(True)
         self.lite.setChecked(iai.flux_lite(cfg))
         self.lite.blockSignals(False)
-        self.lite.setVisible(iai.is_flux(iai.model_path(cfg)))
+        flux = iai.is_flux(iai.model_path(cfg))
+        self.lite.setVisible(flux)
+        self.auto.blockSignals(True)
+        self.auto.setChecked(cfg.get("flux_auto", True))
+        self.auto.blockSignals(False)
+        self.auto.setVisible(flux)
+        if flux and not self.machine.text():
+            self.machine.setText(iai.machine_note(cfg))
+        self.machine.setVisible(flux and bool(self.machine.text()))
+
+    def _auto_changed(self, on: bool):
+        self.win.cfg["flux_auto"] = on
+        self.win.save_cfg()
 
     def _lite_changed(self, on: bool):
         self.win.cfg["flux_lite"] = on

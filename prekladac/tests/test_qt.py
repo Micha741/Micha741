@@ -2341,8 +2341,11 @@ def test_settings_stable_diffusion_box(qapp, monkeypatch, tmp_path):
     assert w.cfg["flux_lite"] is True and "úsporný" in box.status.text()
     box.lite.setChecked(False)
     assert w.cfg["flux_lite"] is False and "úsporný" not in box.status.text()
+    assert not box.auto.isHidden() and box.auto.isChecked()
+    box.auto.setChecked(False)
+    assert w.cfg["flux_auto"] is False
     box.set_model(str(own))
-    assert box.lite.isHidden()
+    assert box.lite.isHidden() and box.auto.isHidden()
 
     exe = tmp_path / "sd-cli.exe"
     monkeypatch.setattr(image_ai, "sd_exe", lambda eng: exe)

@@ -112,6 +112,15 @@ FLUX_T5_LITE = ("t5xxl-Q4_0.gguf",
 
 def ram_gb() -> float | None:
     """Velikost paměti počítače v GB (None = nejde zjistit)."""
+    return _ram()[0]
+
+
+def ram_free_gb() -> float | None:
+    """Kolik paměti počítače je právě volné (GB)."""
+    return _ram()[1]
+
+
+def _ram() -> tuple[float | None, float | None]:
     try:
         if sys.platform == "win32":
             import ctypes
@@ -126,11 +135,56 @@ def ram_gb() -> float | None:
             ms = MS()
             ms.dwLength = ctypes.sizeof(MS)
             if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(ms)):
-                return ms.ullTotalPhys / 2**30
-            return None
-        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
+                return ms.ullTotalPhys / 2**30, ms.ullAvailPhys / 2**30
+            return None, None
+        total = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
+        free = None
+        try:
+            for line in Path("/proc/meminfo").read_text().splitlines():
+                if line.startswith("MemAvailable:"):
+                    free = int(line.split()[1]) / 2**20
+        except (OSError, ValueError, IndexError):
+            pass
+        return total, free
     except (OSError, ValueError, AttributeError):
-        return None
+        return None, None
+
+
+def vram_gb() -> tuple[float | None, float | None]:
+    """(celkem, volno) paměti grafické karty v GB – zatím jen NVIDIA (nvidia-smi); jinak (None, None)."""
+    import gpu_monitor
+
+    exe = gpu_monitor._nvidia_smi()
+    if not exe:
+        return None, None
+    try:
+        out = subprocess.run([exe, "--query-gpu=memory.total,memory.used", "--format=csv,noheader,nounits"],
+                             capture_output=True, text=True, timeout=5, creationflags=_NO_WINDOW)
+        total, used = (float(x) / 1024 for x in out.stdout.strip().splitlines()[0].split(",")[:2])
+        return total, total - used
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return None, None
+
+
+FLUX_VRAM = 7.0           # GB volné grafické paměti pro model FLUX (6,8 GB) a výpočet
+FLUX_RAM_EXTRA = 1.5      # GB paměti počítače navíc k textovému kodéru (program, obrázek, CLIP)
+
+
+def flux_fits(cfg: dict | None, engine: str) -> tuple[bool, str]:
+    """Vejde se teď FLUX do paměti? (ano/ne, důvod). Co nejde zjistit, se bere jako v pořádku."""
+    need_ram = (2.8 if flux_lite(cfg) else 4.9) + FLUX_RAM_EXTRA + (6.8 if engine == "sd-cpu" else 0)
+    free_ram = ram_free_gb()
+    gb = lambda v: f"{v:.1f}".replace(".", ",")  # noqa: E731
+    if free_ram is not None and free_ram < need_ram:
+        return False, f"na FLUX teď nestačí paměť počítače (volno {gb(free_ram)} GB, potřeba asi {gb(need_ram)} GB)"
+    if engine == "sd-gpu":
+        total, free = vram_gb()
+        if total is not None and total < FLUX_VRAM + 0.5:
+            return False, f"grafická karta má jen {gb(total)} GB paměti (FLUX potřebuje 8 GB)"
+        if free is not None and free < FLUX_VRAM:
+            return False, (f"v grafické kartě je teď volno jen {gb(free)} GB (FLUX potřebuje asi {gb(FLUX_VRAM)} GB) "
+                           "– grafiku používá jiný program")
+    return True, ""
 
 
 def flux_lite(cfg: dict | None = None) -> bool:
@@ -186,6 +240,21 @@ def is_xl(path: Path) -> bool:
 
 
 SD_SIZE_XL = (1024, 576)
+
+
+def machine_note(cfg: dict | None = None) -> str:
+    """Pro Nastavení: paměť počítače a grafiky a co to znamená pro FLUX."""
+    ram, (vram, _free) = ram_gb(), vram_gb()
+    gb = lambda v: f"{v:.0f}"  # noqa: E731
+    parts = ([f"paměť {gb(ram)} GB"] if ram else []) + ([f"grafika {gb(vram)} GB"] if vram else [])
+    if not parts:
+        return ""
+    note = "Tento počítač: " + ", ".join(parts)
+    if (vram is not None and vram < FLUX_VRAM + 0.5) or (ram is not None and ram < 10):
+        note += " – na FLUX je málo, kreslit bude sd-turbo (FLUX by počítač zasekl)."
+    elif ram is not None and ram < 15:
+        note += " – FLUX poběží úsporně; když zrovna nebude stačit paměť, obrázek nakreslí sd-turbo."
+    return note
 
 
 def model_label(cfg: dict | None = None) -> str:
@@ -439,6 +508,13 @@ def sd_generate(prompt: str, engine: str, cfg: dict | None = None, log=print, ca
         raise ImageError(str(e)) from e
     try:
         gpu_guard.free_ollama(((cfg or {}).get("engines") or {}).get("ollama", {}).get("url", ""), log)
+        if is_flux(model) and (cfg or {}).get("flux_auto", True):
+            ok, why = flux_fits(cfg, engine)
+            if not ok:  # raději sd-turbo než zaseknutý počítač
+                log(f"   ⚠ {why} – aby se počítač nezasekl, tento obrázek nakreslí sd-turbo "
+                    "(FLUX zase, až bude paměť volná; zavřete třeba prohlížeč)")
+                cfg = {**(cfg or {}), "sd_model": ""}
+                exe, model = ensure_sd(engine, cfg, log, cancel)
         return _sd_generate(exe, model, prompt, engine, log, cancel, seed, cfg)
     finally:
         gpu_guard.release()

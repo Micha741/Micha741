@@ -370,3 +370,46 @@ def test_flux_lite_text_encoder_for_small_ram(tmp_path, monkeypatch):
     assert str(iai.flux_dir() / "t5xxl-Q4_0.gguf") in cmd
     monkeypatch.setattr(iai, "ram_gb", lambda: None)                        # nejde zjistit → plný
     assert not iai.flux_lite(cfg)
+
+
+def test_flux_falls_back_to_sd_turbo_when_memory_is_short(tmp_path, monkeypatch):
+    """Na FLUX zrovna nestačí paměť → obrázek nakreslí sd-turbo (raději než zaseknutý počítač)."""
+    import gpu_guard
+
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    monkeypatch.setattr(gpu_guard, "free_ollama", lambda *a, **k: [])
+    monkeypatch.setattr(iai, "ram_gb", lambda: 11.8)
+    monkeypatch.setattr(iai, "vram_gb", lambda: (8.0, 7.4))
+    cfg = {"sd_model": iai.FLUX_KEY}
+    ensured, drawn, logs = [], [], []
+
+    def fake_ensure(engine, c, log, cancel):
+        ensured.append(c.get("sd_model"))
+        return tmp_path / "sd-cli.exe", iai.model_path(c)
+
+    monkeypatch.setattr(iai, "ensure_sd", fake_ensure)
+    monkeypatch.setattr(iai, "_sd_generate", lambda exe, model, *a: drawn.append(model.name) or b"png")
+
+    monkeypatch.setattr(iai, "ram_free_gb", lambda: 6.0)                   # úsporný FLUX se vejde
+    assert iai.flux_fits(cfg, "sd-gpu") == (True, "")
+    iai.sd_generate("x", "sd-gpu", cfg, log=logs.append)
+    assert drawn[-1] == "flux1-schnell-q4_0.gguf"
+
+    monkeypatch.setattr(iai, "ram_free_gb", lambda: 3.0)                   # běží prohlížeč a další programy
+    iai.sd_generate("x", "sd-gpu", cfg, log=logs.append)
+    assert drawn[-1] == iai.MODEL_NAME and ensured[-1] == "" and "nestačí paměť počítače" in logs[-1]
+    assert cfg["sd_model"] == iai.FLUX_KEY                                  # nastavení se nemění
+
+    monkeypatch.setattr(iai, "ram_free_gb", lambda: 6.0)
+    monkeypatch.setattr(iai, "vram_gb", lambda: (8.0, 5.0))                # grafiku drží jiný program
+    assert "volno jen 5,0 GB" in iai.flux_fits(cfg, "sd-gpu")[1]
+    monkeypatch.setattr(iai, "vram_gb", lambda: (4.0, 3.8))                # notebook se 4 GB
+    assert "jen 4,0 GB" in iai.flux_fits(cfg, "sd-gpu")[1]
+    assert "na FLUX je málo" in iai.machine_note(cfg)
+    iai.sd_generate("x", "sd-gpu", {**cfg, "flux_auto": False}, log=logs.append)
+    assert drawn[-1] == "flux1-schnell-q4_0.gguf"                           # vypnuté přepínání
+    monkeypatch.setattr(iai, "vram_gb", lambda: (8.0, 7.4))
+    assert "FLUX poběží úsporně" in iai.machine_note(cfg)
+    monkeypatch.setattr(iai, "ram_free_gb", lambda: None)
+    monkeypatch.setattr(iai, "vram_gb", lambda: (None, None))              # nejde zjistit → FLUX
+    assert iai.flux_fits(cfg, "sd-gpu")[0]
