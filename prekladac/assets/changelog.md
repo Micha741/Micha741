@@ -61,6 +61,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.224 (11. 12. 2026)**
 - ✂ Střih filmu předělaný na práci myší: nahoře je snímek z místa, kde stojí kurzor, pod ním časová osa celého filmu s náhledy (obraz, titulky, políčka, zvuky). Tažením myší označíte úsek a klávesa Delete ho vystřihne – i uprostřed kapitoly (vystřižené místo je přeškrtnuté a pravým tlačítkem jde vrátit). Pravé tlačítko nabídne: 💬 vložit titulek (přidá se do titulků filmu), ▭ políčko s textem, 🖼 obrázek, 🔉 zvuk, přechod do další kapitoly, filtr, hlasitost a náhled. Políčka v obraze se chytí myší, posunou, za roh zvětší a dvojklikem upraví; na časové ose jde každou položku posunout nebo natáhnout. Tlačítko ↶ Zpět (Ctrl+Z), přiblížení osy (Ctrl + kolečko), šipky posouvají kurzor (se Shiftem po snímku). Obrázky se kopírují do složky filmu (strih-obrazky). Starý „Text v obraze“ se sám převede na políčko. Panely „Zvuky na pozadí“ a „Jazykové stopy“ pod střihem zmizely – vše je na pravém tlačítku: 🔉 Vložit zvuk (i 🎵 vlastní zvuk ze souboru), na zvuku v pruhu 🔉 hlasitost, ▶ poslech, hraní dokola a smazání; 🎬 Celý film – hudba pod celým filmem (hlasitost, ztišení při řeči), začátek a konec z černé, jazyk filmu a přidání či odebrání jazykové stopy. Nastavení celého filmu je vypsané pod časovou osou.
 
 **1.0.222 (11. 12. 2026)**
