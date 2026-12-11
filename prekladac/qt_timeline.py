@@ -586,6 +586,8 @@ class Timeline(QtWidgets.QWidget):
                 a.setEnabled(False)
             elif lane == "boxes":
                 self.box_item_menu(m, i, n)
+            elif lane == "sounds":
+                self.sound_item_menu(m, i, n)
             else:
                 m.addAction(tr("✏ Upravit…"), lambda: self.box.edit_item(i, lane, n))
                 m.addAction(tr("🗑 Smazat"), lambda: self.box.remove_item(i, lane, n))
@@ -614,9 +616,74 @@ class Timeline(QtWidgets.QWidget):
         for key, name in lib.items():
             label = name if key.startswith("own:") else tr(name)
             sm.addAction(label, lambda k=key: self.box.add_sound(i, k, a, dur))
+        sm.addSeparator()
+        sm.addAction(tr("🎵 Vlastní zvuk ze souboru…"), lambda: self.box.add_own_sound(i, a, dur))
+        sm.addAction(tr("📂 Složka vlastních zvuků"), self._open_sounds_dir)
         m.addSeparator()
         self.chapter_menu(m, i)
+        m.addSeparator()
+        self.film_menu(m)
         return m
+
+    @staticmethod
+    def _open_sounds_dir():
+        from qt_media import _open_path
+
+        _open_path(sounds.own_dir())
+
+    def sound_item_menu(self, m: QtWidgets.QMenu, i: int, n: int):
+        s = self.box.edit_at(i).sounds[n]
+        m.addAction(tr("🔊 Hlasitost zvuku… ({} %)").format(s["vol"]), lambda: self.box.edit_item(i, "sounds", n))
+        m.addAction(tr("▶ Poslech"), lambda: self.box.listen(s["key"]))
+        lp = m.addAction(tr("⟳ Hrát dokola"))
+        lp.setCheckable(True)
+        lp.setChecked(bool(s["loop"]))
+        lp.toggled.connect(lambda on: self.box.update_item(i, "sounds", n, loop=on))
+        m.addAction(tr("🗑 Smazat zvuk"), lambda: self.box.remove_item(i, "sounds", n))
+
+    def film_menu(self, m: QtWidgets.QMenu):
+        """🎬 Celý film: hudba, začátek a konec z černé, jazyk a další jazykové stopy."""
+        b = self.box
+        fm = m.addMenu(tr("🎬 Celý film"))
+        mm = fm.addMenu(tr("🎵 Hudba pod celým filmem"))
+        g = QtGui.QActionGroup(mm)
+        cur = b.music.get("music") or ""
+        items = [("", tr("— bez hudby —"))] + [(k, v if k.startswith("own:") else tr(v))
+                                               for k, v in sounds.library().items()]
+        for key, name in items:
+            a = mm.addAction(name, lambda k=key: b.set_film(music=k))
+            a.setCheckable(True)
+            a.setChecked(key == cur)
+            g.addAction(a)
+        mm.addSeparator()
+        a = mm.addAction(tr("Hlasitost hudby… ({} %)").format(int(b.music.get("music_vol") or 15)), b.ask_music_vol)
+        a.setEnabled(bool(cur))
+        d = mm.addAction(tr("ztišit, když se mluví"))
+        d.setCheckable(True)
+        d.setChecked(bool(b.music.get("duck", True)))
+        d.setEnabled(bool(cur))
+        d.toggled.connect(lambda on: b.set_film(duck=on))
+        f = fm.addAction(tr("⬛ Začít z černé a skončit do černé (i zvuk)"))
+        f.setCheckable(True)
+        f.setChecked(b.fade_ends)
+        f.toggled.connect(lambda on: b.set_film(fade_ends=on))
+        fm.addSeparator()
+        lm = fm.addMenu(tr("🌐 Jazyk tohoto filmu"))
+        g2 = QtGui.QActionGroup(lm)
+        for code, name in ve.LANGUAGES.items():
+            a = lm.addAction(tr(name), lambda c=code: b.set_film(main_lang=c))
+            a.setCheckable(True)
+            a.setChecked(code == b.main_lang)
+            g2.addAction(a)
+        a = fm.addAction(tr("🌐 Přidat jazykovou stopu z jiné složky…"), b.choose_language)
+        fm.setToolTipsVisible(True)
+        a.setToolTip(tr("Přidejte stejný film v jiném jazyce (složku se stejnými kapitolami, např. vytvořenou "
+                        "z přeložené knihy) – do filmu se přidá jeho zvuk a titulky jako další stopy, mezi "
+                        "kterými se v přehrávači přepíná."))
+        if b.langs:
+            rm = fm.addMenu(tr("🗑 Odebrat jazykovou stopu"))
+            for k, lt in enumerate(b.langs):
+                rm.addAction(b.lang_desc(lt), lambda k=k: b.remove_language(k))
 
     def box_item_menu(self, m: QtWidgets.QMenu, i: int, n: int):
         e = self.box.edit_at(i)

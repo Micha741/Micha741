@@ -491,7 +491,7 @@ class MediaPanel(QtWidgets.QWidget):
         edited = (self.editbox is not None and self.use_edits.isChecked() and self.editbox.has_edits())
         if edited:
             edits, langs = self.editbox.edit_list(), list(self.editbox.langs)
-            main_lang, fade = self.editbox.main_language(), self.editbox.fade_ends.isChecked()
+            main_lang, fade = self.editbox.main_language(), self.editbox.fade_ends
             music = self.editbox.music_kw()
         mixed = self.audio and self.use_edits.isChecked() and self._has_sounds()
         if mixed:

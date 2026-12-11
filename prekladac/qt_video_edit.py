@@ -97,45 +97,16 @@ class EditBox(QtWidgets.QWidget):
                              "nabídne titulek, políčko s textem nebo obrázkem, zvuk, přechod, filtr a hlasitost. "
                              "Položky na osách jdou posouvat myší, dvojklik je upraví; políčka posunete "
                              "a zvětšíte přímo v obraze."), "Hint"))
-        self.fade_ends = QtWidgets.QCheckBox(tr("film začne z černé a skončí do černé (i zvuk)"))
-        self.fade_ends.toggled.connect(lambda *_: self._film_changed())
-        g.addWidget(self.fade_ends)
+        self.film_label = label("", "Hint")
+        g.addWidget(self.film_label)
         lay.addWidget(box)
+        self.fade_ends = False                      # film začne z černé a skončí do černé
+        self.music: dict = {}                       # hudba celého filmu {music, music_vol, duck}
+        self.main_lang = "cze"
         self._frame_want = None
         self._frame_busy = False
         self._frame_timer = QtCore.QTimer(self, singleShot=True, interval=120)
         self._frame_timer.timeout.connect(self._load_frame)
-
-        from qt_sounds import SoundBox
-
-        self.sounds = SoundBox(self._sounds_changed, tr("Hraje pod celým filmem dokola, na konci se ztlumí"))
-        lay.addWidget(self.sounds)
-
-        lbox = QtWidgets.QGroupBox(tr("🌐 Jazykové stopy"))
-        lg = QtWidgets.QGridLayout(lbox)
-        lg.addWidget(label(tr("Přidejte stejný film v jiném jazyce (složku se stejnými kapitolami, např. vytvořenou "
-                              "z přeložené knihy) – do filmu se přidá jeho zvuk a titulky jako další stopy, mezi "
-                              "kterými se v přehrávači přepíná."), "Hint"), 0, 0, 1, 3)
-        lg.addWidget(QtWidgets.QLabel(tr("Jazyk tohoto filmu:")), 1, 0)
-        self.main_lang = QtWidgets.QComboBox()
-        for code, name in ve.LANGUAGES.items():
-            self.main_lang.addItem(tr(name), code)
-        self.main_lang.currentIndexChanged.connect(lambda *_: self._film_changed())
-        lg.addWidget(self.main_lang, 1, 1)
-        self.lang_list = QtWidgets.QListWidget()
-        self.lang_list.setMaximumHeight(80)
-        lg.addWidget(self.lang_list, 2, 0, 1, 3)
-        lrow = QtWidgets.QHBoxLayout()
-        self.b_lang_add = QtWidgets.QPushButton(tr("➕ Přidat jazyk z jiné složky…"))
-        self.b_lang_add.clicked.connect(self.choose_language)
-        self.b_lang_del = QtWidgets.QPushButton(tr("🗑 Odebrat jazyk"))
-        self.b_lang_del.clicked.connect(self.remove_language)
-        lrow.addWidget(self.b_lang_add)
-        lrow.addWidget(self.b_lang_del)
-        lrow.addStretch(1)
-        lg.addLayout(lrow, 3, 0, 1, 3)
-        lg.setColumnStretch(2, 1)
-        lay.addWidget(lbox)
 
         self.set_enabled(False)
 
@@ -181,15 +152,19 @@ class EditBox(QtWidgets.QWidget):
         return [self.edit_for(t) for t in self.panel.tracks]
 
     def has_edits(self) -> bool:
-        return (any(not e.is_empty() for e in self.edit_list()) or bool(self.langs)
-                or self.fade_ends.isChecked() or bool(self.sounds.music_opts()))
+        return (any(not e.is_empty() for e in self.edit_list()) or bool(self.langs) or self.fade_ends
+                or bool(self.music_kw()))
 
     def music_kw(self) -> dict:
         """Hudba celého filmu pro ve.export_edited."""
-        return self.sounds.music_opts()
+        key = self.music.get("music") or ""
+        if not key:
+            return {}
+        return {"music": key, "music_vol": int(self.music.get("music_vol") or 15),
+                "duck": bool(self.music.get("duck", True))}
 
     def main_language(self) -> str:
-        return self.main_lang.currentData()
+        return self.main_lang
 
     def load(self, folder: Path):
         clips, langs, opts = ve.load_edits(folder)
@@ -205,13 +180,11 @@ class EditBox(QtWidgets.QWidget):
                                                    d.get("subs", True)))
             except (media.MediaError, OSError, KeyError):
                 continue
-        self._loading = True
-        self.fade_ends.setChecked(bool(opts.get("fade_ends")))
-        i = self.main_lang.findData(opts.get("main_lang", "cze"))
-        self.main_lang.setCurrentIndex(max(0, i))
-        self.sounds.fill_library()
-        self.sounds.set_music_opts(opts)
-        self._loading = False
+        self.fade_ends = bool(opts.get("fade_ends"))
+        self.main_lang = opts.get("main_lang") if opts.get("main_lang") in ve.LANGUAGES else "cze"
+        key = opts.get("music") or ""
+        self.music = ({"music": key, "music_vol": int(opts.get("music_vol") or 15),
+                       "duck": bool(opts.get("duck", True))} if key in sounds.library() else {})
         self._fill_langs()
         self.timeline.relayout()
         self.show_track()
@@ -231,9 +204,9 @@ class EditBox(QtWidgets.QWidget):
         clips = {k: v.to_dict() for k, v in self.edits.items() if not v.is_empty()}
         try:
             ve.save_edits(folder, clips, [lt.to_dict() for lt in self.langs],
-                          {"fade_ends": self.fade_ends.isChecked(),
+                          {"fade_ends": self.fade_ends,
                            "main_lang": self.main_language() if self.main_language() != "cze" else "",
-                           **self.sounds.music_opts()})
+                           **self.music_kw()})
         except OSError:
             pass
 
@@ -264,9 +237,6 @@ class EditBox(QtWidgets.QWidget):
         if self.timeline.playhead[0] != r:
             self.timeline.selection = None
             self.timeline.set_playhead(r, 0.0, scroll=True)
-        self._loading = True
-        self.sounds.set_items(self.edit_for(t).sounds, t.seconds)
-        self._loading = False
         self.timeline.update()
 
     def playhead_moved(self, i: int, scroll: bool = False):
@@ -345,11 +315,6 @@ class EditBox(QtWidgets.QWidget):
     def _after_change(self):
         self.panel.refresh_edit_column()
         self.save()
-        t = self.track()
-        if t is not None:
-            self._loading = True
-            self.sounds.set_items(self.edit_for(t).sounds, t.seconds)
-            self._loading = False
         self.b_undo.setEnabled(bool(self.undo_stack) and not self.panel.busy)
         self.timeline.update()
         self.frame.update()
@@ -363,25 +328,53 @@ class EditBox(QtWidgets.QWidget):
         self.frame.sel = None
         self._after_change()
 
-    def _changed(self):
-        """Zvuky kapitoly změněné v seznamu zvuků."""
-        if self._loading:
-            return
-        r = self.panel.row()
-        items = self.sounds.items()
-        self._apply(r, lambda e: ve.ClipEdit.from_dict({**e.to_dict(), "sounds": items}))
+    def set_film(self, **opts):
+        """Nastavení celého filmu: fade_ends, main_lang, music (klíč), music_vol, duck."""
+        if "fade_ends" in opts:
+            self.fade_ends = bool(opts["fade_ends"])
+        if "main_lang" in opts:
+            self.main_lang = opts["main_lang"]
+        if "music" in opts:
+            self.music = {**self.music, "music": opts["music"]} if opts["music"] else {}
+        for k in ("music_vol", "duck"):
+            if k in opts and self.music:
+                self.music[k] = opts[k]
+        self.save()
+        self._fill_langs()
 
-    def _film_changed(self):
-        if not self._loading:
-            self.save()
+    def ask_music_vol(self) -> bool:
+        v, ok = QtWidgets.QInputDialog.getInt(self, tr("Hudba"), tr("Hlasitost hudby pod filmem (%):"),
+                                              int(self.music.get("music_vol") or 15), 1, 200, 5)
+        if ok:
+            self.set_film(music_vol=v)
+        return ok
 
-    def _sounds_changed(self, what: str):
-        if self._loading:
+    def add_own_sound(self, i: int, a: float, dur: float) -> bool:
+        """🎵 Vlastní zvuk ze souboru: přidá ho do knihovny a hned vloží do kapitoly."""
+        paths, _ = QtWidgets.QFileDialog.getOpenFileNames(
+            self, tr("Vlastní zvuk"), "", tr("Zvuk") + " (" + " ".join("*" + e for e in sounds.AUDIO_EXT) + ")")
+        key = ""
+        for p in paths:
+            try:
+                key = sounds.add_own(p)
+            except OSError as e:
+                QtWidgets.QMessageBox.warning(self, tr("Vlastní zvuk"), str(e))
+        return bool(key) and self.add_sound(i, key, a, dur)
+
+    def listen(self, key: str):
+        ff = film.ffmpeg_exe()
+        if not key or not ff:
             return
-        if what == "items":
-            self._changed()
-        else:
-            self.save()
+
+        def done(path, err):
+            if err:
+                QtWidgets.QMessageBox.warning(self, tr("Zvuk"), str(err))
+            else:
+                from qt_media import _open_path
+
+                _open_path(path)
+
+        run_bg(lambda: sounds.sound_path(ff, key), done, owner=self)
 
     def cut(self, i: int, a: float, b: float) -> bool:
         return self._apply(i, lambda e: ve.cut(e, self.timeline.seconds(i), a, b))
@@ -546,12 +539,22 @@ class EditBox(QtWidgets.QWidget):
         self._apply(i, lambda e: ve.ClipEdit())
 
     # ------------------------------------------------------------ jazyky
+    def lang_desc(self, lt: ve.LangTrack) -> str:
+        what = tr("zvuk + titulky") if lt.audio and lt.subs else tr("jen zvuk") if lt.audio else tr("jen titulky")
+        return f"{tr(lt.name)} – {what} – {lt.folder.name} ({len(lt.tracks)})"
+
     def _fill_langs(self):
-        self.lang_list.clear()
-        for lt in self.langs:
-            what = (tr("zvuk + titulky") if lt.audio and lt.subs else tr("jen zvuk") if lt.audio
-                    else tr("jen titulky"))
-            self.lang_list.addItem(f"{tr(lt.name)} – {what} – {lt.folder.name} ({len(lt.tracks)})")
+        """Souhrn nastavení celého filmu pod časovou osou (mění se pravým tlačítkem → 🎬 Celý film)."""
+        parts = [tr("🌐 Jazyk: {}").format(tr(ve.LANGUAGES.get(self.main_lang, self.main_lang)))
+                 + "".join(f" + {tr(lt.name)}" for lt in self.langs)]
+        key = self.music.get("music")
+        if key:
+            name = sounds.library().get(key, key)
+            parts.append(tr("🎵 Hudba: {} ({} %)").format(name if key.startswith("own:") else tr(name),
+                                                         self.music_kw()["music_vol"]))
+        if self.fade_ends:
+            parts.append(tr("⬛ začátek a konec z černé"))
+        self.film_label.setText(" · ".join(parts) + " – " + tr("mění se pravým tlačítkem → 🎬 Celý film"))
 
     def choose_language(self):
         start = str(self.panel.folder.parent if self.panel.folder else Path.home())
@@ -586,8 +589,7 @@ class EditBox(QtWidgets.QWidget):
         self.save()
         return True
 
-    def remove_language(self):
-        r = self.lang_list.currentRow()
+    def remove_language(self, r: int):
         if 0 <= r < len(self.langs):
             self.langs.pop(r)
             self._fill_langs()

@@ -2067,11 +2067,23 @@ def test_media_page_video_editing(qapp, tmp_path, monkeypatch):
     QtTest.QTest.mouseRelease(box.frame, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, r + QtCore.QPoint(0, -30))
     assert box.edit_for(panel.tracks[0]).boxes[0]["y"] < b0["y"]
     assert box.edit_for(panel.tracks[1]).summary() == "🎨"                  # poslední kapitola: bez přechodu
-    assert box.add_language(en, "eng") and box.lang_list.count() == 1
+    assert box.add_language(en, "eng") and len(box.langs) == 1
     monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
-    box.sounds.fill_library()
-    assert box.add_sound(0, "dest", 0.0)                                      # 🔉 déšť pod 1. kapitolou
-    box.sounds.music.setCurrentIndex(box.sounds.music.findData("vitr"))
+    m = tl.menu_at(QtCore.QPoint(int(tl.x_of(0, 0.2)), y))
+    snd = next(a for a in m.actions() if a.menu() and "zvuk" in a.text()).menu()
+    next(a for a in snd.actions() if a.data() is None and "Déšť" in a.text()).trigger()   # 🔉 déšť od začátku
+    assert box.edit_for(panel.tracks[0]).sounds[0]["key"] == "dest"
+    m = tl.menu_at(QtCore.QPoint(int(tl.x_of(0, 0.2)), tl.lane_y("sounds") + 5))      # zvuk na své stopě
+    assert any("Poslech" in a.text() for a in m.actions())
+    m = tl.menu_at(QtCore.QPoint(int(tl.x_of(0, 3.0)), y))
+    whole = next(a for a in m.actions() if a.menu() and "Celý film" in a.text()).menu()
+    music = next(a for a in whole.actions() if a.menu() and "Hudba" in a.text()).menu()
+    next(a for a in music.actions() if "Vítr" in a.text()).trigger()
+    fade = next(a for a in whole.actions() if "černé" in a.text())
+    fade.trigger()
+    assert box.fade_ends and "Vítr" in box.film_label.text() and "Angličtina" in box.film_label.text()
+    rm = next(a for a in whole.actions() if a.menu() and "Odebrat" in a.text()).menu()
+    assert len(rm.actions()) == 1
     assert panel.table.item(0, 4).text() == "✂ 🎨 ▭ 💬 🔉 ⇢"
     assert ve.load_edits(cz)[2]["music"] == "vitr" and box.music_kw()["music_vol"] == 15
     assert ve.load_edits(cz)[0]["01 Začátek.mp4"]["boxes"][0]["text"] == "Úvod"
