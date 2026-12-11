@@ -20,6 +20,8 @@ from pathlib import Path, PurePosixPath
 
 from bs4 import BeautifulSoup, NavigableString, Tag
 
+from converters import docx_prop
+
 READ_FORMATS = {"epub", "mobi", "prc", "azw", "azw3", "pdb", "docx", "txt", "md", "html", "htm", "json", "rtf", "fb2",
                 "odt", "htmlz", "pdf"}
 WRITE_FORMATS = {"epub", "mobi", "pdb", "docx", "txt", "pdf", "html", "rtf", "fb2", "odt", "htmlz"}
@@ -1273,8 +1275,8 @@ def write_docx(book: RichBook, dst: str | Path) -> None:
     from html_docx import add_html
 
     d = docx.Document()
-    d.core_properties.title = book.title
-    d.core_properties.author = book.author
+    d.core_properties.title = docx_prop(book.title)
+    d.core_properties.author = docx_prop(book.author)
     docx_meta(d, book.meta)
     try:
         d.core_properties.language = book.language
@@ -1485,12 +1487,12 @@ def docx_meta(d, meta: dict) -> None:
     m = meta or {}
     cp = d.core_properties
     if m.get("subtitle"):
-        cp.subject = str(m["subtitle"])
+        cp.subject = docx_prop(m["subtitle"])
     if m.get("subjects"):
-        cp.keywords = str(m["subjects"])
+        cp.keywords = docx_prop(m["subjects"])
     if m.get("description"):
-        cp.comments = str(m["description"])[:2000]
+        cp.comments = docx_prop(m["description"])
     if m.get("series"):
-        cp.category = f'{m["series"]} {m.get("series_index") or ""}'.strip()
+        cp.category = docx_prop(f'{m["series"]} {m.get("series_index") or ""}')
     if m.get("isbn"):
-        cp.identifier = "ISBN " + str(m["isbn"]).strip()
+        cp.identifier = docx_prop("ISBN " + str(m["isbn"]).strip())

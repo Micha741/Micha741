@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Callable
 
 from claude_client import PRICES, Cancelled, ClaudeTranslator, ModelError
+from converters import docx_prop
 
 OUTLINE_SCHEMA = {
     "type": "object",
@@ -761,8 +762,8 @@ def build_docx(project: dict, dst: str | Path, cover_page: bool = True) -> None:
 
     d = docx.Document()
     _set_fonts(d, fmt_cfg["font"], int(fmt_cfg["size"]))
-    d.core_properties.title = o["title"]
-    d.core_properties.author = project.get("author", "")
+    d.core_properties.title = docx_prop(o["title"])
+    d.core_properties.author = docx_prop(project.get("author", ""))
     from ebook import docx_meta
 
     docx_meta(d, project.get("metadata") or {})

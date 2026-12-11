@@ -818,3 +818,91 @@ def test_gemini_ocr_keeps_pictures_from_photo(tmp_path, monkeypatch):
     only = [{"style": "image", "text": "", "image": blocks[1]["image"]}]
     tr2 = Pipeline(Segs(), type("O", (), {"workers": 1, "image_blocks": lambda s, p, t: only})(), "angličtina")
     assert converters.images_to_docx([str(src)], str(tmp_path / "jen.docx"), tr2, False) == []
+
+
+def _quota_body(daily: bool, model="gemini-3.8-flash", delay="7s") -> bytes:
+    import json as _j
+
+    qid = "GenerateRequestsPerDayPerProjectPerModel-FreeTier" if daily else "GenerateRequestsPerMinutePerProjectPerModel-FreeTier"
+    return _j.dumps({"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", "message": "You exceeded your quota",
+                               "details": [{"@type": "type.googleapis.com/google.rpc.QuotaFailure",
+                                            "violations": [{"quotaId": qid, "quotaDimensions": {"model": model}}]},
+                                           {"@type": "type.googleapis.com/google.rpc.RetryInfo",
+                                            "retryDelay": delay}]}}).encode()
+
+
+def test_gemini_429_daily_limit_stops_at_once_minute_limit_waits(monkeypatch):
+    import io
+    import urllib.error
+
+    import free_engines as fe
+
+    calls, sleeps = [], []
+    body = {"v": _quota_body(True)}
+
+    def boom(req, timeout=None, context=None):
+        calls.append(1)
+        raise urllib.error.HTTPError(req.full_url, 429, "Too Many", {}, io.BytesIO(body["v"]))
+
+    monkeypatch.setattr(fe.urllib.request, "urlopen", boom)
+    monkeypatch.setattr(fe.time, "sleep", sleeps.append)
+    with pytest.raises(fe.RateLimited) as e:
+        fe.http_request("https://generativelanguage.googleapis.com/x", service="Gemini", retries=3)
+    assert e.value.daily and e.value.model == "gemini-3.8-flash" and len(calls) == 1 and not sleeps
+    assert "denní limit" in str(e.value) and "9:00" in str(e.value)
+    body["v"] = _quota_body(False)
+    with pytest.raises(fe.RateLimited) as e:
+        fe.http_request("https://generativelanguage.googleapis.com/x", service="Gemini", retries=2, backoff=(30,))
+    assert not e.value.daily and sleeps == [8.0, 8.0]                    # čeká, kolik Google řekl (7 s + 1)
+    assert fe.quota_info("není json") == (False, None, "")
+
+
+def test_gemini_daily_limit_tries_other_model_not_pro(monkeypatch):
+    import free_engines as fe
+
+    calls = []
+    daily = fe.RateLimited("Gemini: vyčerpaný denní limit", daily=True)
+
+    def fake(url, **k):
+        calls.append(url)
+        if url.endswith("pageSize=1000"):
+            return {"models": [{"name": f"models/{n}", "supportedGenerationMethods": ["generateContent"]}
+                               for n in ("gemini-3.8-flash", "gemini-3.8-pro", "gemini-3.8-flash-lite")]}
+        if "gemini-3.8-flash:" in url:
+            raise daily
+        return {"candidates": [{"content": {"parts": [{"text": '{"ok": true}'}]}}], "usageMetadata": {}}
+
+    monkeypatch.setattr(fe, "http_json", fake)
+    e = fe.GeminiEngine("cs", "key")
+    assert e._complete_json("s", [{"text": "t"}], {"type": "object"}) == {"ok": True}
+    assert e.model == "gemini-3.8-flash-lite" and not any("pro:" in c for c in calls)
+
+
+def test_engine_translator_falls_back_when_rate_limited(tmp_path):
+    import free_engines as fe
+    import translation_cache as tc
+
+    class Limited(fe.Engine):
+        name = "Google Gemini"
+        workers = 1
+
+        def translate_batch(self, texts, markup, context):
+            raise fe.RateLimited("Gemini: vyčerpaný denní limit", daily=True)
+
+    class Upper(fe.Engine):
+        name = "Google Překladač"
+
+        def translate_batch(self, texts, markup, context):
+            return [t.upper() for t in texts]
+
+    logs = []
+    tr = fe.EngineTranslator(Limited("cs"), logs.append)
+    tr.fallbacks = [("Google Překladač", lambda: Upper("cs"))]
+    cache = tc.TranslationCache(tmp_path / "c.db")
+    ct = tc.wrap(tr, "gemini|cs", log=logs.append, cache=cache)
+    assert ct.translate_segments(["ahoj", "svět"], False) == ["AHOJ", "SVĚT"]
+    assert tr.switched and any("Zbytek překládám přes Google Překladač" in m for m in logs)
+    assert cache.get_many([cache.key("gemini|cs", False, "ahoj")]) == {}       # náhradní překlad se neukládá
+    tr2 = fe.EngineTranslator(Limited("cs"), logs.append)                       # bez náhrady → chyba jako dřív
+    with pytest.raises(fe.RateLimited):
+        tr2.translate_segments(["ahoj"], False)

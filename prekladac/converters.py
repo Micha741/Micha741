@@ -548,6 +548,20 @@ def blocks_to_docx(document, blocks: list[dict]) -> None:
     flush_table()
 
 
+DOCX_PROP_MAX = 255  # Word (python-docx) dovolí ve vlastnostech dokumentu nejvýš 255 znaků
+
+
+def docx_prop(text) -> str:
+    """Text do vlastnosti dokumentu Word (název, autor, popis…): delší se zkrátí na celé slovo a „…“."""
+    text = " ".join(str(text or "").split())
+    if len(text) <= DOCX_PROP_MAX:
+        return text
+    cut = text[:DOCX_PROP_MAX - 1]
+    if " " in cut[DOCX_PROP_MAX // 2:]:
+        cut = cut[:cut.rindex(" ")]
+    return cut.rstrip(" ,;:-–") + "…"
+
+
 def stamp_docx(document, title: str | None = None) -> None:
     """Vlastnosti dokumentu (Word → Soubor → Informace): skutečné datum a čas vytvoření a úpravy místo
     data prázdné šablony knihovny (23. 12. 2013) a bez autora „python-docx“."""
@@ -563,7 +577,7 @@ def stamp_docx(document, title: str | None = None) -> None:
     cp.modified = now
     cp.last_modified_by = "Překladač"
     if title and not (cp.title or "").strip():
-        cp.title = title
+        cp.title = docx_prop(title)
 
 
 def images_to_docx(paths: list[str], dst: str, tr: Translator, translate: bool, log: Log = _noop,
