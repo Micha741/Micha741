@@ -249,6 +249,13 @@ def build_translator(s: dict, translate: bool, needs_ocr: bool, log, cancel_even
             segs = EngineTranslator(MicrosoftEngine(lang, key, m.get("region", "")), log, cancel_event)
         else:
             segs = EngineTranslator(make_engine(engine, lang, engines.get(engine, {}), notes), log, cancel_event)
+            # když služba omezí požadavky (vyčerpaný denní limit Gemini…), zbytek přeloží jiný překladač
+            if s.get("auto_fallback", True):
+                if engine != "deepl" and (engines.get("deepl", {}).get("api_key") or os.environ.get("DEEPL_API_KEY")):
+                    segs.fallbacks.append(("DeepL", lambda: make_engine("deepl", lang, engines.get("deepl", {}),
+                                                                         notes)))
+                if engine != "google":
+                    segs.fallbacks.append(("Google Překladač", lambda: make_engine("google", lang, {}, notes)))
 
     ocr = None
     if needs_ocr:

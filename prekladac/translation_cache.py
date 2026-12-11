@@ -99,6 +99,11 @@ def describe(cache: TranslationCache) -> str:
     return f"Uloženo {n:,} přeložených úseků ({size / 1e6:.1f} MB).".replace(",", " ")
 
 
+def _switched(tr) -> bool:
+    """Překladač kvůli omezení služby přešel na náhradní (EngineTranslator.switched, i uvnitř Pipeline)."""
+    return bool(getattr(tr, "switched", False) or getattr(getattr(tr, "segs", None), "switched", False))
+
+
 class CachedTranslator:
     """Obal překladače: úseky z mezipaměti se nepřekládají, nové se po částech přeloží a uloží."""
 
@@ -153,6 +158,8 @@ class CachedTranslator:
                 sub = (lambda f, b=base, s=share: progress(b + f * s)) if progress else None
                 out = self._tr.translate_segments([t for _, t in chunk], markup, progress=sub, context=context)
                 fresh = {k: o for (k, src), o in zip(chunk, out) if o and o.strip() and o != src}
+                if _switched(self._tr):  # překládá už náhradní překladač – do mezipaměti původního nepatří
+                    fresh = {}
                 known.update({k: o for (k, _), o in zip(chunk, out)})
                 try:
                     self.cache.put_many(fresh)

@@ -41,6 +41,33 @@ class EngineError(Exception):
     """Chyba, kvůli které nemá smysl pokračovat (špatný klíč, vyčerpaný limit, nedostupná služba)."""
 
 
+class RateLimited(EngineError):
+    """HTTP 429 – služba omezila počet požadavků. daily=True: vyčerpaný denní limit (čekání v minutách nepomůže)."""
+
+    def __init__(self, msg: str, daily: bool = False, model: str = ""):
+        super().__init__(msg)
+        self.daily = daily
+        self.model = model
+
+
+def quota_info(body: str) -> tuple[bool, float | None, str]:
+    """Z chyby 429 (Google RESOURCE_EXHAUSTED): (denní limit?, za kolik s zkusit znovu, model)."""
+    try:
+        err = json.loads(body).get("error") or {}
+    except (ValueError, AttributeError):
+        return False, None, ""
+    daily, delay, model = False, None, ""
+    for d in err.get("details") or []:
+        for v in d.get("violations") or []:
+            q = str(v.get("quotaId", "")) + str(v.get("quotaMetric", ""))
+            daily = daily or "PerDay" in q or "per_day" in q.lower()
+            model = model or str((v.get("quotaDimensions") or {}).get("model", ""))
+        m = re.fullmatch(r"([\d.]+)s", str(d.get("retryDelay", "")))
+        if m:
+            delay = float(m.group(1))
+    return daily, delay, model
+
+
 class BadResponse(Exception):
     """Odpověď nejde použít (např. jiný počet úseků) – dávka se rozdělí a zkusí znovu.
 
@@ -160,7 +187,8 @@ def http_request(url: str, *, data=None, headers: dict | None = None, method: st
             with urllib.request.urlopen(req, timeout=timeout, context=ctxs[ctx_i]) as resp:
                 return resp.read()
         except urllib.error.HTTPError as e:
-            body = _clean_body(e.read().decode("utf-8", errors="replace"))
+            raw = e.read().decode("utf-8", errors="replace")
+            body = _clean_body(raw)
             if e.code in (401, 403):
                 raise EngineError(f"{service}: neplatný nebo chybějící klíč (HTTP {e.code}). {body}") from e
             if e.code == 456:
@@ -169,8 +197,18 @@ def http_request(url: str, *, data=None, headers: dict | None = None, method: st
                 raise EngineError(f"{service}: adresa nebo model nenalezen (HTTP 404). {body}") from e
             if e.code in (429, 500, 502, 503, 504, 529):
                 last = e.code
-                wait = e.headers.get("Retry-After")
+                wait = e.headers.get("Retry-After") if e.headers else None
                 delay = float(wait) if wait and wait.isdigit() else backoff[min(attempt, len(backoff) - 1)]
+                if e.code == 429:
+                    daily, hint, model = quota_info(raw)
+                    if daily:  # denní limit – čekání v minutách nepomůže
+                        raise RateLimited(
+                            f"{service}: vyčerpaný denní limit bezplatných požadavků"
+                            + (f" pro model {model}" if model else "") + ". Limit se obnoví kolem 9:00 ráno "
+                            "našeho času (o půlnoci v Kalifornii). Zatím zvolte jiný překladač, nebo v Google AI "
+                            "Studio zapněte placení (pak limity skoro nejsou).", daily=True, model=model) from e
+                    if hint:  # služba sama řekla, kdy to zkusit znovu
+                        delay = min(120.0, hint + 1)
             else:
                 raise EngineError(f"{service}: chyba HTTP {e.code}: {body}") from e
         except http.client.HTTPException as e:  # IncompleteRead: spojení se přerušilo uprostřed odpovědi
@@ -196,7 +234,7 @@ def http_request(url: str, *, data=None, headers: dict | None = None, method: st
         if attempt <= retries:
             time.sleep(delay)
     if last == 429:
-        raise EngineError(f"{service}: služba dočasně omezila počet požadavků z vašeho připojení (HTTP 429 – příliš "
+        raise RateLimited(f"{service}: služba dočasně omezila počet požadavků z vašeho připojení (HTTP 429 – příliš "
                           "mnoho požadavků). Program to zkoušel znovu, ale omezení trvá. Počkejte několik minut a "
                           "zkuste to znovu, nebo zvolte jiný překladač (Offline v počítači, DeepL, Gemini…).")
     if isinstance(last, int):
@@ -953,7 +991,7 @@ class GeminiEngine(_LLMEngine):
                 return http_json(url, data=body, headers={"x-goog-api-key": self.key}, service="Gemini",
                                  timeout=600, retries=5, backoff=(15, 30, 60, 60, 90))
             except EngineError as e:
-                if gemini_overloaded(e):
+                if gemini_overloaded(e) or (isinstance(e, RateLimited) and e.daily):
                     return self._generate_other_model(body, e)
                 m = self._REPLACEMENT_RE.search(str(e)) if "HTTP 404" in str(e) else None
                 if attempt or not m or m.group(1) == self.model:
@@ -966,6 +1004,8 @@ class GeminiEngine(_LLMEngine):
             others = [m for m in gemini_text_models(self.key) if m != self.model][:3]
         except EngineError:
             raise err from None
+        if isinstance(err, RateLimited) and err.daily:
+            others = [m for m in others if "pro" not in m] or others  # „pro“ má zdarma nejmenší denní limit
         for model in others:
             url = (f"https://generativelanguage.googleapis.com/v1beta/models/"
                    f"{urllib.parse.quote(model)}:generateContent")
@@ -973,9 +1013,12 @@ class GeminiEngine(_LLMEngine):
                 data = http_json(url, data=body, headers={"x-goog-api-key": self.key}, service="Gemini",
                                  timeout=600, retries=1, backoff=(10,))
             except EngineError as e:
-                if gemini_overloaded(e) or "HTTP 404" in str(e) or "HTTP 400" in str(e):
+                if (gemini_overloaded(e) or isinstance(e, RateLimited) or "HTTP 404" in str(e)
+                        or "HTTP 400" in str(e)):
                     continue
                 raise
+            if getattr(self, "log", None):
+                self.log(f"ℹ Gemini: model {self.model} teď nejde použít, překládám modelem {model}.")
             self.model = model  # další požadavky rovnou na model, který odpovídá
             return data
         raise err
@@ -1393,6 +1436,30 @@ class EngineTranslator:
             engine.cancel_event = self.cancel_event  # Zastavit přeruší i rozpracovanou dávku
         self.chars = 0
         self._lock = threading.Lock()
+        # náhradní překladače, když služba omezí požadavky (HTTP 429) i po čekání: [(název, továrna)]
+        self.fallbacks: list = []
+        self.switched = False
+
+    def _switch_engine(self, failed: Engine, err: Exception) -> bool:
+        """Služba omezila požadavky (např. vyčerpaný denní limit Gemini) → zbytek přeloží náhradní překladač."""
+        with self._lock:
+            if self.engine is not failed:  # jiné vlákno už přepnulo
+                return True
+            while self.fallbacks:
+                name, factory = self.fallbacks.pop(0)
+                if name == failed.name:
+                    continue
+                try:
+                    eng = factory()
+                except EngineError:
+                    continue
+                self.log(f"⚠ {err}")
+                self.log(f"↪ Zbytek překládám přes {eng.name}" + (" – vlastní pokyny a slovníček u něj neplatí"
+                                                                   if isinstance(failed, _LLMEngine) else "") + ".")
+                self.engine = eng
+                self.switched = True
+                return True
+        return False
 
     def _batches(self, texts: list[str]) -> list[list[int]]:
         out, cur, size = [], [], 0
@@ -1410,8 +1477,9 @@ class EngineTranslator:
         if self.cancel_event.is_set():
             from claude_client import Cancelled
             raise Cancelled()
+        engine = self.engine
         try:
-            out = self.engine.translate_batch(texts, markup, context)
+            out = engine.translate_batch(texts, markup, context)
             with self._lock:
                 self.chars += sum(len(t) for t in texts)
             return out
@@ -1421,6 +1489,10 @@ class EngineTranslator:
                 return self._run(texts[:mid], markup, context) + self._run(texts[mid:], markup, context)
             self.log(f"  ! Úsek se nepodařilo přeložit ({e}), ponechán originál: {texts[0][:60]!r}")
             return texts
+        except RateLimited as e:
+            if self._switch_engine(engine, e):
+                return self._run(texts, markup, context)
+            raise
 
     def translate_segments(self, segments, markup, progress=None, context=""):
         result = list(segments)
