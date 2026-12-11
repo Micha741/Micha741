@@ -2022,26 +2022,71 @@ def test_media_page_video_editing(qapp, tmp_path, monkeypatch):
     win = qt_main.MainWindow()
     panel = win.media_page.video_panel
     panel.load(cz)
+    from PySide6 import QtTest
+
     box = panel.editbox
+    tl = box.timeline
     panel.table.selectRow(0)
-    box.transition.setCurrentIndex(box.transition.findData("wipeleft"))
-    box.filter.setCurrentIndex(box.filter.findData("vintage"))
-    box.text.setText("Úvod")
-    assert panel.table.item(0, 4).text() == "🎨 T ⇢"
-    panel.table.selectRow(1)
-    assert not box.transition.isEnabled() and box.text.text() == ""             # poslední kapitola: bez přechodu
-    panel.table.selectRow(0)
-    box.apply_to_all()
+    box.set_chapter(0, transition="wipeleft")
+    box.set_chapter(0, filter="vintage")
+    monkeypatch.setattr(QtWidgets.QInputDialog, "getMultiLineText", lambda *a, **k: ("Úvod", True))
+    assert box.ask_text_box(0, 0.0, 3.0)
+    assert panel.table.item(0, 4).text() == "🎨 ▭ ⇢"
+    box.apply_to_all(0)
     assert box.edit_for(panel.tracks[1]).filter == "vintage"
-    assert box.add_language(en, "eng") and box.lang_list.count() == 1
+    box.undo()
+    assert box.edit_for(panel.tracks[1]).filter == "none"
+    box.apply_to_all(0)
+    # myší: tažení po obraze 1. kapitoly označí úsek, Delete ho vystřihne
+    tl.resize(800, tl.height())
+    y = tl.RULER + 10
+    QtTest.QTest.mousePress(tl, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, QtCore.QPoint(int(tl.x_of(0, 1.0)), y))
+    QtTest.QTest.mouseMove(tl, QtCore.QPoint(int(tl.x_of(0, 2.0)), y))
+    QtTest.QTest.mouseRelease(tl, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, QtCore.QPoint(int(tl.x_of(0, 2.0)), y))
+    assert tl.selection and tl.selection[0] == 0 and abs(tl.selection[2] - tl.selection[1] - 1.0) < 0.1
+    QtTest.QTest.keyClick(tl, QtCore.Qt.Key_Delete)
+    assert len(box.edit_for(panel.tracks[0]).cuts) == 1 and "✂" in panel.table.item(0, 4).text()
+    # pravé tlačítko ve vystřiženém místě nabídne vrácení, v obraze titulky, políčka, zvuky, přechod a filtr
+    m = tl.menu_at(QtCore.QPoint(int(tl.x_of(0, 1.5)), y))
+    texts = [a.text() for a in m.actions()]
+    assert any("Vrátit" in t for t in texts) and any("titulek" in t for t in texts)
+    assert any("Přechod" in t for t in texts) and any("Filtr" in t for t in texts)
+    m = tl.menu_at(QtCore.QPoint(int(tl.x_of(0, 3.0)), y))
+    next(a for a in m.actions() if "titulek" in a.text()).trigger()          # titulek „Úvod“ od 3 s
+    assert abs(box.edit_for(panel.tracks[0]).subs[0]["start"] - 3.0) < 0.1
+    box.frame.resize(320, 200)
+    box.frame.update()
+    tl.grab()
+    box.frame.grab()                                                          # kreslení bez chyb
+    # políčko v obraze: posun myší
+    tl.set_playhead(0, 1.0)
+    b0 = dict(box.edit_for(panel.tracks[0]).boxes[0])
+    r = box.frame.box_rect(b0).center().toPoint()
+    QtTest.QTest.mousePress(box.frame, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, r)
+    QtTest.QTest.mouseMove(box.frame, r + QtCore.QPoint(0, -30))
+    QtTest.QTest.mouseRelease(box.frame, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, r + QtCore.QPoint(0, -30))
+    assert box.edit_for(panel.tracks[0]).boxes[0]["y"] < b0["y"]
+    assert box.edit_for(panel.tracks[1]).summary() == "🎨"                  # poslední kapitola: bez přechodu
+    assert box.add_language(en, "eng") and len(box.langs) == 1
     monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
-    box.sounds.fill_library()
-    box.sounds.sound.setCurrentIndex(box.sounds.sound.findData("dest"))
-    box.sounds.add()                                                         # 🔉 déšť pod 1. kapitolou
-    box.sounds.music.setCurrentIndex(box.sounds.music.findData("vitr"))
-    assert panel.table.item(0, 4).text() == "🎨 T 🔉 ⇢" and box.edit_for(panel.tracks[0]).text == "Úvod"
+    m = tl.menu_at(QtCore.QPoint(int(tl.x_of(0, 0.2)), y))
+    snd = next(a for a in m.actions() if a.menu() and "zvuk" in a.text()).menu()
+    next(a for a in snd.actions() if a.data() is None and "Déšť" in a.text()).trigger()   # 🔉 déšť od začátku
+    assert box.edit_for(panel.tracks[0]).sounds[0]["key"] == "dest"
+    m = tl.menu_at(QtCore.QPoint(int(tl.x_of(0, 0.2)), tl.lane_y("sounds") + 5))      # zvuk na své stopě
+    assert any("Poslech" in a.text() for a in m.actions())
+    m = tl.menu_at(QtCore.QPoint(int(tl.x_of(0, 3.0)), y))
+    whole = next(a for a in m.actions() if a.menu() and "Celý film" in a.text()).menu()
+    music = next(a for a in whole.actions() if a.menu() and "Hudba" in a.text()).menu()
+    next(a for a in music.actions() if "Vítr" in a.text()).trigger()
+    fade = next(a for a in whole.actions() if "černé" in a.text())
+    fade.trigger()
+    assert box.fade_ends and "Vítr" in box.film_label.text() and "Angličtina" in box.film_label.text()
+    rm = next(a for a in whole.actions() if a.menu() and "Odebrat" in a.text()).menu()
+    assert len(rm.actions()) == 1
+    assert panel.table.item(0, 4).text() == "✂ 🎨 ▭ 💬 🔉 ⇢"
     assert ve.load_edits(cz)[2]["music"] == "vitr" and box.music_kw()["music_vol"] == 15
-    assert ve.load_edits(cz)[0]["01 Začátek.mp4"]["text"] == "Úvod"
+    assert ve.load_edits(cz)[0]["01 Začátek.mp4"]["boxes"][0]["text"] == "Úvod"
 
     def wait():
         for _ in range(3000):
@@ -2055,7 +2100,7 @@ def test_media_page_video_editing(qapp, tmp_path, monkeypatch):
     panel.save_changes()
     wait()
     assert "01 Úvod filmu.mp4" in ve.load_edits(cz)[0]
-    assert panel.editbox.edit_for(panel.tracks[0]).text == "Úvod" and panel.editbox.langs
+    assert panel.editbox.edit_for(panel.tracks[0]).boxes[0]["text"] == "Úvod" and panel.editbox.langs
     box.open_preview = False
     box.preview()
     wait()

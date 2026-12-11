@@ -74,6 +74,9 @@ class ClipEdit:
     text_start: float = 0.0
     text_dur: float = 4.0
     sounds: list = field(default_factory=list)  # zvuky na pozadí: [{key, start, dur, vol, loop}]
+    cuts: list = field(default_factory=list)    # vystřižené úseky uvnitř kapitoly: [[od, do]] (s v originálu)
+    boxes: list = field(default_factory=list)   # políčka v obraze: [{kind, start, dur, text, image, x, y, w, h, bg}]
+    subs: list = field(default_factory=list)    # vlastní titulky: [{start, dur, text}] (s v originálu)
 
     def is_empty(self) -> bool:
         return self == ClipEdit()
@@ -93,17 +96,24 @@ class ClipEdit:
         if e.text_pos not in TEXT_POSITIONS:
             e.text_pos = "bottom"
         e.sounds = sounds.clean_items(e.sounds)
+        e.cuts = clean_cuts(e.cuts)
+        e.boxes = clean_boxes(e.boxes)
+        e.subs = clean_subs(e.subs)
         return e
 
     def summary(self) -> str:
         """Krátký popis do tabulky (symboly)."""
         out = []
-        if self.cut_start or self.cut_end:
+        if self.cut_start or self.cut_end or self.cuts:
             out.append("✂")
         if self.filter != "none":
             out.append("🎨")
         if self.text.strip():
             out.append("T")
+        if self.boxes:
+            out.append("▭")
+        if self.subs:
+            out.append("💬")
         if self.volume != 100:
             out.append("🔇" if self.volume == 0 else "🔊")
         if self.sounds:
@@ -111,6 +121,152 @@ class ClipEdit:
         if self.transition != "none":
             out.append("⇢")
         return " ".join(out)
+
+
+def _f(x, default=0.0) -> float:
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return default
+
+
+def clean_cuts(cuts) -> list[list[float]]:
+    """Vystřižené úseky seřazené a sloučené (překrývající se spojí)."""
+    out: list[list[float]] = []
+    for c in sorted(([max(0.0, _f(c[0])), _f(c[1])] for c in cuts or []
+                     if isinstance(c, (list, tuple)) and len(c) == 2), key=lambda c: c[0]):
+        if c[1] - c[0] < 0.04:
+            continue
+        if out and c[0] <= out[-1][1] + 0.001:
+            out[-1][1] = max(out[-1][1], c[1])
+        else:
+            out.append([round(c[0], 3), round(c[1], 3)])
+    return out
+
+
+def clean_boxes(boxes) -> list[dict]:
+    """Políčka v obraze: kind text/image, čas v originálu kapitoly, poloha a velikost jako zlomek obrazu (0–1)."""
+    out = []
+    for b in boxes or []:
+        if not isinstance(b, dict):
+            continue
+        kind = "image" if b.get("kind") == "image" else "text"
+        w = min(1.0, max(0.03, _f(b.get("w"), 0.5)))
+        h = min(1.0, max(0.03, _f(b.get("h"), 0.2)))
+        out.append({"kind": kind, "start": max(0.0, _f(b.get("start"))), "dur": max(0.2, _f(b.get("dur"), 4.0)),
+                    "text": str(b.get("text") or ""), "image": str(b.get("image") or ""),
+                    "x": min(1.0 - w, max(0.0, _f(b.get("x"), 0.25))), "y": min(1.0 - h, max(0.0, _f(b.get("y"), 0.7))),
+                    "w": w, "h": h, "bg": bool(b.get("bg", kind == "text"))})
+    return out
+
+
+def clean_subs(subs) -> list[dict]:
+    out = [{"start": max(0.0, _f(s.get("start"))), "dur": max(0.2, _f(s.get("dur"), 3.0)),
+            "text": str(s.get("text") or "").strip()} for s in subs or [] if isinstance(s, dict)]
+    return sorted((s for s in out if s["text"]), key=lambda s: s["start"])
+
+
+def text_box(e: ClipEdit) -> ClipEdit:
+    """Starý „Text v obraze“ (text, pozice, od, na) převede na políčko – nové úpravy pracují jen s políčky."""
+    if not e.text.strip():
+        return e
+    y = {"top": 0.05, "center": 0.4}.get(e.text_pos, 0.75)
+    box = {"kind": "text", "start": e.cut_start + e.text_start, "dur": e.text_dur, "text": e.text.strip(),
+           "x": 0.07, "y": y, "w": 0.86, "h": 0.2, "bg": True}
+    d = e.to_dict()
+    for k in ("text", "text_pos", "text_start", "text_dur"):
+        d.pop(k, None)
+    d["boxes"] = [box] + list(e.boxes)
+    return ClipEdit.from_dict(d)
+
+
+# ------------------------------------------------------------------ časy po střihu
+def keep_ranges(seconds: float, e: ClipEdit) -> list[tuple[float, float]]:
+    """Úseky originálu kapitoly, které zůstanou (bez oříznutého začátku, konce a vystřižených míst)."""
+    seconds = max(0.5, seconds)
+    a = min(max(0.0, e.cut_start), seconds - 0.5)
+    b = max(a + 0.5, seconds - max(0.0, e.cut_end))
+    out, cur = [], a
+    for c0, c1 in clean_cuts(e.cuts):
+        if c1 <= cur or c0 >= b:
+            continue
+        if c0 - cur >= 0.04:
+            out.append((cur, c0))
+        cur = max(cur, c1)
+    if b - cur >= 0.04:
+        out.append((cur, b))
+    return out or [(a, min(b, a + 0.5))]
+
+
+def out_time(ranges, t: float) -> float:
+    """Čas v originálu → čas v upravené kapitole (ve vystřiženém místě = jeho konec)."""
+    acc = 0.0
+    for a, b in ranges:
+        if t <= a:
+            return acc
+        if t <= b:
+            return acc + t - a
+        acc += b - a
+    return acc
+
+
+def src_time(ranges, t: float) -> float:
+    """Čas v upravené kapitole → čas v originálu."""
+    acc = 0.0
+    for a, b in ranges:
+        if t <= acc + (b - a):
+            return a + max(0.0, t - acc)
+        acc += b - a
+    return ranges[-1][1] if ranges else t
+
+
+def out_span(ranges, a: float, b: float) -> tuple[float, float] | None:
+    """Úsek originálu (od, do) → úsek v upravené kapitole; None, když z něj nic nezůstalo."""
+    oa, ob = out_time(ranges, a), out_time(ranges, b)
+    return (oa, ob) if ob - oa >= 0.05 else None
+
+
+def cut(e: ClipEdit, seconds: float, a: float, b: float) -> ClipEdit:
+    """Vystřihne úsek a–b (s v originálu): u začátku nebo konce kapitoly ořízne, jinak přidá vystřižené místo."""
+    a, b = max(0.0, min(a, b)), min(seconds, max(a, b))
+    d = e.to_dict()
+    ranges = keep_ranges(seconds, e)
+    if a <= ranges[0][0] + 0.05:
+        d["cut_start"] = max(e.cut_start, b)
+    elif b >= ranges[-1][1] - 0.05:
+        d["cut_end"] = max(e.cut_end, seconds - a)
+    else:
+        d["cuts"] = list(e.cuts) + [[a, b]]
+    n = ClipEdit.from_dict(d)
+    a0, b0 = n.cut_start, seconds - n.cut_end
+    inner = sum(max(0.0, min(y, b0) - max(x, a0)) for x, y in n.cuts)
+    if b0 - a0 - inner < 0.5:
+        raise ValueError("Z kapitoly by nic nezbylo.")
+    return n
+
+
+def uncut(e: ClipEdit, seconds: float, t: float) -> ClipEdit:
+    """Vrátí vystřižené místo (nebo oříznutý začátek či konec), ve kterém leží čas t."""
+    d = e.to_dict()
+    if t < e.cut_start:
+        d.pop("cut_start", None)
+    elif t > seconds - e.cut_end:
+        d.pop("cut_end", None)
+    else:
+        d["cuts"] = [c for c in e.cuts if not (c[0] <= t <= c[1])]
+    return ClipEdit.from_dict(d)
+
+
+def removed(seconds: float, e: ClipEdit) -> list[tuple[float, float]]:
+    """Vystřižené úseky originálu (i oříznutý začátek a konec) – pro kreslení na časové ose."""
+    out, cur = [], 0.0
+    for a, b in keep_ranges(seconds, e):
+        if a - cur > 0.001:
+            out.append((cur, a))
+        cur = b
+    if seconds - cur > 0.001:
+        out.append((cur, seconds))
+    return out
 
 
 @dataclass
@@ -216,18 +372,84 @@ def text_png(text: str, size: tuple[int, int], pos: str, path: Path) -> None:
     im.save(path)
 
 
-def _srt_for(path: Path, factor: float, start: float, end: float, offset: float) -> list[tuple[float, float, str]]:
-    """Titulky kapitoly: časy × factor (jiný jazyk má jinak dlouhou kapitolu), oříznuté na start–end a posunuté."""
+def _wrap(d, text: str, font, width: float) -> list[str]:
+    lines: list[str] = []
+    for para in text.strip().splitlines() or [""]:
+        cur = ""
+        for word in para.split():
+            test = (cur + " " + word).strip()
+            if cur and d.textlength(test, font=font) > width:
+                lines.append(cur)
+                cur = word
+            else:
+                cur = test
+        lines.append(cur)
+    return lines
+
+
+def resolve_image(image: str, base: Path | None) -> Path:
+    p = Path(image)
+    return p if p.is_absolute() or base is None else Path(base) / p
+
+
+def box_png(box: dict, size: tuple[int, int], path: Path, base: Path | None = None) -> None:
+    """Políčko přes celý obraz (průhledné PNG): text na poloprůhledném podkladu, nebo obrázek vepsaný do políčka."""
+    from PIL import Image, ImageDraw
+
+    import book_images
+
+    W, H = size
+    x, y = int(box["x"] * W), int(box["y"] * H)
+    bw, bh = max(4, int(box["w"] * W)), max(4, int(box["h"] * H))
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    if box.get("bg"):
+        d.rounded_rectangle((x, y, x + bw, y + bh), radius=max(2, min(bw, bh) // 8), fill=(0, 0, 0, 140))
+    if box.get("kind") == "image":
+        try:
+            with Image.open(resolve_image(box.get("image", ""), base)) as src:
+                pic = src.convert("RGBA")
+            k = min(bw / pic.width, bh / pic.height)
+            pic = pic.resize((max(1, int(pic.width * k)), max(1, int(pic.height * k))), Image.LANCZOS)
+            im.alpha_composite(pic, (x + (bw - pic.width) // 2, y + (bh - pic.height) // 2))
+        except OSError:
+            pass
+    elif box.get("text", "").strip():
+        fs = max(8, int(bh * 0.7))
+        while True:
+            font = book_images._font(fs)
+            lines = _wrap(d, box["text"], font, bw * 0.92)
+            lh = int(fs * 1.2)
+            if fs <= 8 or (lh * len(lines) <= bh * 0.92
+                           and max(d.textlength(ln, font=font) for ln in lines) <= bw * 0.96):
+                break
+            fs = max(8, int(fs * 0.88))
+        ty = y + (bh - lh * len(lines)) // 2
+        for i, ln in enumerate(lines):
+            tx = x + (bw - int(d.textlength(ln, font=font))) // 2
+            d.text((tx, ty + i * lh), ln, font=font, fill=(255, 255, 255, 255), stroke_width=max(1, fs // 16),
+                   stroke_fill=(0, 0, 0, 255))
+    im.save(path)
+
+
+def _srt_for(path: Path, factor: float, ranges, offset: float) -> list[tuple[float, float, str]]:
+    """Titulky kapitoly: časy × factor (jiný jazyk má jinak dlouhou kapitolu), převedené na časy po střihu."""
     srt = path.with_suffix(".srt")
     if not srt.is_file():
         return []
     out = []
     for a, b, text in media._shift_srt(srt.read_text(encoding="utf-8", errors="replace"), 0.0):
-        a, b = a * factor, b * factor
-        if b <= start or a >= end:
-            continue
-        out.append((max(a, start) - start + offset, min(b, end) - start + offset, text))
+        span = out_span(ranges, a * factor, b * factor)
+        if span:
+            out.append((span[0] + offset, span[1] + offset, text))
     return out
+
+
+def _gaps_expr(ranges) -> str:
+    """Výraz pro select/aselect: vynechá vystřižená místa mezi úseky (časy od začátku prvního úseku)."""
+    s0 = ranges[0][0]
+    parts = [f"between(t,{_num(b - s0)},{_num(a2 - s0)})" for (_a, b), (a2, _b) in zip(ranges, ranges[1:])]
+    return "+".join(parts)
 
 
 def _srt_text(entries) -> str:
@@ -249,7 +471,7 @@ def load_language(ffmpeg: str | None, folder: Path, lang: str, audio=True, subs=
 
 
 def edited_length(track: media.Track, e: ClipEdit) -> float:
-    return max(0.5, track.seconds - e.cut_start - e.cut_end)
+    return max(0.5, sum(b - a for a, b in keep_ranges(track.seconds, e)))
 
 
 # ------------------------------------------------------------------ export
@@ -285,38 +507,51 @@ def export_edited(ffmpeg: str, tracks: list[media.Track], titles: list[str], edi
             n_in += 1
             return n_in - 1
 
-        lens = [edited_length(t, e) for t, e in zip(tracks, edits)]
+        rngs = [keep_ranges(t.seconds, e) for t, e in zip(tracks, edits)]
+        lens = [max(0.5, sum(b - a for a, b in r)) for r in rngs]
         # ---------------- video a hlavní zvuk každé kapitoly
         vids, auds = [], [[] for _ in range(1 + len(langs))]
         for i, (t, e, (_w, _h, has_a)) in enumerate(zip(tracks, edits, infos)):
-            L = lens[i]
-            s0 = min(e.cut_start, max(0.0, t.seconds - 0.5))
+            L, rg = lens[i], rngs[i]
+            s0, s1 = rg[0][0], rg[-1][1]
+            gaps = _gaps_expr(rg)
+            vsel = f",select='not({gaps})',setpts=N/{FPS}/TB" if gaps else ""
+            asel = f",aselect='not({gaps})',asetpts=N/SR/TB" if gaps else ""
             k = add_input("-i", str(t.path.resolve()))
             fx = FILTERS[e.filter][1]
             graph.append(
-                f"[{k}:v]trim=start={_num(s0)}:end={_num(s0 + L)},setpts=PTS-STARTPTS,"
+                f"[{k}:v]trim=start={_num(s0)}:end={_num(s1)},setpts=PTS-STARTPTS,"
                 f"scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1,"
-                f"fps={FPS},format=yuv420p,tpad=stop_mode=clone:stop=-1,trim=end={_num(L)},setpts=PTS-STARTPTS"
+                f"fps={FPS},format=yuv420p{vsel},tpad=stop_mode=clone:stop=-1,trim=end={_num(L)},setpts=PTS-STARTPTS"
                 + (f",{fx}" if fx else "") + f"[v{i}]")
             vlabel = f"v{i}"
+            overlays = []                                   # (png, od, na) v čase upravené kapitoly
             if e.text.strip():
                 png = tmpd / f"text{i}.png"
                 text_png(e.text, (W, H), e.text_pos, png)
                 ts = min(max(0.0, e.text_start), max(0.0, L - 0.5))
-                td = max(0.5, min(e.text_dur, L - ts))
+                overlays.append((png, ts, max(0.5, min(e.text_dur, L - ts))))
+            for n, box in enumerate(e.boxes):
+                span = out_span(rg, box["start"], box["start"] + box["dur"])
+                if not span or span[1] - span[0] < 0.2:
+                    continue
+                png = tmpd / f"box{i}_{n}.png"
+                box_png(box, (W, H), png, t.path.parent)
+                overlays.append((png, span[0], span[1] - span[0]))
+            for n, (png, ts, td) in enumerate(overlays):
                 fd = min(0.4, td / 3)
                 kt = add_input("-loop", "1", "-framerate", str(FPS), "-t", _num(td), "-i", str(png))
                 graph.append(f"[{kt}:v]format=rgba,fade=t=in:st=0:d={_num(fd)}:alpha=1,"
                              f"fade=t=out:st={_num(td - fd)}:d={_num(fd)}:alpha=1,setpts=PTS-STARTPTS+{_num(ts)}/TB"
-                             f"[t{i}]")
-                graph.append(f"[v{i}][t{i}]overlay=0:0:eof_action=pass:enable='between(t,{_num(ts)},"
-                             f"{_num(ts + td)})',format=yuv420p[vt{i}]")
-                vlabel = f"vt{i}"
+                             f"[t{i}_{n}]")
+                graph.append(f"[{vlabel}][t{i}_{n}]overlay=0:0:eof_action=pass:enable='between(t,{_num(ts)},"
+                             f"{_num(ts + td)})',format=yuv420p[vt{i}_{n}]")
+                vlabel = f"vt{i}_{n}"
             vids.append(vlabel)
             vol = f",volume={_num(e.volume / 100)}" if e.volume != 100 else ""
             norm = "aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo"
             if has_a:
-                graph.append(f"[{k}:a]atrim=start={_num(s0)}:end={_num(s0 + L)},asetpts=PTS-STARTPTS,{norm}{vol},"
+                graph.append(f"[{k}:a]atrim=start={_num(s0)}:end={_num(s1)},asetpts=PTS-STARTPTS,{norm}{asel}{vol},"
                              f"apad,atrim=end={_num(L)}[a0_{i}]")
             else:
                 ks = add_input("-f", "lavfi", "-t", _num(L), "-i", "anullsrc=r=48000:cl=stereo")
@@ -333,9 +568,9 @@ def export_edited(ffmpeg: str, tracks: list[media.Track], titles: list[str], edi
                     r = lc.seconds / t.seconds
                     tempo = min(2.0, max(0.5, r))
                     kl = add_input("-i", str(lc.path.resolve()))
-                    graph.append(f"[{kl}:a]atrim=start={_num(s0 * r)}:end={_num((s0 + L) * r)},asetpts=PTS-STARTPTS,"
+                    graph.append(f"[{kl}:a]atrim=start={_num(s0 * r)}:end={_num(s1 * r)},asetpts=PTS-STARTPTS,"
                                  + (f"atempo={tempo:.4f}," if abs(tempo - 1) > 0.01 else "")
-                                 + f"{norm}{vol},apad,atrim=end={_num(L)}[{lab}]")
+                                 + f"{norm}{asel}{vol},apad,atrim=end={_num(L)}[{lab}]")
                 else:
                     ks = add_input("-f", "lavfi", "-t", _num(L), "-i", "anullsrc=r=48000:cl=stereo")
                     graph.append(f"[{ks}:a]{norm},apad,atrim=end={_num(L)}[{lab}]")
@@ -379,8 +614,12 @@ def export_edited(ffmpeg: str, tracks: list[media.Track], titles: list[str], edi
         subs: list[tuple[str, str]] = []  # (kód jazyka, text srt)
         main = []
         for i, (t, e) in enumerate(zip(tracks, edits)):
-            s0 = e.cut_start
-            main += _srt_for(t.path, 1.0, s0, s0 + lens[i], starts[i])
+            own = []
+            for sub in e.subs:
+                span = out_span(rngs[i], sub["start"], sub["start"] + sub["dur"])
+                if span:
+                    own.append((span[0] + starts[i], span[1] + starts[i], sub["text"]))
+            main += sorted(_srt_for(t.path, 1.0, rngs[i], starts[i]) + own)
         if main:
             subs.append((main_lang, _srt_text(main)))
         for lt in langs:
@@ -394,7 +633,7 @@ def export_edited(ffmpeg: str, tracks: list[media.Track], titles: list[str], edi
                 if not lc.seconds:
                     lc.seconds, lc.meta = media.probe(ffmpeg, lc.path)
                 f = (t.seconds / lc.seconds) if lc.seconds else 1.0
-                entries += _srt_for(lc.path, f, e.cut_start, e.cut_start + lens[i], starts[i])
+                entries += _srt_for(lc.path, f, rngs[i], starts[i])
             if entries:
                 subs.append((lt.lang, _srt_text(entries)))
 

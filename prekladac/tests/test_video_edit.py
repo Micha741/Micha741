@@ -178,3 +178,75 @@ def test_ai_suggests_few_sounds_with_times():
     assert items[0]["start"] == 20.0 and items[0]["dur"] == 20.0 and items[0]["loop"]
     assert items[1]["start"] == 30.0 and items[1]["dur"] == 0 and not items[1]["loop"] and items[1]["vol"] == 35
     assert sounds.suggest(Fake(), "T", [], 10) == []
+
+
+def test_cut_ranges_and_time_mapping():
+    e = ve.ClipEdit()
+    e = ve.cut(e, 10, 0, 1)                                    # u začátku → oříznutí
+    e = ve.cut(e, 10, 9.5, 10)                                 # u konce → oříznutí
+    e = ve.cut(e, 10, 4, 5)                                    # uprostřed → vystřižené místo
+    e = ve.cut(e, 10, 4.5, 6)                                  # překrývá se → sloučí
+    assert (e.cut_start, e.cut_end, e.cuts) == (1, 0.5, [[4, 6]])
+    r = ve.keep_ranges(10, e)
+    assert r == [(1, 4), (6, 9.5)] and e.summary() == "✂"
+    assert ve.out_time(r, 3) == 2 and ve.out_time(r, 5) == 3 and ve.out_time(r, 7) == 4
+    assert ve.src_time(r, 4) == 7 and ve.out_span(r, 4.2, 5.8) is None
+    assert ve.removed(10, e) == [(0, 1), (4, 6), (9.5, 10)]
+    assert ve.uncut(e, 10, 5).cuts == [] and ve.uncut(e, 10, 0.5).cut_start == 0
+    with pytest.raises(ValueError):
+        ve.cut(e, 10, 1, 9.4)
+
+
+def test_boxes_subs_and_old_text_migrate():
+    e = ve.ClipEdit.from_dict({"boxes": [{"kind": "image", "x": 0.9, "w": 0.3, "image": "a.png"}, "x"],
+                               "subs": [{"start": 2, "text": " "}, {"start": 1, "text": "Ahoj"}]})
+    assert e.boxes[0]["x"] == pytest.approx(0.7) and not e.boxes[0]["bg"] and len(e.subs) == 1
+    assert e.summary() == "▭ 💬" and ve.ClipEdit.from_dict(e.to_dict()) == e
+    old = ve.ClipEdit(cut_start=1, text="Nápis", text_pos="top", text_start=0.5, text_dur=2)
+    new = ve.text_box(old)
+    assert new.text == "" and new.boxes[0]["start"] == 1.5 and new.boxes[0]["y"] == 0.05
+
+
+def test_box_png(tmp_path):
+    from PIL import Image
+
+    pic = tmp_path / "p.png"
+    Image.new("RGB", (40, 40), (0, 255, 0)).save(pic)
+    ve.box_png({"kind": "text", "text": "Dlouhý text do malého políčka", "x": 0.1, "y": 0.1, "w": 0.4, "h": 0.2,
+                "bg": True}, (320, 180), tmp_path / "t.png")
+    im = Image.open(tmp_path / "t.png")
+    assert im.getpixel((5, 5))[3] == 0 and im.getpixel((40, 25))[3] > 0
+    ve.box_png({"kind": "image", "image": "p.png", "x": 0.5, "y": 0.5, "w": 0.25, "h": 0.25, "bg": False},
+               (320, 180), tmp_path / "i.png", tmp_path)
+    assert Image.open(tmp_path / "i.png").convert("RGBA").getpixel((200, 112))[:3] == (0, 255, 0)
+
+
+@need_ff
+def test_export_inner_cut_box_and_own_subtitle(tmp_path):
+    cz, _en = film_folders(tmp_path)
+    tracks = media.load_folder(cz, "video", FF)
+    from PIL import Image
+
+    Image.new("RGB", (40, 40), (0, 255, 0)).save(cz / "zelena.png")
+    e = ve.cut(ve.ClipEdit(), 4, 1, 2.5)                       # 4 s → 2,5 s
+    e = ve.ClipEdit.from_dict({**e.to_dict(),
+                               "boxes": [{"kind": "image", "image": "zelena.png", "start": 2.6, "dur": 1.2,
+                                          "x": 0, "y": 0, "w": 0.5, "h": 0.5, "bg": False}],
+                               "subs": [{"start": 3, "dur": 0.8, "text": "Můj titulek"}]})
+    out = ve.export_edited(FF, tracks, ["a", "b"], [e, ve.ClipEdit()], tmp_path / "c.mkv", "mkv",
+                           log=lambda m: None)
+    assert 5.3 < media.probe(FF, out)[0] < 5.8                                     # 2,5 + 3
+    srt = tmp_path / "c.srt"
+    subprocess.run([FF, "-loglevel", "error", "-y", "-i", str(out), "-map", "0:s:0", str(srt)], check=True)
+    text = srt.read_text(encoding="utf-8")
+    import re
+
+    times = {m[2]: (float(m[0].replace(",", ".")[-6:]), float(m[1].replace(",", ".")[-6:]))
+             for m in re.findall(r"(\S+) --> (\S+)\n(.+)", text)}
+    assert times["Ahoj"] == pytest.approx((0.5, 1.0), abs=0.05)                    # 0,5–2 bez vystřiženého 1–2,5
+    assert times["Můj titulek"] == pytest.approx((1.5, 2.3), abs=0.05)
+    frame = tmp_path / "f.png"
+    subprocess.run([FF, "-loglevel", "error", "-y", "-ss", "1.8", "-i", str(out), "-frames:v", "1", str(frame)],
+                   check=True)
+    im = Image.open(frame).convert("RGB")
+    assert im.getpixel((80, 45))[1] > 200 and im.getpixel((300, 160))[0] > 200     # zelené políčko, červený film

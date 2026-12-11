@@ -266,7 +266,7 @@ class MediaPanel(QtWidgets.QWidget):
         for r, t in enumerate(self.tracks[:self.table.rowCount()]):
             it = QtWidgets.QTableWidgetItem(self.editbox.edit_for(t).summary())
             it.setFlags(it.flags() & ~QtCore.Qt.ItemIsEditable)
-            it.setToolTip(tr("✂ oříznuto · 🎨 filtr · T text · 🔊 hlasitost · 🔉 zvuky na pozadí · ⇢ přechod do další"))
+            it.setToolTip(tr("✂ střih · 🎨 filtr · ▭ políčko v obraze · 💬 vlastní titulky · 🔊 hlasitost · 🔉 zvuky na pozadí · ⇢ přechod do další"))
             self.table.setItem(r, 4, it)
         self.table.blockSignals(False)
 
@@ -491,7 +491,7 @@ class MediaPanel(QtWidgets.QWidget):
         edited = (self.editbox is not None and self.use_edits.isChecked() and self.editbox.has_edits())
         if edited:
             edits, langs = self.editbox.edit_list(), list(self.editbox.langs)
-            main_lang, fade = self.editbox.main_language(), self.editbox.fade_ends.isChecked()
+            main_lang, fade = self.editbox.main_language(), self.editbox.fade_ends
             music = self.editbox.music_kw()
         mixed = self.audio and self.use_edits.isChecked() and self._has_sounds()
         if mixed:
