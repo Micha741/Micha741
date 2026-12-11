@@ -61,6 +61,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🛡 Ollama a kreslení obrázků (Stable Diffusion, FLUX) už nepoběží naráz – oba potřebují gigabajty grafické paměti a spolu se nevejdou (počítač se mohl zaseknout). Kreslení počká, až Ollama dopíše rozepsanou odpověď, a pak ji požádá, ať model z grafické karty i paměti uvolní (jinak ho drží ještě 5 minut); v záznamu je vidět „⏳ čekám…“ a „🧹 Uvolňuji grafickou kartu…“. Ollama zase počká, až se obrázek dokreslí, a model si pak sama znovu načte. Platí i pro Ollamu spuštěnou jiným programem.
 
 **1.0.219 (10. 12. 2026)**
 - ⚡ FLUX: oprava stahování dekodéru obrázku (ae.safetensors) – originál u Black Forest Labs vyžaduje přihlášení (chyba HTTP 401), program ho teď stáhne ze dvou veřejných kopií téhož souboru. Stačí znovu kliknout na 📥 Stáhnout a připravit – co je už stažené (model 6,8 GB), se znovu nestahuje.

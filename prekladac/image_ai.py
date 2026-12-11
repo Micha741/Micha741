@@ -383,11 +383,26 @@ def stop_all() -> int:
 
 def sd_generate(prompt: str, engine: str, cfg: dict | None = None, log=print, cancel=None,
                 seed: int | None = None) -> bytes:
-    """Nakreslí obrázek Stable Diffusion a vrátí PNG; průběh (načítání modelu, kroky, čas) píše do záznamu."""
+    """Nakreslí obrázek Stable Diffusion a vrátí PNG; průběh (načítání modelu, kroky, čas) píše do záznamu.
+    Ollama mezitím nesmí mít model v grafice – kreslení počká, až dopíše, a model jí uvolní (gpu_guard)."""
+    import gpu_guard
+
+    exe, model = ensure_sd(engine, cfg, log, cancel)
+    try:
+        gpu_guard.acquire("sd", log, cancel)  # Ollama a kreslení naráz se do grafiky nevejdou
+    except gpu_guard.Busy as e:
+        raise ImageError(str(e)) from e
+    try:
+        gpu_guard.free_ollama(((cfg or {}).get("engines") or {}).get("ollama", {}).get("url", ""), log)
+        return _sd_generate(exe, model, prompt, engine, log, cancel, seed)
+    finally:
+        gpu_guard.release()
+
+
+def _sd_generate(exe: Path, model: Path, prompt: str, engine: str, log, cancel, seed: int | None) -> bytes:
     import threading
     import time
 
-    exe, model = ensure_sd(engine, cfg, log, cancel)
     seed = random.randint(1, 2**31 - 1) if seed is None else seed
     log("   Stable Diffusion kreslí ({}) – načítá model, první obrázek trvá déle{}…".format(
         "grafická karta" if engine == "sd-gpu" else "jen procesor",
