@@ -266,7 +266,7 @@ class MediaPanel(QtWidgets.QWidget):
         for r, t in enumerate(self.tracks[:self.table.rowCount()]):
             it = QtWidgets.QTableWidgetItem(self.editbox.edit_for(t).summary())
             it.setFlags(it.flags() & ~QtCore.Qt.ItemIsEditable)
-            it.setToolTip(tr("✂ oříznuto · 🎨 filtr · T text · 🔊 hlasitost · 🔉 zvuky na pozadí · ⇢ přechod do další"))
+            it.setToolTip(tr("✂ střih · 🎨 filtr · ▭ políčko v obraze · 💬 vlastní titulky · 🔊 hlasitost · 🔉 zvuky na pozadí · ⇢ přechod do další"))
             self.table.setItem(r, 4, it)
         self.table.blockSignals(False)
 
