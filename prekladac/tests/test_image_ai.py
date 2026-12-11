@@ -252,6 +252,7 @@ def test_flux_command_files_and_download(tmp_path, monkeypatch):
     """⚡ FLUX.1 schnell: čtyři soubory (model, dekodér, dva textové kodéry), stáhnou se jen chybějící;
     příkaz má --diffusion-model, kodéry, 4 kroky, CFG 1 a bez negativního popisu."""
     monkeypatch.setenv("APPDATA", str(tmp_path))
+    monkeypatch.setattr(iai, "ram_gb", lambda: 32.0)                      # dost paměti → plný kodér
     cfg = {"sd_model": iai.FLUX_KEY}
     model = iai.model_path(cfg)
     assert iai.is_flux(model) and "FLUX" in iai.model_label(cfg) and not iai.model_ready(cfg)
@@ -344,3 +345,28 @@ def test_write_setting_from_book_text():
     assert "[Sníh]" in seen[0] and "[Hrad]" in seen[0] and len(seen[0]) < 16000
     with pytest.raises(iai.ImageError):
         iai.write_setting(complete, {"chapters": []})
+
+
+def test_flux_lite_text_encoder_for_small_ram(tmp_path, monkeypatch):
+    """Počítač s 12 GB paměti: úsporný textový kodér T5 (GGUF) místo plného – jinak se počítač zasekne."""
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    monkeypatch.setattr(iai, "ram_gb", lambda: 11.9)
+    cfg = {"sd_model": iai.FLUX_KEY}
+    assert iai.flux_lite(cfg) and not iai.flux_lite({**cfg, "flux_lite": False})
+    assert iai.flux_parts(iai.model_path(cfg), cfg)["t5xxl"].name == "t5xxl-Q4_0.gguf"
+    assert "úsporný" in iai.sd_status(cfg) and "asi 10 GB" in iai.sd_status(cfg)
+    got = []
+
+    def fake_download(url, dst, log, cancel, what):
+        got.append(url)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(b"x")
+
+    monkeypatch.setattr(iai, "download_file", fake_download)
+    monkeypatch.setattr(iai, "sd_exe", lambda eng: tmp_path / "sd-cli.exe")
+    exe, m = iai.ensure_sd("sd-gpu", cfg, log=lambda s: None)
+    assert any(u.endswith("t5xxl-Q4_0.gguf") for u in got) and not any("fp8" in u for u in got)
+    cmd = iai.sd_command(exe, m, "x", tmp_path / "o.png", "sd-gpu", 1, cfg=cfg)
+    assert str(iai.flux_dir() / "t5xxl-Q4_0.gguf") in cmd
+    monkeypatch.setattr(iai, "ram_gb", lambda: None)                        # nejde zjistit → plný
+    assert not iai.flux_lite(cfg)

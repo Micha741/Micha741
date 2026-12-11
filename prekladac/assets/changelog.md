@@ -61,6 +61,7 @@
 # Historie verzí
 
 **Nová verze**
+- ⚡ Úsporný FLUX pro počítače s méně než 16 GB paměti: menší textový kodér T5 (asi 2,8 GB místo 4,9 GB v paměti počítače, obrázky skoro stejné), aby se počítač při kreslení nezasekl. Na takovém počítači se zapne sám; jde přepnout v Nastavení → Součásti → Stable Diffusion („úsporný FLUX“).
 - 🛡 Ollama a kreslení obrázků (Stable Diffusion, FLUX) už nepoběží naráz – oba potřebují gigabajty grafické paměti a spolu se nevejdou (počítač se mohl zaseknout). Kreslení počká, až Ollama dopíše rozepsanou odpověď, a pak ji požádá, ať model z grafické karty i paměti uvolní (jinak ho drží ještě 5 minut); v záznamu je vidět „⏳ čekám…“ a „🧹 Uvolňuji grafickou kartu…“. Ollama zase počká, až se obrázek dokreslí, a model si pak sama znovu načte. Platí i pro Ollamu spuštěnou jiným programem.
 
 **1.0.219 (10. 12. 2026)**

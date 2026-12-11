@@ -2336,7 +2336,13 @@ def test_settings_stable_diffusion_box(qapp, monkeypatch, tmp_path):
     box.b_flux.click()                                              # ⚡ FLUX.1 schnell
     assert w.cfg["sd_model"] == image_ai.FLUX_KEY and "FLUX" in box.model_name.text()
     assert "staženo 0 ze 4" in box.status.text() and not box.b_flux.isEnabled()
+    assert not box.lite.isHidden()
+    box.lite.setChecked(True)                                       # úsporný textový kodér
+    assert w.cfg["flux_lite"] is True and "úsporný" in box.status.text()
+    box.lite.setChecked(False)
+    assert w.cfg["flux_lite"] is False and "úsporný" not in box.status.text()
     box.set_model(str(own))
+    assert box.lite.isHidden()
 
     exe = tmp_path / "sd-cli.exe"
     monkeypatch.setattr(image_ai, "sd_exe", lambda eng: exe)
