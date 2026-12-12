@@ -61,6 +61,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🤖 Komiks a obrázkový film – „Napsat popisy“ přeskočí panely a scény, které už mají obrázek nebo jakýkoli popis (v záznamu napíše kolik), takže se nic zbytečně neposílá AI. Když Gemini (nebo jiná služba) omezí požadavky (HTTP 429, denní limit), další popisy obrázků sama dopíše **Ollama v počítači**, pokud běží (vezme model z Nastavení, jinak první stažený); když neběží, hláška poradí, jak ji spustit. Ollamu jde pro popisy zvolit i rovnou v „popis píše“.
 
 **1.0.227 (11. 12. 2026)**
 - 🐞 Opraveno: uložení do Wordu (DOCX) mohlo skončit chybou „exceeded 255 char limit for property“ – Word dovolí ve vlastnostech dokumentu (název, autor, popis, klíčová slova, série) nejvýš 255 znaků a dlouhý popis knihy nebo název po překladu se do nich nevešel. Delší text se teď zkrátí na celé slovo s „…“ (v dokumentu samotném zůstane celý).

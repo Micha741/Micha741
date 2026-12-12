@@ -1909,6 +1909,10 @@ def test_film_page_draws_missing_pictures(qapp, tmp_path, monkeypatch):
             break
         QtCore.QThread.msleep(10)
     assert drawn[-1][1] == "gemini" and "Druhý odstavec" in drawn[-1][0]
+    for f in ("image", "prompt", "prompt_for", "prompt_ai"):        # 2. scéna bez obrázku i popisu
+        page.scenes[1].pop(f, None)
+    page.scenes[0].pop("image", None)                               # 1. scéna: jen vlastní popis
+    third = dict(page.scenes[2])                                    # 3. scéna: obrázek už má
     page.describe_all()                                             # 🤖 Napsat popisy celé kapitoly
     for _ in range(500):
         qapp.processEvents()
@@ -1917,8 +1921,9 @@ def test_film_page_draws_missing_pictures(qapp, tmp_path, monkeypatch):
         QtCore.QThread.msleep(10)
     # vlastní popis („dívka s lucernou“, psaný u Stable Diffusion) platí i pro Gemini a AI ho nepřepíše
     assert page.scenes[0]["prompt"] == "dívka s lucernou" and not page.scenes[0].get("prompt_ai")
-    assert all(x.get("prompt_for") == "gemini" for x in page.scenes[1:])
-    assert page.scenes[2]["prompt"].startswith("a forest")                          # hotový popis zůstal
+    assert page.scenes[1].get("prompt_for") == "gemini" and page.scenes[1].get("prompt_ai")
+    assert page.scenes[2] == third and third.get("image")                          # s obrázkem se přeskočí
+    assert "Přeskakuji 2" in page.log.toPlainText()
     page.scene_list.setCurrentRow(0)
     assert page.prompt_edit.toPlainText() == "dívka s lucernou"
     assert win.cfg["draw_engine"] == "gemini" and win.cfg["draw_style"] == "Komiks"
@@ -2500,3 +2505,30 @@ def test_story_check_dialog(qapp, tmp_path, monkeypatch):
     dlg.close()
     ed.dirty = False
     ed.close()
+
+
+def test_picture_prompts_fall_back_to_ollama(qapp, monkeypatch):
+    """Gemini omezí požadavky (HTTP 429) → další popisy obrázků napíše Ollama v počítači; bez Ollamy rada."""
+    import free_engines as fe
+    import qt_main
+
+    win = qt_main.MainWindow()
+    page = win.film_page
+    calls = []
+
+    def gemini(s, u, schema, m):
+        calls.append("gemini")
+        raise fe.RateLimited("Gemini: služba dočasně omezila počet požadavků (HTTP 429)")
+
+    monkeypatch.setattr(fe, "ollama_models", lambda url: ["gemma3:4b"])
+    monkeypatch.setattr(fe.OllamaEngine, "_complete_json",
+                        lambda self, *a, **k: (calls.append(self.model), {"prompt": "a forest"})[1])
+    fn = page._with_ollama_fallback(gemini)
+    assert fn("s", "u", {}, 100) == {"prompt": "a forest"} and fn("s", "u", {}, 100) == {"prompt": "a forest"}
+    assert calls == ["gemini", "gemma3:4b", "gemma3:4b"]                  # po přepnutí už jen Ollama
+    qapp.processEvents()
+    assert "Ollama v počítači (gemma3:4b)" in page.log.toPlainText()
+    monkeypatch.setattr(fe, "ollama_models", lambda url: (_ for _ in ()).throw(fe.EngineError("neběží")))
+    with pytest.raises(fe.RateLimited, match="Ollama"):
+        page._with_ollama_fallback(gemini)("s", "u", {}, 100)
+    win.close()
