@@ -61,6 +61,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.231 (12. 12. 2026)**
 - ❓ Nápověda – nová sekce **🎞 Média** popisuje audioknihu, obrázkový film, střih hotového filmu a komiks; v Klávesových zkratkách přibyly zkratky pro střih na časové ose (Delete, šipky, Ctrl+kolečko, Ctrl+Z, pravé tlačítko…).
 
 **1.0.229 (12. 12. 2026)**
