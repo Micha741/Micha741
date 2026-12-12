@@ -61,6 +61,9 @@
 # Historie verzí
 
 **Nová verze**
+- 🐞 Úpravy textu – pravé tlačítko na slově, které slovník nezná, už program nezamrazí: návrhy oprav se hledají na pozadí (u dlouhých slov to trvalo i 8 s), menu se otevře hned s „🔍 Hledám návrhy oprav…“ a návrhy se doplní, jakmile jsou. Hledání má časový limit a výsledky si program pamatuje, podruhé jsou okamžitě. Kontrola pravopisu při psaní na hledání nečeká.
+
+**1.0.231 (12. 12. 2026)**
 - ❓ Nápověda – nová sekce **🎞 Média** popisuje audioknihu, obrázkový film, střih hotového filmu a komiks; v Klávesových zkratkách přibyly zkratky pro střih na časové ose (Delete, šipky, Ctrl+kolečko, Ctrl+Z, pravé tlačítko…).
 
 **1.0.229 (12. 12. 2026)**

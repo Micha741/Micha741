@@ -252,6 +252,37 @@ def test_text_assist_menu_and_completion(qapp, tiny_speller):
     assert opts["complete"] is False and saved
 
 
+def test_slow_suggestions_do_not_freeze_menu(qapp, tiny_speller, monkeypatch):
+    """Hledání návrhů oprav dlouhého neznámého slova trvá i sekundy – menu se otevře hned a návrhy doplní."""
+    import time
+    from PySide6 import QtWidgets
+    from qt_textassist import TextAssist
+
+    def slow(word, limit=6, max_seconds=5.0):
+        time.sleep(1.0)
+        return ["kniha"]
+
+    monkeypatch.setattr(tiny_speller, "suggest", slow)
+    edit = QtWidgets.QTextEdit()
+    edit.setPlainText("Drak knyha přijel. ")
+    assist = TextAssist(edit, {"capitalize": False})
+    edit.show()
+    t = time.monotonic()
+    menu = assist.build_menu(edit.cursorRect(edit.document().find("knyha")).center())
+    assert time.monotonic() - t < 0.8
+    texts = [a.text() for a in menu.actions()]
+    assert "🔍 Hledám návrhy oprav…" in texts and "kniha" not in texts
+    end = time.monotonic() + 5
+    while "kniha" not in [a.text() for a in menu.actions()] and time.monotonic() < end:
+        qapp.processEvents()
+        time.sleep(0.05)
+    texts = [a.text() for a in menu.actions()]
+    assert "kniha" in texts and "🔍 Hledám návrhy oprav…" not in texts
+    assert texts.index("kniha") < texts.index("➕ Přidat do slovníku")
+    next(a for a in menu.actions() if a.text() == "kniha").trigger()
+    assert "Drak kniha přijel." in edit.toPlainText()
+
+
 def test_editor_spellcheck_does_not_mark_dirty(qapp, tiny_speller, tmp_path):
     import book_writer as bw
     from qt_editor import BookEditor

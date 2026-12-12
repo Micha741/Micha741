@@ -7,9 +7,9 @@ Kontrolu dělá knihovna spylls (čistý Python, bez DLL).
 from __future__ import annotations
 
 import bisect
-import itertools
 import re
 import threading
+import time
 from collections import Counter
 from pathlib import Path
 from typing import Callable
@@ -20,6 +20,7 @@ DICT_NAME = "cs_CZ"
 DICT_BASE_URL = "https://raw.githubusercontent.com/LibreOffice/dictionaries/master/cs_CZ/"
 WORD_RE = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)?")
 MIN_COMPLETE = 3  # od kolika napsaných písmen nabízet doplnění
+SUGGEST_SECONDS = 5.0  # nejdéle tak dlouho se hledají návrhy oprav jednoho slova
 
 
 def user_dict_path() -> Path:
@@ -60,6 +61,7 @@ class Speller:
         self.base = Path(base)
         self._dic = Dictionary.from_files(str(self.base))
         self._cache: dict[str, bool] = {}
+        self._suggested: dict[str, list[str]] = {}
         self._lock = threading.Lock()
         self.ignored: set[str] = set()
         self.user_words: set[str] = set()
@@ -88,9 +90,25 @@ class Speller:
             self._cache[word] = hit
         return hit
 
-    def suggest(self, word: str, limit: int = 6) -> list[str]:
-        with self._lock:
-            return list(itertools.islice(self._dic.suggest(word), limit))
+    def suggest(self, word: str, limit: int = 6, max_seconds: float = SUGGEST_SECONDS) -> list[str]:
+        """Návrhy oprav. U dlouhých neznámých slov je hledání ve slovníku pomalé (i 10 s), proto se
+        po `max_seconds` vrátí, co se do té doby našlo. Bez zámku – slovník se jen čte, kontrola
+        pravopisu při psaní tak nečeká, než hledání návrhů doběhne."""
+        hit = self._suggested.get(word)
+        if hit is not None:
+            return list(hit)
+        out: list[str] = []
+        end = time.monotonic() + max_seconds
+        for s in self._dic.suggest(word):
+            out.append(s)
+            if len(out) >= limit or time.monotonic() > end:
+                break
+        self._suggested[word] = out
+        return list(out)
+
+    def cached_suggestions(self, word: str) -> list[str] | None:
+        hit = self._suggested.get(word)
+        return None if hit is None else list(hit)
 
     def warm(self, text: str) -> None:
         """Předem zkontroluje všechna slova textu (ve vlákně na pozadí), ať je zvýraznění pak okamžité."""
