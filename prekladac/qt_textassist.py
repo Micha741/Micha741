@@ -8,6 +8,8 @@ Použití:  TextAssist(edit, options, save_options, extra_menu=fn)
 """
 from __future__ import annotations
 
+import threading
+
 from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtCore import Qt
 
@@ -240,19 +242,7 @@ class TextAssist(QtCore.QObject):
 
         if (sp and self.spell_on() and word and spell.WORD_RE.fullmatch(word) and not sp.check(word)
                 and not ro):
-            QtWidgets.QApplication.setOverrideCursor(Qt.WaitCursor)
-            try:
-                sugg = sp.suggest(word)
-            finally:
-                QtWidgets.QApplication.restoreOverrideCursor()
-            bold = menu.font()
-            bold.setBold(True)
-            if sugg:
-                for s in sugg:
-                    a = menu.addAction(s, lambda s=s, wc=QtGui.QTextCursor(wc): self.replace_word(wc, s))
-                    a.setFont(bold)
-            else:
-                menu.addAction("(žádné návrhy)").setEnabled(False)
+            self._add_suggestions(menu, sp, word, wc)
             menu.addAction("➕ Přidat do slovníku", lambda: (sp.add_word(word), self.rehighlight()))
             menu.addAction("Ignorovat všude", lambda: (sp.ignore(word), self.rehighlight()))
             menu.addSeparator()
@@ -297,6 +287,51 @@ class TextAssist(QtCore.QObject):
             tools.addSeparator()
             tools.addAction("Slovník se načítá…").setEnabled(False)
         return menu
+
+    SUGGEST_WAIT = 0.3  # tak dlouho menu počká na návrhy, pak se otevře hned a návrhy doplní
+
+    def _add_suggestions(self, menu: QtWidgets.QMenu, sp, word: str, wc: QtGui.QTextCursor):
+        """Návrhy oprav do menu. Hledání ve slovníku běží na pozadí – u dlouhých neznámých slov trvá
+        i několik sekund a program by zatím zamrzl. Menu se otevře hned s „Hledám návrhy…“."""
+        bold = menu.font()
+        bold.setBold(True)
+        wc = QtGui.QTextCursor(wc)
+
+        def fill(sugg, before=None):
+            for s in sugg:
+                a = QtGui.QAction(s, menu)
+                a.setFont(bold)
+                a.triggered.connect(lambda _=False, s=s: self.replace_word(wc, s))
+                menu.insertAction(before, a) if before else menu.addAction(a)
+            return bool(sugg)
+
+        sugg = sp.cached_suggestions(word)
+        if sugg is None:
+            box: dict = {}
+            th = threading.Thread(target=lambda: box.setdefault("r", sp.suggest(word)), daemon=True)
+            th.start()
+            th.join(self.SUGGEST_WAIT)
+            sugg = box.get("r")
+        if sugg is not None:
+            if not fill(sugg):
+                menu.addAction("(žádné návrhy)").setEnabled(False)
+            return
+        wait = menu.addAction("🔍 Hledám návrhy oprav…")
+        wait.setEnabled(False)
+        timer = QtCore.QTimer(menu)
+        timer.setInterval(100)
+
+        def poll():
+            if "r" not in box:
+                return
+            timer.stop()
+            if fill(box["r"], wait):
+                menu.removeAction(wait)
+            else:
+                wait.setText("(žádné návrhy)")
+
+        timer.timeout.connect(poll)
+        timer.start()
 
     def show_menu(self, pos):
         self.build_menu(pos).exec(self.edit.mapToGlobal(pos))

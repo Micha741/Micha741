@@ -30,6 +30,8 @@ def test_check_and_suggest(sp):
     assert sp.check("kniha") and sp.check("Praha") and sp.check("Kniha")
     assert not sp.check("knyha")
     assert "kniha" in sp.suggest("knyha")
+    assert "kniha" in sp.cached_suggestions("knyha") and sp.cached_suggestions("xyz") is None
+    assert sp.suggest("knyha", max_seconds=0) == sp.suggest("knyha")  # podruhé z paměti
     assert sp.check("DPH")  # zkratky velkými písmeny se nekontrolují
 
 
