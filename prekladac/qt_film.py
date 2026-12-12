@@ -229,10 +229,15 @@ class AiDraw:
         if self.busy or not self.project or not items:
             return
         kind = self._prompt_kind()
-        todo = [k for k, it in enumerate(items) if not self._prompt_of(it, kind)]  # vlastní popis se nepřepíše
+        # přeskočí, kde už je obrázek (nekreslí se) nebo jakýkoli popis (vlastní ani od AI se nepřepíše)
+        todo = [k for k, it in enumerate(items) if self._draw_missing(k) and not (it.get("prompt") or "").strip()]
+        skipped = len(items) - len(todo)
         if not todo:
-            QtWidgets.QMessageBox.information(self, tr("Popis obrázku"), tr("Všechny obrázky už popis mají."))
+            QtWidgets.QMessageBox.information(self, tr("Popis obrázku"),
+                                              tr("Všude už je obrázek nebo popis – není co psát."))
             return
+        if skipped:
+            self.append(tr("ℹ Přeskakuji {} s obrázkem nebo popisem, píšu {} popisů.").format(skipped, len(todo)))
         try:
             complete = self._ai_complete()
         except Exception as e:  # noqa: BLE001
@@ -491,8 +496,52 @@ class AiDraw:
                                         "popis obrázku (Ollama je zdarma)."))
             return bw.ClaudeBackend(key, c.get("model") or DEFAULT_MODEL, "čeština", self.append, self.cancel).complete
         eng = core.make_engine(svc, "čeština", engines.get(svc, {}), "")
-        return lambda system, user, schema, max_tokens: eng._complete_json(
+        fn = lambda system, user, schema, max_tokens: eng._complete_json(  # noqa: E731
             system, [{"text": user}], schema, max_tokens=max_tokens, temperature=0.4)
+        return fn if svc == "ollama" else self._with_ollama_fallback(fn)
+
+    def _ollama_complete(self):
+        """Ollama v počítači pro popisy obrázků – None, když neběží nebo nemá žádný model."""
+        import free_engines as fe
+
+        o = (self.win.cfg.get("engines") or {}).get("ollama") or {}
+        url = (o.get("url") or "http://localhost:11434").rstrip("/")
+        try:
+            models = fe.ollama_models(url)
+        except Exception:  # noqa: BLE001 – Ollama neběží
+            return None
+        if not models:
+            return None
+        model = o.get("model") if o.get("model") in models else models[0]
+        eng = fe.OllamaEngine("čeština", url, model)
+        fn = lambda system, user, schema, max_tokens: eng._complete_json(  # noqa: E731
+            system, [{"text": user}], schema, max_tokens=max_tokens, temperature=0.4)
+        fn.model = model
+        return fn
+
+    def _with_ollama_fallback(self, primary):
+        """Když služba omezí požadavky (Gemini HTTP 429, denní limit…), další popisy napíše Ollama v počítači."""
+        import free_engines as fe
+
+        state = {"fn": primary, "switched": False}
+
+        def call(system, user, schema, max_tokens):
+            try:
+                return state["fn"](system, user, schema, max_tokens)
+            except fe.RateLimited as e:
+                if state["switched"]:
+                    raise
+                fb = self._ollama_complete()
+                if fb is None:
+                    raise fe.RateLimited(str(e) + " " + tr("Popisy umí psát i Ollama v počítači zdarma – spusťte ji "
+                                                           "(Nastavení → Služby a klíče → Ollama) a zkuste to znovu."),
+                                         e.daily, e.model) from e
+                state.update(fn=fb, switched=True)
+                self.append("⚠ " + str(e))
+                self.append(tr("↪ Další popisy obrázků píše Ollama v počítači ({}).").format(fb.model))
+                return fb(system, user, schema, max_tokens)
+
+        return call
 
     def _confirm_downloads(self, engine: str) -> bool:
         if engine == "gemini":
