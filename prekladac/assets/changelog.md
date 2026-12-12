@@ -61,6 +61,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.229 (12. 12. 2026)**
 - 🤖 Komiks a obrázkový film – „Napsat popisy“ přeskočí panely a scény, které už mají obrázek nebo jakýkoli popis (v záznamu napíše kolik), takže se nic zbytečně neposílá AI. Když Gemini (nebo jiná služba) omezí požadavky (HTTP 429, denní limit), další popisy obrázků sama dopíše **Ollama v počítači**, pokud běží (vezme model z Nastavení, jinak první stažený); když neběží, hláška poradí, jak ji spustit. Ollamu jde pro popisy zvolit i rovnou v „popis píše“.
 
 **1.0.227 (11. 12. 2026)**
