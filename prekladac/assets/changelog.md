@@ -61,6 +61,7 @@
 # Historie verzí
 
 **Nová verze**
+- ❓ Nápověda – nová sekce **🎞 Média** popisuje audioknihu, obrázkový film, střih hotového filmu a komiks; v Klávesových zkratkách přibyly zkratky pro střih na časové ose (Delete, šipky, Ctrl+kolečko, Ctrl+Z, pravé tlačítko…).
 
 **1.0.229 (12. 12. 2026)**
 - 🤖 Komiks a obrázkový film – „Napsat popisy“ přeskočí panely a scény, které už mají obrázek nebo jakýkoli popis (v záznamu napíše kolik), takže se nic zbytečně neposílá AI. Když Gemini (nebo jiná služba) omezí požadavky (HTTP 429, denní limit), další popisy obrázků sama dopíše **Ollama v počítači**, pokud běží (vezme model z Nastavení, jinak první stažený); když neběží, hláška poradí, jak ji spustit. Ollamu jde pro popisy zvolit i rovnou v „popis píše“.

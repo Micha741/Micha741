@@ -54,12 +54,26 @@ SHORTCUTS: list[tuple[str, list[tuple[str, str]]]] = [
         ("Esc", "Ukončit celou obrazovku"),
         ("F6", "Přepnout zpět na úpravy"),
     ]),
+    ("Média – střih filmu (✂ Hotový film)", [
+        ("Tažení levým tlačítkem na časové ose", "Označit úsek"),
+        ("Delete / Backspace", "Vystřihnout označený úsek, nebo smazat vybraný titulek / políčko / zvuk"),
+        ("Pravé tlačítko na časové ose", "Vložit titulek, políčko s textem nebo obrázkem, zvuk, přechod, filtr, hlasitost"),
+        ("Pravé tlačítko na obraze", "Vložit nebo upravit políčko v obraze"),
+        ("Tažení políčka v obraze", "Posunout políčko, za roh změnit velikost"),
+        ("Dvojklik na titulek / políčko / zvuk", "Upravit"),
+        ("← / →", "Kurzor o sekundu"),
+        ("Shift+← / Shift+→", "Kurzor o jeden snímek"),
+        ("Ctrl+kolečko myši", "Přiblížit / oddálit časovou osu"),
+        ("Ctrl+Z", "Vrátit poslední úpravu"),
+        ("Esc", "Zrušit výběr"),
+    ]),
 ]
 
 ABOUT = """
 <h2>Překladač knih a dokumentů</h2>
 <p>Program pro Windows, který <b>překládá</b> knihy a dokumenty, pomáhá <b>napsat knihu</b>
-s umělou inteligencí, knihy <b>upravuje</b> a <b>čte</b> jako e-čtečka – včetně čtení nahlas.
+s umělou inteligencí, knihy <b>upravuje</b> a <b>čte</b> jako e-čtečka – včetně čtení nahlas –
+a dělá z nich <b>audioknihy, obrázkové filmy a komiksy</b>.
 Klíče ke službám se ukládají šifrovaně (Windows DPAPI) a nikam se neposílají.</p>
 
 <h3>🌍 Překlad</h3>
@@ -92,6 +106,28 @@ označování 4 barvami s poznámkou, překlad odstavce a slova se Slovníčkem.
 hlasy Azure a Google (s klíčem). Kliknutím do textu určíte, odkud číst.</li>
 <li><b>Hledat knihy</b> – Project Gutenberg a Google Books přímo v programu, obchody a knihovny v prohlížeči.</li>
 <li>Karta <b>Vzhled</b>: barvy Den / Sépie / Noc, písmo, řádkování, okraje, celá obrazovka (F11).</li>
+</ul>
+
+<h3>🎞 Média</h3>
+<ul>
+<li><b>🎧 Audiokniha</b> – kniha otevřená v okně knihy se namluví po kapitolách (vypravěč a postavy
+různými hlasy, kvalita, MP3). Hotovou audioknihu jde otevřít a upravit: pořadí a názvy kapitol, odebrání,
+obálka, namluvit kapitolu znovu, zvuky na pozadí (AI navrhne místa) a uložit jako jiný formát
+(MP3, M4B s kapitolami…). Audioknihu bez textu umí program přepsat zpět na text.</li>
+<li><b>🎬 Obrázkový film</b> – z knihy se navrhnou scény, ke každé AI napíše popis obrázku
+(<b>🤖 Napsat popisy</b> přeskočí scény, které už obrázek nebo popis mají; když Gemini nebo jiná služba
+narazí na limit, popisy dopíše Ollama v počítači) a obrázky se nakreslí – Stable Diffusion nebo FLUX
+ve vašem počítači, případně Gemini. Styl a <b>prostředí příběhu</b> drží obrázky jednotné. Film jde
+udělat i z vlastních fotek; k obrazu se přidá namluvená audiokniha.</li>
+<li><b>✂ Hotový film</b> – střih na časové ose: tažením myší označíte úsek a <b>Delete</b> ho vystřihne.
+<b>Pravým tlačítkem</b> vložíte titulky, políčko s textem nebo obrázkem do obrazu (myší ho posunete
+a zvětšíte), zvuky, přechod do další kapitoly, filtr a hlasitost. Tlačítko <b>⤢ Celý film</b> nabídne
+hudbu na pozadí, ztlumení hudby při řeči, plynulý začátek a konec a jazykové stopy. Úpravy jde vracet
+(<b>↶ Zpět</b>, Ctrl+Z), osu přibližovat a výsledek si prohlédnout v <b>▶ Náhled úprav</b>. Uložit jde
+jako jeden soubor s kapitolami, s titulky v obraze, v jiném rozlišení…</li>
+<li><b>💬 Komiks</b> – AI napíše scénář kapitoly (panely, vypravěč v rámečku, repliky v bublinách),
+nebo text rozdělí program sám bez AI. Obrázky panelů se nakreslí stejně jako u filmu nebo se vloží
+vlastní fotky. Uložit jako PDF, CBZ nebo obrázky; z komiksu jde udělat i film.</li>
 </ul>
 
 <h3>⚙️ Nastavení</h3>
