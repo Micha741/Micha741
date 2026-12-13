@@ -1081,6 +1081,8 @@
  "ℹ Přeskakuji {} s obrázkem nebo popisem, píšu {} popisů.": "ℹ Überspringe {} mit Bild oder Beschreibung, schreibe {} Beschreibungen.",
  "Popisy umí psát i Ollama v počítači zdarma – spusťte ji (Nastavení → Služby a klíče → Ollama) a zkuste to znovu.": "Die Beschreibungen kann auch Ollama auf Ihrem Computer kostenlos schreiben – starten Sie sie (Einstellungen → Dienste und Schlüssel → Ollama) und versuchen Sie es erneut.",
  "↪ Další popisy obrázků píše Ollama v počítači ({}).": "↪ Weitere Bildbeschreibungen schreibt Ollama auf Ihrem Computer ({}).",
+ "ℹ Text kapitoly {} se od scén změnil – scény s popisy a obrázky zůstaly. Nové rozdělení podle textu: ↺ Navrhnout znovu.": "ℹ Der Text von Kapitel {} hat sich seit den Szenen geändert – die Szenen mit Beschreibungen und Bildern bleiben erhalten. Neu nach dem Text aufteilen: ↺ Neu vorschlagen.",
+ "ℹ Text kapitoly {} se od scénáře změnil – panely s replikami, popisy a obrázky zůstaly. Nové rozdělení podle textu: ✂ Rozdělit bez AI nebo 🤖 Scénář pomocí AI.": "ℹ Der Text von Kapitel {} hat sich seit dem Drehbuch geändert – die Panels mit Sprechtexten, Beschreibungen und Bildern bleiben erhalten. Neu nach dem Text aufteilen: ✂ Ohne KI aufteilen oder 🤖 Drehbuch mit KI.",
  "◀ Předchozí": "◀ Zurück",
  "Další ▶": "Weiter ▶",
  "↶ Zpět": "↶ Rückgängig",

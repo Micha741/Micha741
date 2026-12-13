@@ -1081,6 +1081,8 @@
  "ℹ Přeskakuji {} s obrázkem nebo popisem, píšu {} popisů.": "ℹ Skipping {} with a picture or description, writing {} descriptions.",
  "Popisy umí psát i Ollama v počítači zdarma – spusťte ji (Nastavení → Služby a klíče → Ollama) a zkuste to znovu.": "Ollama on your computer can write the descriptions for free too – start it (Settings → Services and keys → Ollama) and try again.",
  "↪ Další popisy obrázků píše Ollama v počítači ({}).": "↪ Further picture descriptions are written by Ollama on your computer ({}).",
+ "ℹ Text kapitoly {} se od scén změnil – scény s popisy a obrázky zůstaly. Nové rozdělení podle textu: ↺ Navrhnout znovu.": "ℹ The text of chapter {} has changed since the scenes were made – the scenes with their descriptions and pictures were kept. To split by the new text: ↺ Suggest again.",
+ "ℹ Text kapitoly {} se od scénáře změnil – panely s replikami, popisy a obrázky zůstaly. Nové rozdělení podle textu: ✂ Rozdělit bez AI nebo 🤖 Scénář pomocí AI.": "ℹ The text of chapter {} has changed since the script was made – the panels with their lines, descriptions and pictures were kept. To split by the new text: ✂ Split without AI or 🤖 Script with AI.",
  "◀ Předchozí": "◀ Previous",
  "Další ▶": "Next ▶",
  "↶ Zpět": "↶ Undo",

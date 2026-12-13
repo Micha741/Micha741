@@ -66,6 +66,26 @@ def text_hash(paras: list[str]) -> str:
     return hashlib.sha1("\n\n".join(paras).encode("utf-8")).hexdigest()[:16]
 
 
+def saved_entry(store: dict, ci: int, hashes: list[str], key: str) -> tuple[dict | None, bool]:
+    """Uložená práce ke kapitole ci (scénář komiksu, scény filmu): (záznam, text_se_změnil).
+
+    Záznam se pozná podle otisku textu kapitoly. Když se kapitola jen posunula (nová kapitola před ní),
+    najde se pod jiným číslem. Když se text kapitoly upravil, ruční práce (popisy obrázků, repliky,
+    obrázky) se nezahodí – vrátí se se značkou, že text kapitoly je mezitím jiný. Záznam, jehož text
+    patří jiné kapitole knihy, se nevezme.
+    """
+    h = hashes[ci]
+    own = store.get(str(ci))
+    if own and own.get("hash") == h and own.get(key):
+        return own, False
+    for v in store.values():
+        if isinstance(v, dict) and v.get("hash") == h and v.get(key):
+            return v, False
+    if own and own.get(key) and own.get("hash") not in set(hashes):
+        return own, True
+    return None, False
+
+
 # ------------------------------------------------------------------ postavy a pohlaví
 def _stem(name: str) -> str:
     """Kmen jména pro české pády (Marie → Mari, Petr → Petr, Babička → Babičk)."""

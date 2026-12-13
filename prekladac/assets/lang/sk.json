@@ -1081,6 +1081,8 @@
  "ℹ Přeskakuji {} s obrázkem nebo popisem, píšu {} popisů.": "ℹ Preskakujem {} s obrázkom alebo popisom, píšem {} popisov.",
  "Popisy umí psát i Ollama v počítači zdarma – spusťte ji (Nastavení → Služby a klíče → Ollama) a zkuste to znovu.": "Popisy vie písať aj Ollama v počítači zadarmo – spustite ju (Nastavenia → Služby a kľúče → Ollama) a skúste to znova.",
  "↪ Další popisy obrázků píše Ollama v počítači ({}).": "↪ Ďalšie popisy obrázkov píše Ollama v počítači ({}).",
+ "ℹ Text kapitoly {} se od scén změnil – scény s popisy a obrázky zůstaly. Nové rozdělení podle textu: ↺ Navrhnout znovu.": "ℹ Text kapitoly {} sa od scén zmenil – scény s popismi a obrázkami zostali. Nové rozdelenie podľa textu: ↺ Navrhnúť znova.",
+ "ℹ Text kapitoly {} se od scénáře změnil – panely s replikami, popisy a obrázky zůstaly. Nové rozdělení podle textu: ✂ Rozdělit bez AI nebo 🤖 Scénář pomocí AI.": "ℹ Text kapitoly {} sa od scenára zmenil – panely s replikami, popismi a obrázkami zostali. Nové rozdelenie podľa textu: ✂ Rozdeliť bez AI alebo 🤖 Scenár pomocou AI.",
  "◀ Předchozí": "◀ Predchádzajúca",
  "Další ▶": "Ďalšia ▶",
  "↶ Zpět": "↶ Späť",

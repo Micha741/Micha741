@@ -90,13 +90,31 @@ def default_scenes(paras: list[str], images: list[tuple[int, str]], cover: str |
     return scenes or [{"start": 0, "image": cover}]
 
 
+def _saved(project: dict, ci: int) -> tuple[dict | None, bool]:
+    store = (project.get("film") or {}).get("scenes") or {}
+    if not store:
+        return None, False
+    hashes = [cs.text_hash(paras) for _t, paras in ab.chapter_texts(project)]
+    return cs.saved_entry(store, ci, hashes, "list")
+
+
 def scenes_for(project: dict, ci: int) -> list[dict]:
-    """Uložené scény kapitoly; když se text kapitoly změnil, navrhnou se znovu."""
+    """Uložené scény kapitoly; když chybí, navrhnou se podle obrázků v textu. Po úpravě textu kapitoly
+    scény zůstanou (s popisy a obrázky) – jen ty, které by začínaly za koncem textu, se vynechají."""
     _t, paras, images = chapter_items(project, ci)
-    saved = ((project.get("film") or {}).get("scenes") or {}).get(str(ci))
-    if saved and saved.get("hash") == cs.text_hash(paras) and saved.get("list"):
-        return [dict(s) for s in saved["list"]]
+    saved, stale = _saved(project, ci)
+    if saved:
+        scenes = [dict(s) for s in saved["list"]]
+        if stale:
+            scenes = [s for s in scenes if s.get("start", 0) < max(1, len(paras))]
+        if scenes:
+            return scenes
     return default_scenes(paras, images, project.get("cover"))
+
+
+def scenes_outdated(project: dict, ci: int) -> bool:
+    """True, když se text kapitoly od uložených scén změnil (scény zůstaly, jak byly)."""
+    return _saved(project, ci)[1]
 
 
 def scene_text(project: dict, ci: int, scenes: list[dict], k: int) -> str:

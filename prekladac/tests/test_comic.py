@@ -40,7 +40,15 @@ def test_saved_script_until_text_changes():
     comic.save_panels(p, 0, [{"caption": "Můj panel", "bubbles": [], "image": a}])
     assert comic.panels_for(p, 0)[0]["caption"] == "Můj panel"
     assert a in book_images.used_names(p)                         # obrázek komiksu se nesmaže
+    assert not comic.script_outdated(p, 0)
+    # úprava textu kapitoly v okně knihy: ručně psaný scénář zůstane, jen se ukáže upozornění
     p["chapters"][0]["text"] += "\n\nNový odstavec."
+    assert comic.panels_for(p, 0)[0]["caption"] == "Můj panel" and comic.script_outdated(p, 0)
+    # nová kapitola před ní: scénář se najde pod novým číslem, nová kapitola dostane vlastní panely
+    comic.save_panels(p, 0, [{"caption": "Můj panel", "bubbles": [], "image": a, "prompt": "drak na kopci"}])
+    p["chapters"].insert(0, {"text": "Úplně jiný začátek knihy.", "html": ""})
+    p["outline"]["chapters"].insert(0, {"title": "Prolog"})
+    assert comic.panels_for(p, 1)[0]["prompt"] == "drak na kopci" and not comic.script_outdated(p, 1)
     assert comic.panels_for(p, 0)[0]["caption"] != "Můj panel"
 
 

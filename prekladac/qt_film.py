@@ -1143,6 +1143,9 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         self.scenes = film.scenes_for(self.project, ci)
         self.fill_scenes()
         self._undo_reset()
+        if film.scenes_outdated(self.project, ci):
+            self.append(tr("ℹ Text kapitoly {} se od scén změnil – scény s popisy a obrázky zůstaly. Nové "
+                           "rozdělení podle textu: ↺ Navrhnout znovu.").format(ci + 1))
 
     def _thumb(self, name: str | None) -> QtGui.QIcon:
         title = ""
