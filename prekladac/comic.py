@@ -154,13 +154,27 @@ def chapter_paras(project: dict, ci: int) -> tuple[str, list[str]]:
     return ab.chapter_texts(project)[ci]
 
 
+def _saved(project: dict, ci: int) -> tuple[dict | None, bool]:
+    store = (project.get("comic") or {}).get("chapters") or {}
+    if not store:
+        return None, False
+    hashes = [cs.text_hash(paras) for _t, paras in ab.chapter_texts(project)]
+    return cs.saved_entry(store, ci, hashes, "panels")
+
+
 def panels_for(project: dict, ci: int) -> list[dict]:
-    """Uložený scénář kapitoly; když chybí nebo se text změnil, rozdělí text bez AI."""
-    _t, paras = chapter_paras(project, ci)
-    saved = ((project.get("comic") or {}).get("chapters") or {}).get(str(ci))
-    if saved and saved.get("hash") == cs.text_hash(paras) and saved.get("panels"):
+    """Uložený scénář kapitoly; když chybí, rozdělí text bez AI. Po úpravě textu kapitoly zůstane
+    uložený scénář (ručně psané repliky a popisy obrázků se nesmažou) – znovu ho rozdělí až uživatel."""
+    saved, _stale = _saved(project, ci)
+    if saved:
         return [dict(p) for p in saved["panels"]]
+    _t, paras = chapter_paras(project, ci)
     return auto_panels(paras, cs.state(project)["chars"])
+
+
+def script_outdated(project: dict, ci: int) -> bool:
+    """True, když se text kapitoly od uloženého scénáře změnil (scénář zůstal, jak byl)."""
+    return _saved(project, ci)[1]
 
 
 def save_panels(project: dict, ci: int, panels: list[dict]) -> None:

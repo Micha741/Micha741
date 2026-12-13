@@ -225,6 +225,10 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         self.panels = comic.panels_for(self.project, ci)
         self.fill()
         self._undo_reset()
+        if comic.script_outdated(self.project, ci):
+            self.append(tr("ℹ Text kapitoly {} se od scénáře změnil – panely s replikami, popisy a obrázky "
+                           "zůstaly. Nové rozdělení podle textu: ✂ Rozdělit bez AI nebo 🤖 Scénář pomocí AI.")
+                        .format(ci + 1))
 
     def _thumb(self, name: str | None) -> QtGui.QIcon:
         if name not in self._thumbs:
@@ -288,7 +292,8 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
     def auto_script(self):
         if self.ci < 0 or not self.project:
             return
-        if any(p.get("image") for p in self.panels) and QtWidgets.QMessageBox.question(
+        if any(p.get("image") or (p.get("prompt") or "").strip() for p in self.panels) and \
+                QtWidgets.QMessageBox.question(
                 self, tr("Komiks"), tr("Rozdělit kapitolu znovu? Současné panely i jejich obrázky se nahradí.")) \
                 != QtWidgets.QMessageBox.Yes:
             return

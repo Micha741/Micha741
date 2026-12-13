@@ -61,6 +61,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🐞 Komiks a obrázkový film – po úpravě textu kapitoly v okně knihy se už nesmažou rozpracované panely a scény (ručně psané popisy obrázků, repliky, vybrané obrázky). Dřív je program při jiném textu kapitoly zahodil a rozdělil kapitolu znovu bez AI. Teď zůstanou a v záznamu se jen ukáže, že se text kapitoly změnil – nové rozdělení jde tlačítkem ✂ Rozdělit bez AI / 🤖 Scénář pomocí AI (komiks) nebo ↺ Navrhnout znovu (film). Když se před kapitolu vloží nová kapitola, scénář se najde i pod novým číslem.
 
 **1.0.233 (12. 12. 2026)**
 - 🐞 Úpravy textu – pravé tlačítko na slově, které slovník nezná, už program nezamrazí: návrhy oprav se hledají na pozadí (u dlouhých slov to trvalo i 8 s), menu se otevře hned s „🔍 Hledám návrhy oprav…“ a návrhy se doplní, jakmile jsou. Hledání má časový limit a výsledky si program pamatuje, podruhé jsou okamžitě. Kontrola pravopisu při psaní na hledání nečeká.

@@ -51,8 +51,12 @@ def test_scenes_follow_images_in_text():
     assert film.scenes_for(p, 0)[0] == {"start": 0, "image": b}
     film.save_scenes(p, 0, [{"start": 2, "image": None}, {"start": 0, "image": a}])
     assert film.scenes_for(p, 0) == [{"start": 0, "image": a}, {"start": 2, "image": None}]
-    p["chapters"][0]["text"] += "\n\nNový odstavec."                  # jiný text → scény znovu podle obrázků
-    assert film.scenes_for(p, 0)[1] == {"start": 1, "image": a}
+    assert not film.scenes_outdated(p, 0)
+    p["chapters"][0]["text"] += "\n\nNový odstavec."                  # upravený text → scény zůstanou
+    assert film.scenes_for(p, 0) == [{"start": 0, "image": a}, {"start": 2, "image": None}]
+    assert film.scenes_outdated(p, 0)
+    p["chapters"][0]["text"] = "Jen jeden odstavec."                  # scéna za koncem textu se vynechá
+    assert film.scenes_for(p, 0) == [{"start": 0, "image": a}]
 
 
 def test_image_at_end_of_paragraph_belongs_to_next():
