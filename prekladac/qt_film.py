@@ -86,11 +86,13 @@ class AiDraw:
         self.b_draw.setToolTip(tr("Nakreslí obrázek (znovu = jiný obrázek)"))
         self.b_draw.clicked.connect(lambda: self.draw_items(all_missing=False))
         self.b_draw_all = QtWidgets.QPushButton(tr("🖌 Nakreslit chybějící"))
-        self.b_draw_all.setToolTip(tr("Nakreslí obrázky všude v kapitole, kde chybí vlastní obrázek"))
+        self.b_draw_all.setToolTip(tr("Nakreslí obrázky všude, kde chybí vlastní obrázek – v této kapitole, nebo v kapitolách od–do "
+                                      "(pokračuje sama další kapitolou)"))
         self.b_draw_all.clicked.connect(lambda: self.draw_items(all_missing=True))
         self.b_describe = QtWidgets.QPushButton(tr("🤖 Napsat popisy"))
-        self.b_describe.setToolTip(tr("AI napíše popis obrázku ke všem scénám / panelům kapitoly, které ho ještě "
-                                      "nemají – uvidíte ho, můžete upravit a pak jen kreslit"))
+        self.b_describe.setToolTip(tr("AI napíše popis obrázku ke všem scénám / panelům, které ho ještě nemají – "
+                                      "v této kapitole, nebo v kapitolách od–do. Uvidíte ho, můžete upravit a pak "
+                                      "jen kreslit"))
         self.b_describe.clicked.connect(self.describe_all)
         self.b_test = QtWidgets.QPushButton(tr("🧪 Vyzkoušet"))
         self.b_test.setToolTip(tr("Nakreslí jeden zkušební obrázek zvolenou cestou (do knihy se nedá) a ukáže, "
@@ -224,14 +226,19 @@ class AiDraw:
             self._show_prompt(k)
 
     def describe_all(self):
-        """Popisy obrázků pro celou kapitolu (jen kde chybí) – napíše je AI zvolená v „popis píše“."""
-        items = self._draw_items()
-        if self.busy or not self.project or not items:
+        """Popisy obrázků (jen kde chybí) – v této kapitole, nebo v kapitolách od–do. Píše je AI zvolená
+        v „popis píše“."""
+        if self.busy or not self.project or not self._draw_items():
+            return
+        chapters = self._ask_chapters(tr("🤖 Napsat popisy"))
+        if not chapters:
             return
         kind = self._prompt_kind()
         # přeskočí, kde už je obrázek (nekreslí se) nebo jakýkoli popis (vlastní ani od AI se nepřepíše)
-        todo = [k for k, it in enumerate(items) if self._draw_missing(k) and not (it.get("prompt") or "").strip()]
-        skipped = len(items) - len(todo)
+        todo, lists = self._chapter_jobs(chapters, lambda items, k: self._missing_of(items, k)
+                                         and not (items[k].get("prompt") or "").strip())
+        total = sum(len(v) for v in lists.values())
+        skipped = total - len(todo)
         if not todo:
             QtWidgets.QMessageBox.information(self, tr("Popis obrázku"),
                                               tr("Všude už je obrázek nebo popis – není co psát."))
@@ -246,18 +253,21 @@ class AiDraw:
         cfg = self.win.cfg
         cfg["draw_prompt_service"] = self.prompt_service.currentData()
         self.win.save_cfg()
-        proj, key, style = self.project, self._draw_key(), self.style.currentText()
-        texts = {k: self._draw_text(k) for k in todo}
-        ctxs = {k: self._draw_context(k) for k in todo}
+        proj, style = self.project, self.style.currentText()
+        texts = {(ci, k): self._text_of(ci, lists[ci], k) for ci, k in todo}
+        ctxs = {(ci, k): self._context_of(ci, lists[ci], k) for ci, k in todo}
+        many = len(chapters) > 1
         self._busy(True)
 
         def work():
-            for n, k in enumerate(todo, 1):
+            for n, (ci, k) in enumerate(todo, 1):
                 if self.cancel.is_set():
                     raise iai.ImageError(tr("Zastaveno."))
-                self.append(tr("🤖 Popis {} {} ({} z {})…").format(tr(self.DRAW_WHAT), k + 1, n, len(todo)))
-                prompt = iai.scene_prompt(complete, texts[k], proj, style, ctxs[k])
-                bridge().later(lambda k=k, prompt=prompt: self._described(key, k, prompt, kind))
+                self.append(self._chapter_prefix(ci, many) + tr("🤖 Popis {} {} ({} z {})…").format(
+                    tr(self.DRAW_WHAT), k + 1, n, len(todo)))
+                prompt = iai.scene_prompt(complete, texts[ci, k], proj, style, ctxs[ci, k])
+                bridge().later(lambda ci=ci, k=k, prompt=prompt: self._update_item(
+                    proj, ci, lists[ci], k, {"prompt": prompt, "prompt_for": kind, "prompt_ai": True}))
                 bridge().later(lambda n=n: self.bar.setValue(int(n / len(todo) * 1000)))
 
         def done(_res, err):
@@ -267,13 +277,95 @@ class AiDraw:
 
         run_bg(work, done, owner=self)
 
-    def _described(self, key, k: int, prompt: str, kind: str):
-        items = self._draw_items()
-        if key != self._draw_key() or k >= len(items):
+    # ------------------------------------------------------------ víc kapitol najednou
+    def _ask_chapters(self, title: str) -> list[int] | None:
+        """Jen tato kapitola, nebo kapitoly od–do (kreslení a popisy pokračují samy další kapitolou)."""
+        n = len(self.project.get("chapters") or [])
+        if n <= 1 or self.ci < 0:
+            return [self.ci]
+        d = QtWidgets.QDialog(self)
+        d.setWindowTitle(title)
+        lay = QtWidgets.QVBoxLayout(d)
+        r_one = QtWidgets.QRadioButton(tr("Jen tato kapitola ({})").format(self.ci + 1))
+        r_range = QtWidgets.QRadioButton(tr("Kapitoly od:"))
+        group = QtWidgets.QButtonGroup(d)
+        group.addButton(r_one)
+        group.addButton(r_range)
+        r_one.setChecked(True)
+        lay.addWidget(r_one)
+        row = QtWidgets.QHBoxLayout()
+        a, b = QtWidgets.QSpinBox(), QtWidgets.QSpinBox()
+        for w in (a, b):
+            w.setRange(1, n)
+            w.valueChanged.connect(lambda _v: r_range.setChecked(True))
+        a.setValue(self.ci + 1)
+        b.setValue(n)
+        r_one.setChecked(True)
+        row.addWidget(r_range)
+        row.addWidget(a)
+        row.addWidget(QtWidgets.QLabel(tr("do")))
+        row.addWidget(b)
+        row.addStretch(1)
+        lay.addLayout(row)
+        lay.addWidget(label(tr("Program jde kapitolu po kapitole a přeskočí, co už je hotové – po zastavení stačí "
+                               "spustit znovu a pokračuje, kde skončil."), "Hint"))
+        bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        bb.accepted.connect(d.accept)
+        bb.rejected.connect(d.reject)
+        lay.addWidget(bb)
+        self._chapters_dialog = d  # pro testy
+        self._chapters_widgets = (r_one, r_range, a, b)
+        if d.exec() != QtWidgets.QDialog.Accepted:
+            return None
+        if r_one.isChecked():
+            return [self.ci]
+        lo, hi = sorted((a.value(), b.value()))
+        return list(range(lo - 1, hi))
+
+    def _chapter_jobs(self, chapters: list[int], want) -> tuple[list[tuple[int, int]], dict[int, list[dict]]]:
+        """[(kapitola, položka)] k udělání a seznamy scén / panelů těch kapitol (otevřená kapitola = živý seznam)."""
+        jobs, lists = [], {}
+        for ci in chapters:
+            items = self._draw_items() if ci == self.ci else self._items_of(ci)
+            lists[ci] = items
+            jobs += [(ci, k) for k in range(len(items)) if want(items, k)]
+        return jobs, lists
+
+    def _chapter_prefix(self, ci: int, many: bool) -> str:
+        return tr("Kapitola {} – ").format(ci + 1) if many else ""
+
+    def _update_item(self, proj, ci: int, items: list[dict], k: int, upd: dict, drop=()):
+        """Hotový popis / obrázek do scény / panelu – v otevřené kapitole i v ostatních (uloží se do knihy)."""
+        if proj is not self.project:
             return
-        items[k].update(prompt=prompt, prompt_for=kind, prompt_ai=True)
-        cur = self._draw_current()
-        self._draw_save(cur if cur >= 0 else k)
+        if ci == self.ci:
+            items = self._draw_items()
+        if k >= len(items):
+            return
+        items[k].update(upd)
+        for f in drop:
+            items[k].pop(f, None)
+        if ci == self.ci:
+            cur = self._draw_current()
+            self._draw_save(cur if cur >= 0 else k)
+        else:
+            self._store_of(ci, items)
+
+    # háčky stránky pro libovolnou kapitolu (výchozí = jen otevřená kapitola)
+    def _items_of(self, ci: int) -> list[dict]:
+        return self._draw_items()
+
+    def _text_of(self, ci: int, items: list[dict], k: int) -> str:
+        return self._draw_text(k)
+
+    def _context_of(self, ci: int, items: list[dict], k: int) -> str:
+        return self._draw_context(k)
+
+    def _missing_of(self, items: list[dict], k: int) -> bool:
+        return self._draw_missing(k)
+
+    def _store_of(self, ci: int, items: list[dict]) -> None:
+        self._draw_save(k=0)
 
     def _prompt_kind(self) -> str:
         return "gemini" if self.draw_engine.currentData() == "gemini" else "sd"
@@ -563,16 +655,19 @@ class AiDraw:
             ", ".join(need))) == QtWidgets.QMessageBox.Yes
 
     def draw_items(self, all_missing: bool):
-        items = self._draw_items()
-        if self.busy or not self.project or not items:
+        if self.busy or not self.project or not self._draw_items():
             return
         if all_missing:
-            todo = [k for k in range(len(items)) if self._draw_missing(k)]
+            chapters = self._ask_chapters(tr("🖌 Nakreslit chybějící"))
+            if not chapters:
+                return
+            todo, lists = self._chapter_jobs(chapters, self._missing_of)
             if not todo:
                 QtWidgets.QMessageBox.information(self, tr("Kreslit AI"), tr("Všude už je vlastní obrázek."))
                 return
         else:
-            todo = [max(0, self._draw_current())]
+            chapters = [self.ci]
+            todo, lists = [(self.ci, max(0, self._draw_current()))], {self.ci: self._draw_items()}
         engine, style, kind = self.draw_engine.currentData(), self.style.currentText(), self._prompt_kind()
         cfg = self.win.cfg
         cfg["draw_engine"], cfg["draw_style"] = engine, style
@@ -580,43 +675,51 @@ class AiDraw:
         self.win.save_cfg()
         if not self._confirm_downloads(engine):
             return
-        def ready(k):  # hotové zadání od AI pro tento způsob kreslení – kreslí se rovnou
-            return bool(self._prompt_of(items[k], kind)) and iai.is_ai_prompt(items[k])
 
-        def own(k):  # vlastní popis = přání čtenáře (platí pro Stable Diffusion i Gemini)
-            return bool(self._prompt_of(items[k], kind)) and not iai.is_ai_prompt(items[k])
+        def item(j):
+            ci, k = j
+            return lists[ci][k]
+
+        def ready(j):  # hotové zadání od AI pro tento způsob kreslení – kreslí se rovnou
+            return bool(self._prompt_of(item(j), kind)) and iai.is_ai_prompt(item(j))
+
+        def own(j):  # vlastní popis = přání čtenáře (platí pro Stable Diffusion i Gemini)
+            return bool(self._prompt_of(item(j), kind)) and not iai.is_ai_prompt(item(j))
 
         complete = None
-        if kind == "sd" and not all(ready(k) for k in todo):
+        if kind == "sd" and not all(ready(j) for j in todo):
             try:
                 complete = self._ai_complete()
             except Exception as e:  # noqa: BLE001
-                if not all(ready(k) or own(k) for k in todo):
+                if not all(ready(j) or own(j) for j in todo):
                     QtWidgets.QMessageBox.warning(self, tr("Kreslit AI"), str(e))
                     return
                 # bez AI pro popisy se kreslí jen podle vlastního popisu
-        proj, key = self.project, self._draw_key()
-        texts = {k: self._draw_text(k) for k in todo}
-        ctxs = {k: self._draw_context(k) for k in todo}
+        proj = self.project
+        texts = {(ci, k): self._text_of(ci, lists[ci], k) for ci, k in todo}
+        ctxs = {(ci, k): self._context_of(ci, lists[ci], k) for ci, k in todo}
+        wishes = {j: (item(j).get("prompt") if own(j) else "") for j in todo}
+        readies = {j: (item(j).get("prompt") if ready(j) else "") for j in todo}
+        many = len(chapters) > 1
         self._busy(True)
 
         def work():
-            for n, k in enumerate(todo, 1):
+            for n, (ci, k) in enumerate(todo, 1):
                 if self.cancel.is_set():
                     raise iai.ImageError(tr("Zastaveno."))
-                self.append(tr("🖌 {} {} ({} z {})…").format(tr(self.DRAW_WHAT).capitalize(), k + 1, n, len(todo)))
-                prompt = items[k].get("prompt") if ready(k) else ""
-                wish = items[k].get("prompt") if own(k) else ""
+                self.append(self._chapter_prefix(ci, many) + tr("🖌 {} {} ({} z {})…").format(
+                    tr(self.DRAW_WHAT).capitalize(), k + 1, n, len(todo)))
+                prompt, wish = readies[ci, k], wishes[ci, k]
                 if not prompt and kind == "sd" and wish and complete is None:
                     prompt = wish
                 elif not prompt:
                     if wish:
                         self.append(tr("   🤖 popis podle vašeho přání a děje z knihy…"))
                     if kind == "gemini":
-                        prompt = iai.gemini_scene_prompt(texts[k], proj, style, ctxs[k], wish)
+                        prompt = iai.gemini_scene_prompt(texts[ci, k], proj, style, ctxs[ci, k], wish)
                     else:
                         try:
-                            prompt = iai.scene_prompt(complete, texts[k], proj, style, ctxs[k], wish)
+                            prompt = iai.scene_prompt(complete, texts[ci, k], proj, style, ctxs[ci, k], wish)
                         except Exception as e:  # noqa: BLE001
                             if not wish:
                                 raise
@@ -628,8 +731,8 @@ class AiDraw:
                         self.append("   " + prompt)
                 data, ext = iai.draw(prompt, engine, cfg, self.append, self.cancel)
                 keep = wish or prompt  # vlastní popis (přání) zůstane v poli, jinak hotové zadání od AI
-                bridge().later(lambda k=k, data=data, ext=ext, keep=keep, ai=not wish:
-                               self._drawn(key, k, data, ext, keep, ai))
+                bridge().later(lambda ci=ci, k=k, data=data, ext=ext, keep=keep, ai=not wish:
+                               self._drawn(proj, ci, lists[ci], k, data, ext, keep, kind, ai))
                 bridge().later(lambda n=n: self.bar.setValue(int(n / len(todo) * 1000)))
 
         def done(_res, err):
@@ -638,18 +741,15 @@ class AiDraw:
 
         run_bg(work, done, owner=self)
 
-    def _drawn(self, key, k: int, data: bytes, ext: str, prompt: str, ai: bool = True):
-        items = self._draw_items()
-        if key != self._draw_key() or k >= len(items):
+    def _drawn(self, proj, ci: int, items: list[dict], k: int, data: bytes, ext: str, prompt: str, kind: str,
+               ai: bool = True):
+        if proj is not self.project:
             return
-        name = book_images.add_image(self.project, data, ext)
-        items[k].update({"image": name, "prompt": prompt, "prompt_for": self._prompt_kind()})
+        name = book_images.add_image(proj, data, ext)
+        upd = {"image": name, "prompt": prompt, "prompt_for": kind}
         if ai:
-            items[k]["prompt_ai"] = True
-        else:
-            items[k].pop("prompt_ai", None)
-        cur = self._draw_current()
-        self._draw_save(cur if cur >= 0 else k)
+            upd["prompt_ai"] = True
+        self._update_item(proj, ci, items, k, upd, () if ai else ("prompt_ai",))
 
 
 class ItemEditMixin:
@@ -1283,13 +1383,29 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         return self.scene_list.currentRow()
 
     def _draw_text(self, k: int) -> str:
-        return film.scene_text(self.project, self.ci, self.scenes, k)
+        return self._text_of(self.ci, self.scenes, k)
 
     def _draw_context(self, k: int) -> str:
-        return film.scene_text(self.project, self.ci, self.scenes, k - 1)[-1500:] if k > 0 else ""
+        return self._context_of(self.ci, self.scenes, k)
 
     def _draw_missing(self, k: int) -> bool:
         return film.needs_picture(self.scenes, k)
+
+    def _items_of(self, ci: int) -> list[dict]:
+        return self.scenes if ci == self.ci else film.scenes_for(self.project, ci)
+
+    def _text_of(self, ci: int, items: list[dict], k: int) -> str:
+        return film.scene_text(self.project, ci, items, k)
+
+    def _context_of(self, ci: int, items: list[dict], k: int) -> str:
+        return film.scene_text(self.project, ci, items, k - 1)[-1500:] if k > 0 else ""
+
+    def _missing_of(self, items: list[dict], k: int) -> bool:
+        return film.needs_picture(items, k)
+
+    def _store_of(self, ci: int, items: list[dict]) -> None:
+        film.save_scenes(self.project, ci, items)
+        self.ed.mark_changed()
 
     def _draw_key(self):
         return self.ci
