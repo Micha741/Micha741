@@ -61,6 +61,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.239 (14. 12. 2026)**
 - 🖥 Média (komiks, obrázkový film, audiokniha) – při práci je pod ukazatelem průběhu vidět i využití grafické karty (vytížení a paměť NVIDIA, kolik modelu Ollamy je v kartě), obnovuje se každých 5 s – není potřeba otevírat konzoli. Dřív to ukazoval jen průběh překladu.
 
 **1.0.237 (14. 12. 2026)**
