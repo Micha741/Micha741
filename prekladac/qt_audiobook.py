@@ -13,7 +13,7 @@ import audiobook as ab
 import book_images
 import cast as cs
 from i18n import tr
-from qt_common import label, run_bg
+from qt_common import GpuLine, label, run_bg
 from qt_common import bridge
 
 
@@ -125,6 +125,7 @@ class AudiobookDialog(QtWidgets.QDialog):
         self.bar.setRange(0, 1000)
         self.bar.setVisible(False)
         lay.addWidget(self.bar)
+        lay.addWidget(GpuLine(self.bar))  # využití grafické karty při práci
         self.log = QtWidgets.QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumHeight(120)

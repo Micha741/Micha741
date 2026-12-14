@@ -61,6 +61,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🖥 Média (komiks, obrázkový film, audiokniha) – při práci je pod ukazatelem průběhu vidět i využití grafické karty (vytížení a paměť NVIDIA, kolik modelu Ollamy je v kartě), obnovuje se každých 5 s – není potřeba otevírat konzoli. Dřív to ukazoval jen průběh překladu.
 - 🖌 Komiks a obrázkový film – **Nakreslit chybějící** a **🤖 Napsat popisy** se zeptají „Jen tato kapitola“, nebo „Kapitoly od–do“ a pak pokračují samy kapitolu po kapitole (Stable Diffusion, FLUX i Gemini). V záznamu je vidět „Kapitola 3 – panel 5 (42 z 120)“, ukazatel počítá se všemi kapitolami, tlačítko Zastavit funguje pořád. Hotové obrázky a popisy se přeskočí, takže po zastavení stačí spustit znovu a pokračuje se, kde skončilo. Každý hotový obrázek se hned uloží do knihy.
 
 **1.0.235 (13. 12. 2026)**

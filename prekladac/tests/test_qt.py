@@ -2647,3 +2647,32 @@ def test_draw_and_describe_continue_to_next_chapters(qapp, tmp_path, monkeypatch
     assert "Kapitola 3 –" in fp.log.toPlainText()
     ed.dirty = False
     win.close()
+
+
+def test_gpu_line_under_progress_bar(qapp, monkeypatch):
+    """Média (komiks, film, audiokniha): při práci je pod průběhem vidět využití grafické karty."""
+    import gpu_monitor
+    from PySide6 import QtWidgets
+    from qt_common import GpuLine
+
+    monkeypatch.setattr(gpu_monitor, "status_line", lambda: "🖥 karta 87 % · 6,1/8,0 GB")
+    w = QtWidgets.QWidget()
+    lay = QtWidgets.QVBoxLayout(w)
+    bar = QtWidgets.QProgressBar()
+    bar.setVisible(False)
+    lay.addWidget(bar)
+    gpu = GpuLine(bar)
+    lay.addWidget(gpu)
+    w.show()
+    assert not gpu.isVisible()
+    bar.setVisible(True)
+    for _ in range(300):
+        qapp.processEvents()
+        if gpu.isVisible():
+            break
+        QtCore.QThread.msleep(10)
+    assert gpu.isVisible() and gpu.text() == "🖥 karta 87 % · 6,1/8,0 GB"
+    bar.setVisible(False)
+    qapp.processEvents()
+    assert not gpu.isVisible() and not gpu._timer.isActive()
+    w.close()
