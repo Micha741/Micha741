@@ -2563,3 +2563,87 @@ def test_picture_prompts_fall_back_to_ollama(qapp, monkeypatch):
     with pytest.raises(fe.RateLimited, match="Ollama"):
         page._with_ollama_fallback(gemini)("s", "u", {}, 100)
     win.close()
+
+
+def test_draw_and_describe_continue_to_next_chapters(qapp, tmp_path, monkeypatch):
+    """🖌 Nakreslit chybějící a 🤖 Napsat popisy v kapitolách od–do: pokračují samy další kapitolou (komiks i film)."""
+    import image_ai as iai
+    import qt_main
+    import test_film as tf
+    from qt_editor import BookEditor
+
+    win = qt_main.MainWindow()
+    proj, _a, _b = tf.book()
+    proj.update({"language": "čeština", "words": 1000})
+    for n in (2, 3):
+        proj["chapters"].append({"text": f"Kapitola číslo {n}. Drak letí nad horami.", "html": ""})
+        proj["outline"]["chapters"].append({"title": f"Díl {n}"})
+    ed = BookEditor(proj, tmp_path / "f.kniha.json", None, text_assist={}, save_options=lambda: None, app_cfg=win.cfg)
+    win.show_editor(ed)
+    drawn = []
+    monkeypatch.setattr(iai, "draw", lambda prompt, engine, cfg, log=None, cancel=None: (
+        drawn.append(prompt), (tf._img((0, 200, 0), (96, 54)), "jpg"))[1])
+
+    def answer(page, rng):
+        def go():
+            d = getattr(page, "_chapters_dialog", None)
+            if d is not None and d.isVisible():
+                r_one, r_range, a, b = page._chapters_widgets
+                a.setValue(rng[0])
+                b.setValue(rng[1])
+                r_range.setChecked(True)
+                d.accept()
+        t = QtCore.QTimer()
+        t.timeout.connect(go)
+        t.start(20)
+        return t
+
+    def wait(page):
+        for _ in range(800):
+            qapp.processEvents()
+            if not page.busy:
+                break
+            QtCore.QThread.msleep(10)
+        qapp.processEvents()
+
+    win.nav.setCurrentRow(win.MEDIA_ROW)
+    page = win.media_page.comic
+    for p in (page, win.film_page):
+        monkeypatch.setattr(p, "_confirm_downloads", lambda engine: True)
+        monkeypatch.setattr(p, "_ai_complete", lambda: (lambda s, u, schema, m: {"prompt": "a dragon"}))
+        p.draw_engine.setCurrentIndex(p.draw_engine.findData("sd-cpu"))
+    page.ch_list.setCurrentRow(1)
+    t = answer(page, (2, 3))
+    page.describe_all()                                     # popisy v kapitolách 2–3
+    wait(page)
+    t.stop()
+    comic_store = ed.project["comic"]["chapters"]
+    assert all(p.get("prompt_ai") for ci in ("1", "2") for p in comic_store[ci]["panels"])
+    assert "0" not in comic_store                            # kapitola 1 mimo rozsah
+    assert "Kapitola 3 –" in page.log.toPlainText()
+    t = answer(page, (2, 3))
+    page.draw_items(all_missing=True)                        # obrázky v kapitolách 2–3
+    wait(page)
+    t.stop()
+    assert all(p.get("image") in ed.project["images"] for ci in ("1", "2") for p in comic_store[ci]["panels"])
+    n = len(drawn)
+    from PySide6 import QtWidgets
+    infos = []
+    monkeypatch.setattr(QtWidgets.QMessageBox, "information", lambda *a, **k: infos.append(a[2]))
+    t = answer(page, (2, 3))
+    page.draw_items(all_missing=True)                        # všude hotovo → nic dalšího se nekreslí
+    t.stop()
+    assert len(drawn) == n and infos == ["Všude už je vlastní obrázek."] and not page.busy
+    # obrázkový film: kapitoly 2–3
+    win.nav.setCurrentRow(win.FILM_ROW)
+    fp = win.film_page
+    fp.ch_list.setCurrentRow(1)
+    t = answer(fp, (2, 3))
+    fp.draw_scenes(all_missing=True)
+    wait(fp)
+    t.stop()
+    scenes = ed.project["film"]["scenes"]
+    assert scenes["1"]["list"][0].get("image") and scenes["2"]["list"][0].get("image")
+    assert "Kapitola 3 –" in fp.log.toPlainText()
+    ed.dirty = False
+    win.close()

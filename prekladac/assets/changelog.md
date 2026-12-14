@@ -61,6 +61,9 @@
 # Historie verzí
 
 **Nová verze**
+- 🖌 Komiks a obrázkový film – **Nakreslit chybějící** a **🤖 Napsat popisy** se zeptají „Jen tato kapitola“, nebo „Kapitoly od–do“ a pak pokračují samy kapitolu po kapitole (Stable Diffusion, FLUX i Gemini). V záznamu je vidět „Kapitola 3 – panel 5 (42 z 120)“, ukazatel počítá se všemi kapitolami, tlačítko Zastavit funguje pořád. Hotové obrázky a popisy se přeskočí, takže po zastavení stačí spustit znovu a pokračuje se, kde skončilo. Každý hotový obrázek se hned uloží do knihy.
+
+**1.0.235 (13. 12. 2026)**
 - 🐞 Komiks a obrázkový film – po úpravě textu kapitoly v okně knihy se už nesmažou rozpracované panely a scény (ručně psané popisy obrázků, repliky, vybrané obrázky). Dřív je program při jiném textu kapitoly zahodil a rozdělil kapitolu znovu bez AI. Teď zůstanou a v záznamu se jen ukáže, že se text kapitoly změnil – nové rozdělení jde tlačítkem ✂ Rozdělit bez AI / 🤖 Scénář pomocí AI (komiks) nebo ↺ Navrhnout znovu (film). Když se před kapitolu vloží nová kapitola, scénář se najde i pod novým číslem.
 
 **1.0.233 (12. 12. 2026)**

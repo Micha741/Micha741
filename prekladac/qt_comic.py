@@ -433,6 +433,22 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
     def _draw_missing(self, k: int) -> bool:
         return not self.panels[k].get("image")
 
+    def _items_of(self, ci: int) -> list[dict]:
+        return self.panels if ci == self.ci else comic.panels_for(self.project, ci)
+
+    def _text_of(self, ci: int, items: list[dict], k: int) -> str:
+        return comic.panel_source_text(items[k])
+
+    def _context_of(self, ci: int, items: list[dict], k: int) -> str:
+        return comic.panel_context(items, k)
+
+    def _missing_of(self, items: list[dict], k: int) -> bool:
+        return not items[k].get("image")
+
+    def _store_of(self, ci: int, items: list[dict]) -> None:
+        comic.save_panels(self.project, ci, items)
+        self.ed.mark_changed()
+
     def _draw_key(self):
         return self.ci
 
