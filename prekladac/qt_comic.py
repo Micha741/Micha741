@@ -18,7 +18,7 @@ import book_images
 import comic
 import film
 from i18n import tr
-from qt_common import bridge, label, run_bg
+from qt_common import GpuLine, bridge, label, run_bg
 from qt_film import THUMB, AiDraw, ItemEditMixin, PhotoFolderMixin, _pixmap
 
 
@@ -155,6 +155,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         self.bar.setRange(0, 1000)
         self.bar.setVisible(False)
         bl.addWidget(self.bar)
+        bl.addWidget(GpuLine(self.bar))  # využití grafické karty při práci
         self.log = QtWidgets.QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumHeight(100)

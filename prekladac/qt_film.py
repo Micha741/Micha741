@@ -19,7 +19,7 @@ import cast as cs
 import film
 import image_ai as iai
 from i18n import tr
-from qt_common import bridge, label, run_bg
+from qt_common import GpuLine, bridge, label, run_bg
 
 THUMB = (192, 108)
 
@@ -945,6 +945,7 @@ class PhotoFilmBox(PhotoFolderMixin, QtWidgets.QGroupBox):
         self.bar.setRange(0, 1000)
         self.bar.setVisible(False)
         lay.addWidget(self.bar)
+        lay.addWidget(GpuLine(self.bar))  # využití grafické karty při práci
         self.log = QtWidgets.QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumHeight(80)
@@ -1156,6 +1157,7 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         self.bar.setRange(0, 1000)
         self.bar.setVisible(False)
         bl.addWidget(self.bar)
+        bl.addWidget(GpuLine(self.bar))  # využití grafické karty při práci
         self.log = QtWidgets.QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumHeight(110)

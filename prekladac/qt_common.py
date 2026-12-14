@@ -298,3 +298,48 @@ def guide_view(text: str) -> QtWidgets.QTextBrowser:
     t.setOpenExternalLinks(True)
     t.setHtml(linkify(text))
     return t
+
+
+class GpuLine(QtWidgets.QLabel):
+    """Využití grafické karty pod ukazatelem průběhu (Ollama v kartě, vytížení a paměť NVIDIA).
+
+    Ukazuje se sám, dokud je vidět ukazatel průběhu `bar`, a obnovuje se každých 5 s – není třeba
+    otevírat konzoli. Na počítači bez karty NVIDIA a bez Ollamy zůstane skrytý."""
+    INTERVAL = 5000
+
+    def __init__(self, bar: QtWidgets.QWidget):
+        super().__init__()
+        self.setObjectName("Hint")
+        self.setToolTip("Využití grafické karty: vytížení a paměť karty NVIDIA a kolik modelu Ollamy je "
+                        "v grafické kartě. Obnovuje se každých 5 s.")
+        self.hide()
+        self._bar = bar
+        self._running = False
+        self._timer = QtCore.QTimer(self)
+        self._timer.setInterval(self.INTERVAL)
+        self._timer.timeout.connect(self.tick)
+        bar.installEventFilter(self)
+
+    def eventFilter(self, obj, ev):
+        if obj is self._bar:
+            if ev.type() == QtCore.QEvent.Show:
+                self._timer.start()
+                QtCore.QTimer.singleShot(1000, self.tick)
+            elif ev.type() == QtCore.QEvent.Hide:
+                self._timer.stop()
+                self.hide()
+        return super().eventFilter(obj, ev)
+
+    def tick(self):
+        if self._running or not self._bar.isVisible():
+            return
+        self._running = True
+        import gpu_monitor
+
+        def done(text, _err):
+            self._running = False
+            if text and self._bar.isVisible():
+                self.setText(text)
+                self.show()
+
+        run_bg(gpu_monitor.status_line, done, owner=self)
