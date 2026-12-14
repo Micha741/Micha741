@@ -201,6 +201,58 @@ def test_update_dialog_and_setting(qapp, monkeypatch):
     win.close()
 
 
+def test_update_notice_bar_and_lazy_components(qapp, monkeypatch, tmp_path):
+    """Kontrola nové verze po spuštění: jen upozornění nahoře v okně (nic nevyskakuje). Calibre a Tesseract
+    se zjistí až na kartě Nastavení → Součásti, ne při každém spuštění."""
+    import qt_main
+    import updater
+    from PySide6 import QtWidgets
+
+    win = qt_main.MainWindow()
+    assert win.UPDATE_DELAY_MS >= 5000
+    called = []
+    monkeypatch.setattr(win.settings, "refresh_components", lambda: called.append(1))
+    win.show()
+    for _ in range(40):
+        qapp.processEvents()
+        QtCore.QThread.msleep(10)
+    assert called == []                                       # při spuštění se Calibre nespouští
+    win.nav.setCurrentRow(win.SETTINGS_ROW)
+    win.settings.tabs.setCurrentWidget(win.settings.components_page)
+    win.settings.tabs.setCurrentIndex(0)
+    win.settings.tabs.setCurrentWidget(win.settings.components_page)
+    assert called == [1]                                      # jen jednou, po otevření karty
+    monkeypatch.setattr(QtWidgets.QMessageBox, "exec", lambda box: (_ for _ in ()).throw(AssertionError("dialog")))
+    win.offer_update({"version": "1.0.99", "setup_url": "x"}, auto=True)
+    assert win.notice.isVisible() and "1.0.99" in win.notice.text.text()
+    next(b for b in win.notice.buttons if "přeskočit" in b.text()).click()
+    assert win.cfg["skip_version"] == "1.0.99" and not win.notice.isVisible()
+    setup = tmp_path / "Prekladac-Setup.exe"
+    win._update_ready({"version": "1.0.99"}, setup, None)     # stažená verze: instalace po zavření
+    assert win.notice.isVisible() and "stažená" in win.notice.text.text()
+    assert win._install_on_close == (setup, False)
+    next(b for b in win.notice.buttons if "neinstalovat" in b.text()).click()
+    assert win._install_on_close is None
+    monkeypatch.setattr(updater, "start_install", lambda *a: None)
+    win.close()
+
+
+def test_startup_time_record(monkeypatch, tmp_path):
+    import startup_time
+
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    assert startup_time.last() == ""
+    for i in range(12):
+        startup_time.record(3.0 + i, 1.25)
+    assert "celkem 15.2 s (načtení programu 14.0 s, okno 1.2 s)" in startup_time.last() or \
+        "načtení programu 14.0 s" in startup_time.last()
+    lines = (tmp_path / "Prekladac" / "spusteni.txt").read_text(encoding="utf-8").splitlines()
+    assert len(lines) == startup_time.KEEP
+    assert startup_time.summary(None, 2.0) == "okno 2.0 s"
+    c = startup_time.Clock()
+    assert "okno" in c.done()
+
+
 @pytest.fixture
 def tiny_speller(tmp_path, monkeypatch):
     import spell
