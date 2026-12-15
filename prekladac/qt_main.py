@@ -1757,7 +1757,6 @@ class ReaderPage(QtWidgets.QWidget):
 
         outer = QtWidgets.QVBoxLayout(self)
         outer.setContentsMargins(24, 18, 24, 12)
-        outer.addWidget(label("📖 Čtečka", "PageTitle", wrap=False))
         self.tabs = QtWidgets.QTabWidget()
         outer.addWidget(self.tabs, 1)
 
@@ -1921,8 +1920,6 @@ class SettingsPage(QtWidgets.QWidget):
         lay = QtWidgets.QVBoxLayout(self)
         # nadpis a tlačítko Uložit nahoře – na menší obrazovce tak nezmizí pod lištou Windows
         head = QtWidgets.QHBoxLayout()
-        head.addWidget(h_title("Nastavení"))
-        head.addSpacing(16)
         head.addWidget(label("Klíče se ukládají zašifrovaně (Windows DPAPI) jen pro váš účet ve Windows.", "Hint"),
                        1)
         self.save_btn = primary("💾 Uložit nastavení")
@@ -2892,7 +2889,6 @@ class HelpPage(QtWidgets.QWidget):
         self.win = win
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(24, 18, 24, 12)
-        lay.addWidget(label("❓ Nápověda", "PageTitle", wrap=False))
         self.tabs = QtWidgets.QTabWidget()
         lay.addWidget(self.tabs, 1)
         self.about = QtWidgets.QTextBrowser()

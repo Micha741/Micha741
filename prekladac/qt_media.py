@@ -667,9 +667,8 @@ class MediaPage(QtWidgets.QWidget):
         super().__init__()
         self.win = win
         outer = QtWidgets.QVBoxLayout(self)
-        outer.setContentsMargins(24, 18, 24, 12)
-        self.title = label("🎞 " + tr("Média"), "PageTitle", wrap=False)
-        outer.addWidget(self.title)
+        outer.setContentsMargins(0, 0, 0, 0)  # bez nadpisu, pás karet až nahoru – jako Překlad
+        self.title = label("🎞 " + tr("Média"), "PageTitle", wrap=False)  # jen pro název okna, nezobrazuje se
         # části se přepínají v levém panelu pod „Média“ – řada záložek nahoře je skrytá
         self.tabs = QtWidgets.QTabWidget()
         self.tabs.tabBar().hide()
