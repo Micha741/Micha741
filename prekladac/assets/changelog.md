@@ -61,6 +61,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.245 (15. 12. 2026)**
 - Bez nadpisů stránek (Čtečka, Média, Nastavení, Nápověda) – stránky začínají hned nahoře jako Překlad; kde jste, ukazuje levý panel.
 - Bez šedých popisů nahoře (Čtečka, Komiks, Obrázkový film, Film z fotek, Hotový film – střih, Audiokniha, Nahrávací studio) – vysvětlení je v bublině po najetí myší, víc místa pro práci.
 - Nahrávací studio: velikost písma věty se nastavuje posuvníkem místo tlačítek A+ / A−.
