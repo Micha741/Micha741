@@ -1649,6 +1649,17 @@ def test_voice_studio_dialog_records_with_fake_mic(qapp, monkeypatch):
     assert dlg.b_play.isEnabled()
     dlg.delete_take()
     assert not dlg.ds.wav_path(first).is_file()
+    # mezerník funguje, ať je fokus kdekoli (ne jen na tlačítku); držený mezerník nepřepíná dokola
+    from PySide6 import QtCore, QtGui
+    assert dlg.windowFlags() & QtCore.Qt.WindowMaximizeButtonHint and dlg.isSizeGripEnabled()
+    monkeypatch.setattr(dlg, "isActiveWindow", lambda: True)
+    toggles = []
+    monkeypatch.setattr(dlg, "toggle", lambda: toggles.append(1))
+    space = lambda rep=False: QtGui.QKeyEvent(QtCore.QEvent.KeyPress, QtCore.Qt.Key_Space, QtCore.Qt.NoModifier, " ", rep)
+    assert dlg.eventFilter(dlg.norm, space()) and toggles == [1]
+    assert dlg.eventFilter(dlg.norm, space(True)) and toggles == [1]
+    over = QtGui.QKeyEvent(QtCore.QEvent.ShortcutOverride, QtCore.Qt.Key_Space, QtCore.Qt.NoModifier, " ")
+    assert dlg.eventFilter(dlg.name, over) and toggles == [1]
     dlg.reject()
 
 

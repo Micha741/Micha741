@@ -68,6 +68,9 @@ class StudioDialog(QtWidgets.QDialog):
     def __init__(self, parent=None, name: str = "muj_hlas"):
         super().__init__(parent)
         self.setWindowTitle(tr("Nahrávací studio – vlastní hlas"))
+        # okno jde zvětšit na celou obrazovku (tlačítko □) i roztáhnout za okraj
+        self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint | Qt.WindowMinimizeButtonHint)
+        self.setSizeGripEnabled(True)
         self.resize(820, 560)
         self.ds = vs.Dataset(name)
         self.rec: vs.Recorder | None = None
@@ -188,11 +191,35 @@ class StudioDialog(QtWidgets.QDialog):
         self.timer = QtCore.QTimer(self)
         self.timer.setInterval(60)
         self.timer.timeout.connect(self._tick)
-        QtGui.QShortcut(QtGui.QKeySequence(Qt.Key_Space), self, activated=self.toggle)
-        for b in (self.b_prev, self.b_rec, self.b_play, self.b_del, self.b_next):
+        for b in (self.b_prev, self.b_rec, self.b_play, self.b_del, self.b_next, self.norm, self.b_norm_all):
             b.setFocusPolicy(Qt.NoFocus)  # mezerník nesmí „kliknout“ na tlačítko s fokusem – jen nahrát / stop
+        # Mezerník = nahrát / stop, ať je fokus kdekoli (dřív ho „snědlo“ pole s názvem hlasu nebo zaškrtávátko).
+        # Jen když se právě píše název hlasu, mezera jde do názvu.
+        self.text.setFocusPolicy(Qt.StrongFocus)
+        self.name.lineEdit().returnPressed.connect(self.text.setFocus)
+        QtWidgets.QApplication.instance().installEventFilter(self)
         self.set_state("idle")
         self.show_sentence()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self.text.setFocus()  # ne pole s názvem hlasu – jinak by mezerník psal mezery do názvu
+
+    def eventFilter(self, obj, e):
+        t = e.type()
+        if t in (QtCore.QEvent.ShortcutOverride, QtCore.QEvent.KeyPress) and e.key() == Qt.Key_Space \
+                and not e.modifiers() and self.isActiveWindow():
+            if QtWidgets.QApplication.focusWidget() is self.name.lineEdit():
+                return False
+            if t == QtCore.QEvent.KeyPress and not e.isAutoRepeat():  # držený mezerník nepřepíná pořád dokola
+                self.toggle()
+            e.accept()
+            return True
+        return False
+
+    def done(self, r):
+        QtWidgets.QApplication.instance().removeEventFilter(self)
+        super().done(r)
 
     def set_font_size(self, size: int, save: bool = True):
         self.font_size = max(14, min(48, size))
