@@ -132,6 +132,8 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         # ---------- pracovní plocha: kapitoly | panely | text a popis obrázku
         self.book_info = label("", None)
         self.hint = label(hint, "Hint")
+        self.hint.setVisible(False)  # bez popisu nahoře – vysvětlení je v bublině
+        self.book_info.setToolTip(tr(hint))
         self.body = QtWidgets.QSplitter(Qt.Horizontal)
         self.body.setChildrenCollapsible(False)
         self.body.addWidget(self.ch_list)

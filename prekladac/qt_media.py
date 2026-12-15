@@ -707,10 +707,10 @@ class MediaPage(QtWidgets.QWidget):
         vw = QtWidgets.QWidget()
         vl = QtWidgets.QVBoxLayout(vw)
         vl.setContentsMargins(8, 10, 8, 8)
-        vl.addWidget(label(tr("Hotový obrázkový film (nebo jiná videa po kapitolách): pořadí, názvy kapitol, odebrání, "
-                              "střih s přechody, filtry a textem v obraze, další jazykové stopy a uložení jako MP4, "
-                              "MKV nebo WebM – po kapitolách nebo jako jeden film s kapitolami."), "Hint"))
         self.video_panel = MediaPanel(win, "video")
+        self.video_panel.setToolTip(tr("Hotový obrázkový film (nebo jiná videa po kapitolách): pořadí, názvy kapitol, "
+                                       "střih s přechody, filtry, text v obraze, další jazykové stopy a uložení jako "
+                                       "MP4, MKV nebo WebM"))
         vl.addWidget(self.video_panel, 1)
         self.tabs.addTab(_scroll(vw), tr("✂ Hotový film"))
 

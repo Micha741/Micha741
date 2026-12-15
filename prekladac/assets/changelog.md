@@ -61,6 +61,8 @@
 # Historie verzí
 
 **Nová verze**
+- Bez šedých popisů nahoře (Čtečka, Komiks, Obrázkový film, Film z fotek, Hotový film – střih, Audiokniha, Nahrávací studio) – vysvětlení je v bublině po najetí myší, víc místa pro práci.
+- Nahrávací studio: velikost písma věty se nastavuje posuvníkem místo tlačítek A+ / A−.
 
 **1.0.243 (15. 12. 2026)**
 - Média: části Audiokniha, Obrázkový film, Hotový film a Komiks jsou v levém panelu pod „Média“ (rozbalí se po kliknutí) místo řady záložek nahoře – každá jako samostatná stránka.
