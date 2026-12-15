@@ -61,6 +61,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🎙 Nahrávací studio (vlastní hlas) – velký nápis stavu: „Mezerník = nahrát“ → červené **● NAHRÁVÁM… 3,2 s (mezerník = stop)** → „✓ Uloženo – mezerník = nahrát další“. Věta je větším písmem (26 bodů, tlačítky A+ / A− jde změnit a pamatuje se). Při čtení je vidět **živá křivka výšky hlasu** v Hz, po nahrání střední výška a rozsah věty a **rychlost čtení** (slabik za sekundu, slov za minutu – pomalu / přirozeně / rychle). Mezerník už nikdy omylem „neklikne“ na jiné tlačítko.
 - 🚀 Rychlejší spuštění – program už při každém startu nespouští Calibre a Tesseract kvůli stavu součástí (Calibre se rozbíhá dlouho a na Windows ho prověřuje i antivirus); zjistí se až po otevření Nastavení → Součásti.
 - 🔔 Nová verze – kontrola po spuštění běží až po 10 s na pozadí a výsledek je jen **upozornění nahoře v okně** (Aktualizovat teď / Stáhnout v prohlížeči / Přeskočit, nebo u stažené verze Nainstalovat teď / Teď neinstalovat) – nic nevyskakuje a práci nepřeruší. Stažená verze se sama nainstaluje po zavření programu.
 - ⏱ Nastavení → Info ukazuje, jak dlouho trvalo poslední spuštění (načtení programu a sestavení okna); posledních 10 je v %APPDATA%\Prekladac\spusteni.txt.

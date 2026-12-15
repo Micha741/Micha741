@@ -158,3 +158,25 @@ def test_other_piper_voices_in_audiobook(tmp_path, monkeypatch):
     monkeypatch.setattr(tts_win, "piper_synthesize", lambda text, model, rate, out, timeout=300: calls.append(model))
     ab.make_synth("piper:cs_CZ-hana-medium")("Ahoj.", str(tmp_path / "o.wav"))
     assert calls == [str(other)]
+
+
+def test_pitch_and_reading_speed():
+    import numpy as np
+
+    r = vs.SAMPLE_RATE
+    t = np.arange(int(r * 0.05)) / r
+    for hz in (95, 160, 240):
+        tone = (7000 * np.sin(2 * np.pi * hz * t) + 2500 * np.sin(4 * np.pi * hz * t)).astype(np.int16).tobytes()
+        assert abs(vs.pitch_hz(tone, r) - hz) < 2
+    assert vs.pitch_hz(b"\0" * 4000, r) is None                     # ticho
+    noise = (np.random.default_rng(1).normal(0, 4000, len(t))).astype(np.int16).tobytes()
+    assert vs.pitch_hz(noise, r) is None                            # sykavky / šum bez výšky
+    t2 = np.arange(r) / r
+    track = vs.pitch_track((6000 * np.sin(2 * np.pi * 130 * t2)).astype(np.int16).tobytes(), r)
+    s = vs.pitch_summary(track)
+    assert s and abs(s["median"] - 130) < 2 and s["low"] <= s["median"] <= s["high"]
+    assert vs.syllables("Vlk běžel přes krk hory.") == 7
+    sp = vs.reading_speed("Bylo jednou jedno malé město u řeky.", 2.6)
+    assert sp == {"wpm": 162, "sps": 5.0, "verdict": "přirozeně"}
+    assert vs.reading_speed("Bylo jednou jedno malé město u řeky.", 6.0)["verdict"] == "pomalu"
+    assert vs.reading_speed("Bylo jednou jedno malé město u řeky.", 1.6)["verdict"] == "rychle"

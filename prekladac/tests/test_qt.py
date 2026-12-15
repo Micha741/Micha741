@@ -1610,22 +1610,41 @@ def test_voice_studio_dialog_records_with_fake_mic(qapp, monkeypatch):
     from qt_voice_studio import StudioDialog
     from test_voice_studio import speech
 
+    import numpy as np
+
     class FakeRec:
         level = 1000
+        rate = vs.SAMPLE_RATE
+        seconds = 1.5
 
         def start(self):
             pass
+
+        def recent(self, seconds=0.05):                         # hlas 150 Hz
+            t = np.arange(int(self.rate * seconds)) / self.rate
+            return (6000 * np.sin(2 * np.pi * 150 * t)).astype(np.int16).tobytes()
 
         def stop(self):
             return speech(2.5)
 
     monkeypatch.setattr(vs, "Recorder", FakeRec)
     dlg = StudioDialog(name="zkouska")
+    assert dlg.text.font().pointSize() >= 26 and "26pt" in dlg.text.styleSheet()
+    assert "Mezerník = nahrát" in dlg.state.text()
+    dlg.set_font_size(30)
+    assert vs.Dataset("zkouska").font_size == 30                 # písmo se pamatuje u hlasu
     first = dlg.i
     dlg.toggle()
-    assert "Hotovo" in dlg.b_rec.text()
+    assert "Stop" in dlg.b_rec.text() and "NAHRÁVÁM" in dlg.state.text()
+    for _ in range(8):
+        dlg._tick()
+    assert "1,5 s" in dlg.state.text() and "150 Hz" in dlg.pitch_label.text()
+    assert any(v and abs(v - 150) < 2 for v in dlg.pitch_view.values)
     dlg.toggle()
     assert dlg.ds.wav_path(first).is_file() and dlg.i == first + 1 and "Uloženo" in dlg.quality.text()
+    assert "nahrát další" in dlg.state.text() or "zkontrolujte" in dlg.state.text()
+    assert "slabik/s" in dlg.speed.text() and "slov/min" in dlg.speed.text()
+    assert "Výška: 150 Hz" in dlg.pitch_label.text()
     dlg.go(first)
     assert dlg.b_play.isEnabled()
     dlg.delete_take()

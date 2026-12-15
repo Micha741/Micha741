@@ -13,6 +13,57 @@ from qt_common import label, run_bg
 COLAB_URL = "https://colab.research.google.com/github/Micha741/Micha741/blob/main/prekladac/tools/vlastni_hlas_colab.ipynb"
 
 
+class PitchView(QtWidgets.QWidget):
+    """Živá křivka výšky hlasu při nahrávání (posledních pár sekund, osa 60–420 Hz)."""
+    KEEP = 120  # tolik bodů (při 60 ms asi 7 s)
+
+    def __init__(self):
+        super().__init__()
+        self.values: list[float | None] = []
+        self.setMinimumHeight(80)
+        self.setToolTip(tr("Výška hlasu při čtení – přirozené čtení má mírné vlnky, ne rovnou čáru ani velké skoky."))
+
+    def clear(self):
+        self.values = []
+        self.update()
+
+    def add(self, hz: float | None):
+        self.values.append(hz)
+        del self.values[:-self.KEEP]
+        self.update()
+
+    def _y(self, hz: float, h: int) -> float:
+        import math
+
+        lo, hi = math.log(vs.PITCH_MIN), math.log(vs.PITCH_MAX)
+        return h - 4 - (math.log(max(vs.PITCH_MIN, min(vs.PITCH_MAX, hz))) - lo) / (hi - lo) * (h - 8)
+
+    def paintEvent(self, _ev):
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        w, h = self.width(), self.height()
+        p.fillRect(self.rect(), self.palette().base())
+        p.setPen(QtGui.QPen(self.palette().mid().color(), 1, Qt.DotLine))
+        small = p.font()
+        small.setPointSize(7)
+        p.setFont(small)
+        for hz in (100, 200, 300):
+            y = self._y(hz, h)
+            p.drawLine(0, int(y), w, int(y))
+            p.drawText(2, int(y) - 1, f"{hz} Hz")
+        p.setPen(QtGui.QPen(QtGui.QColor("#2563eb"), 2))
+        step = w / max(1, self.KEEP - 1)
+        prev = None
+        for i, v in enumerate(self.values):
+            pt = QtCore.QPointF(i * step, self._y(v, h)) if v else None
+            if pt is not None and prev is not None:
+                p.drawLine(prev, pt)
+            elif pt is not None:
+                p.drawPoint(pt)
+            prev = pt
+        p.end()
+
+
 class StudioDialog(QtWidgets.QDialog):
     def __init__(self, parent=None, name: str = "muj_hlas"):
         super().__init__(parent)
@@ -39,20 +90,53 @@ class StudioDialog(QtWidgets.QDialog):
         self.progress = QtWidgets.QLabel()
         top.addWidget(self.progress)
         lay.addLayout(top)
+        # velký nápis stavu: mezerník = nahrát / ● NAHRÁVÁM / uloženo
+        self.state = QtWidgets.QLabel()
+        self.state.setAlignment(Qt.AlignCenter)
+        self.state_font = "font-size: 16pt; font-weight: bold;"
+        self.state.setMinimumHeight(40)
+        lay.addWidget(self.state)
+        trow = QtWidgets.QHBoxLayout()
         self.text = QtWidgets.QLabel()
         self.text.setWordWrap(True)
         self.text.setAlignment(Qt.AlignCenter)
-        self.text.setMinimumHeight(140)
-        f = self.text.font()
-        f.setPointSize(18)
-        self.text.setFont(f)
+        self.text.setMinimumHeight(150)
         self.text.setFrameShape(QtWidgets.QFrame.StyledPanel)
-        lay.addWidget(self.text, 1)
+        self.text.setTextInteractionFlags(Qt.NoTextInteraction)
+        trow.addWidget(self.text, 1)
+        zoom = QtWidgets.QVBoxLayout()
+        for sign, d in (("A+", 2), ("A−", -2)):
+            b = QtWidgets.QToolButton()
+            b.setText(sign)
+            b.setToolTip(tr("Větší / menší písmo věty"))
+            b.setFocusPolicy(Qt.NoFocus)
+            b.clicked.connect(lambda _=False, d=d: self.set_font_size(self.font_size + d))
+            zoom.addWidget(b)
+        zoom.addStretch(1)
+        trow.addLayout(zoom)
+        lay.addLayout(trow, 1)
+        self.font_size = self.ds.font_size
+        self.set_font_size(self.font_size, save=False)
         self.level = QtWidgets.QProgressBar()
         self.level.setRange(0, 32767)
         self.level.setTextVisible(False)
         self.level.setMaximumHeight(10)
         lay.addWidget(self.level)
+        prow = QtWidgets.QHBoxLayout()
+        self.pitch_view = PitchView()
+        prow.addWidget(self.pitch_view, 1)
+        self.pitch_label = QtWidgets.QLabel()
+        self.pitch_label.setMinimumWidth(190)
+        self.pitch_label.setStyleSheet("font-size: 12pt; font-weight: bold;")
+        self.pitch_label.setToolTip(tr("Výška hlasu (Hz): muži čtou obvykle kolem 85–180 Hz, ženy 165–255 Hz. Pro "
+                                       "trénování hlasu je dobré číst pořád podobně vysoko – bez šeptání a křiku."))
+        prow.addWidget(self.pitch_label)
+        lay.addLayout(prow)
+        self.speed = QtWidgets.QLabel()
+        self.speed.setStyleSheet("font-size: 12pt;")
+        self.speed.setToolTip(tr("Rychlost čtení poslední věty. Pro audioknihu a trénování hlasu je přirozené asi "
+                                 "4,2–5,8 slabiky za sekundu – čtěte pořád podobně rychle."))
+        lay.addWidget(self.speed)
         self.quality = label("", "Hint")
         lay.addWidget(self.quality)
         vol = QtWidgets.QHBoxLayout()
@@ -103,9 +187,48 @@ class StudioDialog(QtWidgets.QDialog):
         lay.addLayout(row2)
         self.timer = QtCore.QTimer(self)
         self.timer.setInterval(60)
-        self.timer.timeout.connect(lambda: self.level.setValue(self.rec.level if self.rec else 0))
+        self.timer.timeout.connect(self._tick)
         QtGui.QShortcut(QtGui.QKeySequence(Qt.Key_Space), self, activated=self.toggle)
+        for b in (self.b_prev, self.b_rec, self.b_play, self.b_del, self.b_next):
+            b.setFocusPolicy(Qt.NoFocus)  # mezerník nesmí „kliknout“ na tlačítko s fokusem – jen nahrát / stop
+        self.set_state("idle")
         self.show_sentence()
+
+    def set_font_size(self, size: int, save: bool = True):
+        self.font_size = max(14, min(48, size))
+        f = self.text.font()
+        f.setPointSize(self.font_size)
+        self.text.setFont(f)
+        self.text.setStyleSheet(f"font-size: {self.font_size}pt; padding: 12px;")  # styl programu má vlastní velikost
+        if save:
+            self.ds.font_size = self.font_size
+            self.ds.save()
+
+    STATES = {
+        "idle": ("🎙  Mezerník = nahrát", "#e5e7eb", "#111827"),
+        "rec": ("●  NAHRÁVÁM…  {}   (mezerník = stop)", "#dc2626", "#ffffff"),
+        "saved": ("✓  Uloženo – mezerník = nahrát další", "#dcfce7", "#14532d"),
+        "check": ("⚠  Uloženo, zkontrolujte – mezerník = nahrát znovu", "#fef3c7", "#78350f"),
+    }
+
+    def set_state(self, kind: str, extra: str = ""):
+        text, bg, fg = self.STATES[kind]
+        self.state_kind = kind
+        self.state.setText(tr(text).format(extra) if "{}" in text else tr(text))
+        self.state.setStyleSheet(f"{self.state_font} background: {bg}; color: {fg}; border-radius: 8px; padding: 6px;")
+
+    def _tick(self):
+        rec = self.rec
+        if rec is None:
+            self.level.setValue(0)
+            return
+        self.level.setValue(rec.level)
+        self.set_state("rec", f"{rec.seconds:.1f} s".replace(".", ","))
+        f = vs.pitch_hz(rec.recent(0.05), rec.rate)
+        self.pitch_view.add(f)
+        if f:
+            self._pitches.append(f)
+            self.pitch_label.setText(tr("Výška hlasu: {} Hz").format(round(f)))
 
     # ---- věty
     def _norm_toggled(self, on: bool):
@@ -142,11 +265,14 @@ class StudioDialog(QtWidgets.QDialog):
             return
         self.i = i
         self.quality.setText("")
+        self.set_state("idle")
         self.show_sentence()
 
     def show_sentence(self):
         done = self.ds.recorded()
         self.text.setText(self.ds.sentences[self.i])
+        if self.rec is None and getattr(self, "state_kind", "") not in ("saved", "check"):
+            self.set_state("idle")
         have = self.ds.wav_path(self.i).is_file()
         self.progress.setText(tr("Věta {} z {} · nahráno {} ({:.0f} min)").format(
             self.i + 1, len(self.ds.sentences), len(done), self.ds.minutes()) + (" · ✓" if have else ""))
@@ -163,7 +289,10 @@ class StudioDialog(QtWidgets.QDialog):
                 QtWidgets.QMessageBox.warning(self, tr("Mikrofon"), str(e))
                 return
             self.rec = rec
-            self.b_rec.setText(tr("⏹ Hotovo (mezerník)"))
+            self._pitches = []
+            self.pitch_view.clear()
+            self.b_rec.setText(tr("⏹ Stop (mezerník)"))
+            self.set_state("rec", "0,0 s")
             self.timer.start()
             return
         pcm = self.rec.stop()
@@ -174,16 +303,30 @@ class StudioDialog(QtWidgets.QDialog):
         self.store(pcm)
 
     def store(self, pcm: bytes):
+        sentence = self.ds.sentences[self.i]
         q = self.ds.save_take(self.i, pcm)
+        self.show_take_stats(sentence, q["seconds"], getattr(self, "_pitches", []))
         if q["ok"]:
+            self.set_state("saved")
             self.quality.setText(tr("✓ Uloženo ({} s). Další věta…").format(q["seconds"]))
             nxt = self.ds.next_missing(self.i + 1)
             if nxt >= 0:
                 self.i = nxt
         else:
+            self.set_state("check")
             self.quality.setText("⚠ " + tr("Uloženo, ale zkontrolujte: ") + ", ".join(q["problems"]) +
                                  tr(" – nahrajte znovu, nebo pokračujte ▶▶."))
         self.show_sentence()
+
+    def show_take_stats(self, sentence: str, seconds: float, pitches: list[float]):
+        """Po nahrání: rychlost čtení a výška hlasu věty."""
+        sp = vs.reading_speed(sentence, seconds)
+        self.speed.setText(tr("⏱ Rychlost: {} slabik/s · {} slov/min – {}").format(
+            str(sp["sps"]).replace(".", ","), sp["wpm"], tr(sp["verdict"])) if sp else "")
+        ps = vs.pitch_summary(pitches)
+        if ps:
+            self.pitch_label.setText(tr("Výška: {} Hz ({}–{})").format(
+                round(ps["median"]), round(ps["low"]), round(ps["high"])))
 
     def play(self):
         p = self.ds.wav_path(self.i)

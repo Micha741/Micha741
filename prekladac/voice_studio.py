@@ -115,10 +115,12 @@ class Dataset:
             d = {}
         self.sentences: list[str] = d.get("sentences") or list(STARTER)
         self.normalize: bool = d.get("normalize", True)  # srovnat hlasitost nahrávek (výchozí zapnuto)
+        self.font_size: int = int(d.get("font_size") or 26)  # písmo věty v nahrávacím studiu
         self.save()
 
     def save(self):
-        self._file.write_text(json.dumps({"name": self.name, "sentences": self.sentences, "normalize": self.normalize},
+        self._file.write_text(json.dumps({"name": self.name, "sentences": self.sentences, "normalize": self.normalize,
+                                          "font_size": self.font_size},
                                          ensure_ascii=False, indent=1), encoding="utf-8")
 
     def add_sentences(self, new: list[str]) -> int:
@@ -305,6 +307,78 @@ def check_quality(pcm: bytes, rate: int, text: str) -> dict:
     return {"seconds": round(seconds, 2), "peak": peak, "rms": int(rms), "ok": not problems, "problems": problems}
 
 
+# ------------------------------------------------------------------ výška hlasu a rychlost čtení
+PITCH_MIN, PITCH_MAX = 60.0, 420.0  # rozsah lidského hlasu při čtení (Hz)
+
+
+def pitch_hz(pcm: bytes, rate: int = SAMPLE_RATE) -> float | None:
+    """Výška hlasu (základní frekvence) krátkého úseku – autokorelace; None = ticho nebo neznělý zvuk."""
+    import numpy as np
+
+    a = np.frombuffer(pcm[: len(pcm) // 2 * 2], dtype=np.int16).astype(np.float64)
+    if len(a) < int(rate / PITCH_MIN) * 2:
+        return None
+    a = a - a.mean()
+    if np.sqrt(np.mean(a * a)) < 300:
+        return None
+    lo, hi = int(rate / PITCH_MAX), int(rate / PITCH_MIN)
+    n = len(a)
+    spec = np.fft.rfft(a, 2 * n)
+    ac = np.fft.irfft(spec * np.conj(spec))[: hi + 2]
+    if ac[0] <= 0:
+        return None
+    seg = ac[lo:hi + 1]
+    k = int(np.argmax(seg))
+    if seg[k] / ac[0] < 0.45:  # bez jasné periody (sykavky, šum)
+        return None
+    lag = lo + k
+    if 0 < k < len(seg) - 1:  # zpřesnění mezi vzorky
+        y0, y1, y2 = seg[k - 1], seg[k], seg[k + 1]
+        d = y0 - 2 * y1 + y2
+        if d:
+            lag += 0.5 * (y0 - y2) / d
+    return round(rate / lag, 1)
+
+
+def pitch_track(pcm: bytes, rate: int = SAMPLE_RATE, step: float = 0.04) -> list[float]:
+    """Výšky hlasu celé nahrávky po krocích `step` sekund (jen znělé úseky)."""
+    win, hop = int(rate * 0.05) * 2, int(rate * step) * 2
+    out = []
+    for i in range(0, max(0, len(pcm) - win), hop):
+        f = pitch_hz(pcm[i:i + win], rate)
+        if f:
+            out.append(f)
+    return out
+
+
+def pitch_summary(track: list[float]) -> dict | None:
+    """Střední výška a rozsah (bez krajních 10 %) – {median, low, high}."""
+    if len(track) < 5:
+        return None
+    t = sorted(track)
+    n = len(t)
+    return {"median": t[n // 2], "low": t[n // 10], "high": t[min(n - 1, n - 1 - n // 10)]}
+
+
+SYLLABLE_RE = re.compile(r"[aeiouyáéíóúůýě]+|(?<![aeiouyáéíóúůýě])[rl](?![aeiouyáéíóúůýě])", re.I)
+
+
+def syllables(text: str) -> int:
+    """Přibližný počet slabik (české samohlásky a slabičné r, l – „vlk“, „krk“)."""
+    return sum(len(SYLLABLE_RE.findall(w)) or 1 for w in re.findall(r"[^\W\d_]+", text))
+
+
+def reading_speed(text: str, seconds: float) -> dict | None:
+    """Rychlost čtení věty: slova za minutu, slabiky za sekundu a slovní hodnocení (pro audioknihu)."""
+    if seconds <= 0.3:
+        return None
+    words = len(re.findall(r"[^\W\d_]+", text))
+    sps = syllables(text) / seconds
+    verdict = ("pomalu" if sps < 3.6 else "trochu pomalu" if sps < 4.2 else "přirozeně" if sps <= 5.8
+               else "trochu rychle" if sps <= 6.5 else "rychle")
+    return {"wpm": round(words * 60 / seconds), "sps": round(sps, 1), "verdict": verdict}
+
+
 class Recorder:
     """Nahrávání z mikrofonu (knihovna sounddevice, 22050 Hz mono 16 bit)."""
 
@@ -313,6 +387,19 @@ class Recorder:
         self._chunks: list[bytes] = []
         self._stream = None
         self.level = 0
+
+    def recent(self, seconds: float = 0.05) -> bytes:
+        """Posledních pár desítek milisekund nahrávky (pro živou výšku hlasu)."""
+        need, out = int(self.rate * seconds) * 2, b""
+        for c in reversed(self._chunks[-8:]):
+            out = c + out
+            if len(out) >= need:
+                break
+        return out[-need:]
+
+    @property
+    def seconds(self) -> float:
+        return sum(len(c) for c in self._chunks) / 2 / self.rate
 
     def start(self):
         try:
