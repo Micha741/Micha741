@@ -1935,7 +1935,11 @@ class SettingsPage(QtWidgets.QWidget):
         tabs = QtWidgets.QTabWidget()
         lay.addWidget(tabs, 1)
         tabs.addTab(self._services_tab(cfg), "Služby a klíče")
-        tabs.addTab(scrolled(self._components_tab(cfg)), "Součásti")
+        self.components_page = scrolled(self._components_tab(cfg))
+        tabs.addTab(self.components_page, "Součásti")
+        # Stav Calibre a Tesseractu zjistí program až na kartě Součásti – spouštět Calibre při každém startu
+        # programu zdržovalo spuštění (Calibre se rozbíhá dlouho a na Windows ho prověřuje i antivirus).
+        tabs.currentChanged.connect(lambda _i: self._check_components_once())
         tabs.addTab(scrolled(self._general_tab(cfg)), "Obecné")
         from qt_skins import SkinsTab
 
@@ -2357,7 +2361,7 @@ class SettingsPage(QtWidgets.QWidget):
         self.comp_log.setMaximumHeight(140)
         lay.addWidget(self.comp_log)
         lay.addStretch(1)
-        QtCore.QTimer.singleShot(300, self.refresh_components)
+        self._components_checked = False  # Calibre a Tesseract se zjistí až po otevření karty Součásti
         return w
 
     def refresh_offline(self):
@@ -2411,6 +2415,11 @@ class SettingsPage(QtWidgets.QWidget):
         f, _ = QtWidgets.QFileDialog.getOpenFileName(self, f"Najděte {name}", "", f"{name} ({name}*);;Vše (*.*)")
         if f:
             edit.setText(f)
+            self.refresh_components()
+
+    def _check_components_once(self):
+        if not self._components_checked and self.tabs.currentWidget() is self.components_page:
+            self._components_checked = True
             self.refresh_components()
 
     def refresh_components(self):
@@ -2665,6 +2674,14 @@ class SettingsPage(QtWidgets.QWidget):
         info.addWidget(label(core.APP_NAME, "PageTitle", wrap=False))
         info.addWidget(label(f"Verze programu: {VERSION}"))
         info.addWidget(label("© 2026 Micha741 · zdarma pro osobní použití", "Hint"))
+        import startup_time
+
+        prev = startup_time.last()
+        self.start_info = label(("Poslední spuštění: " + prev) if prev else "", "Hint")
+        self.start_info.setToolTip("Jak dlouho trvalo spuštění programu (posledních 10 je v souboru spusteni.txt "
+                                   "ve složce %APPDATA%\\Prekladac). „Načtení programu“ = spuštění souboru .exe, "
+                                   "kontrola antivirem a načtení knihoven; „okno“ = sestavení oken programu.")
+        info.addWidget(self.start_info)
         head.addLayout(info, 1)
         web = QtWidgets.QPushButton("🌐 Stránka programu")
         web.clicked.connect(lambda: webbrowser.open(updater.RELEASE_URL))
@@ -2907,6 +2924,40 @@ class HelpPage(QtWidgets.QWidget):
 
 
 # ==================================================================== hlavní okno
+class NoticeBar(QtWidgets.QFrame):
+    """Upozornění nahoře v okně (nová verze…): text, tlačítka a ✕. Nic nevyskakuje, práci nepřeruší."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("NoticeBar")
+        self.setStyleSheet("#NoticeBar { background: #fef9c3; border-bottom: 1px solid #eab308; }"
+                           "#NoticeBar QLabel { color: #422006; }")
+        self.lay = QtWidgets.QHBoxLayout(self)
+        self.lay.setContentsMargins(12, 6, 8, 6)
+        self.text = QtWidgets.QLabel()
+        self.text.setWordWrap(True)
+        self.lay.addWidget(self.text, 1)
+        self.buttons: list[QtWidgets.QPushButton] = []
+        self.close_btn = QtWidgets.QToolButton()
+        self.close_btn.setText("✕")
+        self.close_btn.setToolTip("Zavřít upozornění")
+        self.close_btn.clicked.connect(self.hide)
+        self.lay.addWidget(self.close_btn)
+        self.hide()
+
+    def show_notice(self, text: str, actions: list[tuple[str, object]]):
+        for b in self.buttons:
+            b.deleteLater()
+        self.buttons = []
+        self.text.setText(text)
+        for i, (title, fn) in enumerate(actions):
+            b = QtWidgets.QPushButton(title)
+            b.clicked.connect(lambda _=False, fn=fn: (self.hide(), fn()))
+            self.lay.insertWidget(1 + i, b)
+            self.buttons.append(b)
+        self.show()
+
+
 class MainWindow(QtWidgets.QMainWindow):
     def __init__(self):
         super().__init__()
@@ -2994,7 +3045,14 @@ class MainWindow(QtWidgets.QMainWindow):
             wl.setContentsMargins(*((20, 12, 20, 12) if page is self.settings else (0, 0, 0, 0)))
             wl.addWidget(page)
             self.stack.addWidget(wrap)  # posuvníky mají stránky uvnitř
-        h.addWidget(self.stack, 1)
+        right = QtWidgets.QWidget()
+        rl = QtWidgets.QVBoxLayout(right)
+        rl.setContentsMargins(0, 0, 0, 0)
+        rl.setSpacing(0)
+        self.notice = NoticeBar()
+        rl.addWidget(self.notice)
+        rl.addWidget(self.stack, 1)
+        h.addWidget(right, 1)
         self.setCentralWidget(central)
         self.editor = None  # editor knihy otevřený uvnitř okna místo stránky Napsat knihu
         self.nav.currentRowChanged.connect(self._nav_changed)
@@ -3003,7 +3061,10 @@ class MainWindow(QtWidgets.QMainWindow):
         QtGui.QShortcut(QtGui.QKeySequence("F1"), self, activated=lambda: self.nav.setCurrentRow(self.HELP_ROW))
 
         if self.cfg.get("check_updates", True):
-            QtCore.QTimer.singleShot(3000, self.check_updates)
+            # až program naběhne: kontrola na pozadí, výsledek jen jako upozornění nahoře v okně
+            QtCore.QTimer.singleShot(self.UPDATE_DELAY_MS, self.check_updates)
+
+    UPDATE_DELAY_MS = 10000
 
     def title(self) -> str:
         return f"{core.APP_NAME} – verze {VERSION}"
@@ -3189,9 +3250,17 @@ class MainWindow(QtWidgets.QMainWindow):
         run_bg(lambda: updater.check(VERSION, skip), done)
 
     def offer_update(self, info: dict, auto: bool = False):
-        """Nová verze: automaticky se stáhne na pozadí (Nastavení → Obecné), jinak nabídka Aktualizovat teď."""
+        """Nová verze: automaticky se stáhne na pozadí (Nastavení → Obecné), jinak nabídka Aktualizovat teď.
+        Při kontrole po spuštění jen upozornění nahoře v okně – nic nevyskakuje a práci nepřeruší."""
         if auto and self.cfg.get("auto_update", True) and info.get("sha256"):
             run_bg(lambda: updater.download_setup(info), lambda path, err: self._update_ready(info, path, err), owner=self)
+            return
+        if auto:
+            self.notice.show_notice(
+                f"🆕 Je k dispozici nová verze {info['version']} (máte {VERSION}).",
+                [("⬇ Aktualizovat teď", lambda: self.download_update(info)),
+                 ("Stáhnout v prohlížeči", lambda: webbrowser.open(info["setup_url"])),
+                 ("Tuto verzi přeskočit", lambda: self._skip_version(info))])
             return
         box = QtWidgets.QMessageBox(self)
         box.setWindowTitle("Nová verze")
@@ -3244,20 +3313,20 @@ class MainWindow(QtWidgets.QMainWindow):
         run_bg(lambda: updater.download_setup(info, prog, cancel), finished, owner=self)
         dlg.show()
 
+    def _skip_version(self, info: dict):
+        self.cfg["skip_version"] = info["version"]
+        self.save_cfg()
+
     def _update_ready(self, info: dict, path, err):
-        if err:  # na pozadí bez otravování – nabídne se ručně
-            self.offer_update(info)
+        """Nová verze stažená na pozadí: upozornění nahoře v okně – nainstaluje se po zavření, nebo hned."""
+        if err:  # stažení se nepovedlo – nabídne se jako upozornění s tlačítkem Aktualizovat teď
+            self.offer_update(dict(info, sha256=""), auto=True)
             return
-        box = QtWidgets.QMessageBox(self)
-        box.setWindowTitle("Nová verze")
-        box.setIcon(QtWidgets.QMessageBox.Icon.Information)
-        box.setText(f"<b>Nová verze {info['version']} je stažená a ověřená.</b>")
-        box.setInformativeText("Nainstalovat ji teď (program se zavře a znovu spustí), nebo až program zavřete?")
-        now = box.addButton("Nainstalovat teď", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
-        box.addButton("Při zavření programu", QtWidgets.QMessageBox.ButtonRole.RejectRole)
-        box.setDefaultButton(now)
-        box.exec()
-        self.install_update(path, now=box.clickedButton() is now)
+        self.install_update(path, now=False)
+        self.notice.show_notice(
+            f"✓ Nová verze {info['version']} je stažená a ověřená – nainstaluje se po zavření programu.",
+            [("Nainstalovat teď", lambda: self.install_update(path, now=True)),
+             ("Teď neinstalovat", lambda: setattr(self, "_install_on_close", None))])
 
     def install_update(self, path, now: bool):
         """now=True: zavřít program a hned instalovat (pak se spustí znovu); jinak instalace až po zavření."""
@@ -3284,6 +3353,9 @@ def restart_app() -> None:
 
 
 def main(skin_file: str | None = None) -> int:
+    import startup_time
+
+    clock = startup_time.Clock()
     QtWidgets.QApplication.setHighDpiScaleFactorRoundingPolicy(
         QtCore.Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     if sys.platform == "win32":  # vlastní ikona na hlavním panelu Windows (ne ikona Pythonu)
@@ -3312,6 +3384,15 @@ def main(skin_file: str | None = None) -> int:
         i18n.load("cs")
     win = MainWindow()
     win.show()
+
+    def started():
+        line = clock.done()
+        try:
+            win.settings.start_info.setText("Poslední spuštění: " + line)
+        except (AttributeError, RuntimeError):
+            pass
+
+    QtCore.QTimer.singleShot(0, started)  # až je okno opravdu vidět
     if skin_file:
         QtCore.QTimer.singleShot(300, lambda: win.open_skin_file(skin_file))
     code = qapp.exec()
