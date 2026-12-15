@@ -3020,10 +3020,17 @@ class MainWindow(QtWidgets.QMainWindow):
         self.nav.setIconSize(QtCore.QSize(22, 22))
         self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.nav.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        for icon, text in (("🌍", "Překlad"), ("✍️", "Napsat knihu"), ("📖", "Čtečka"), ("🎞", "Média"),
-                           ("⚙️", "Nastavení"), ("❓", "Nápověda")):
-            it = QtWidgets.QListWidgetItem(emoji_icon(icon), text)
+        # pod Média se rozbalí jednotlivé části (Audiokniha, Obrázkový film…) – místo řady záložek nahoře
+        for icon, text, sub in (("🌍", "Překlad", False), ("✍️", "Napsat knihu", False), ("📖", "Čtečka", False),
+                                ("🎞", "Média", False), ("🎧", "Audiokniha", True), ("🎬", "Obrázkový film", True),
+                                ("✂", "Hotový film", True), ("💬", "Komiks", True),
+                                ("⚙️", "Nastavení", False), ("❓", "Nápověda", False)):
+            it = QtWidgets.QListWidgetItem(emoji_icon(icon), (self.SUB_INDENT if sub else "") + text)
             it.setData(Qt.UserRole, text)
+            if sub:
+                f = it.font()
+                f.setPointSizeF(f.pointSizeF() * 0.92)
+                it.setFont(f)
             self.nav.addItem(it)
         sl.addWidget(self.nav, 1)
         h.addWidget(side)
@@ -3037,6 +3044,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.media_page = MediaPage(self)
         self.film_page = self.media_page.film
+        self.media_page.tabs.currentChanged.connect(self._media_tab_changed)
         self.settings = SettingsPage(self)
         self.help_page = HelpPage(self)
         for page in (self.translate, self.book, self.reader_page, self.media_page, self.settings, self.help_page):
@@ -3057,6 +3065,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.editor = None  # editor knihy otevřený uvnitř okna místo stránky Napsat knihu
         self.nav.currentRowChanged.connect(self._nav_changed)
         self.nav.setCurrentRow(0)
+        self._show_media_items(False)
         self.set_sidebar_collapsed(bool(self.cfg.get("sidebar_collapsed")), save=False)
         QtGui.QShortcut(QtGui.QKeySequence("F1"), self, activated=lambda: self.nav.setCurrentRow(self.HELP_ROW))
 
@@ -3069,19 +3078,43 @@ class MainWindow(QtWidgets.QMainWindow):
     def title(self) -> str:
         return f"{core.APP_NAME} – verze {VERSION}"
 
-    BOOK_ROW, READER_ROW, MEDIA_ROW, SETTINGS_ROW, HELP_ROW = 1, 2, 3, 4, 5
-    FILM_ROW = MEDIA_ROW  # obrázkový film je na stránce Média
+    BOOK_ROW, READER_ROW, MEDIA_ROW, SETTINGS_ROW, HELP_ROW = 1, 2, 3, 8, 9
+    AUDIOBOOK_ROW, FILM_ROW, VIDEO_ROW, COMIC_ROW = 4, 5, 6, 7  # části stránky Média (pořadí jako její karty)
+    MEDIA_ROWS = (4, 5, 6, 7)
+    SUB_INDENT = "      "
+    # řádek levého panelu → stránka v self.stack
+    STACK_OF_ROW = {0: 0, 1: 1, 2: 2, 3: 3, 4: 3, 5: 3, 6: 3, 7: 3, 8: 4, 9: 5}
+
+    def _show_media_items(self, on: bool):
+        for r in self.MEDIA_ROWS:
+            self.nav.item(r).setHidden(not on)
+
+    def _media_tab_changed(self, i: int):
+        """Část Média přepnutá programem (např. komiks → obrázkový film) → označit ji i v levém panelu."""
+        if self.nav.currentRow() in self.MEDIA_ROWS and 0 <= i < len(self.MEDIA_ROWS):
+            self.nav.blockSignals(True)
+            self.nav.setCurrentRow(self.MEDIA_ROWS[i])
+            self.nav.blockSignals(False)
+        self.media_page.show_part(i)
 
     def _nav_changed(self, row: int):
+        in_media = row == self.MEDIA_ROW or row in self.MEDIA_ROWS
+        self._show_media_items(in_media)
+        if row == self.MEDIA_ROW:
+            # Média = rozbalit a otevřít naposledy použitou část
+            self.nav.setCurrentRow(self.MEDIA_ROWS[max(0, self.media_page.tabs.currentIndex())])
+            return
+        if row in self.MEDIA_ROWS:
+            self.media_page.tabs.setCurrentIndex(self.MEDIA_ROWS.index(row))
         if row in (self.BOOK_ROW, self.READER_ROW) and self.editor is not None:
             # otevřená kniha: Napsat knihu = úpravy, Čtečka = čtení téže knihy
             self.stack.setCurrentWidget(self.editor)
             self.editor.set_mode(row == self.READER_ROW)
             self.editor._update_title()
         else:
-            if row == self.MEDIA_ROW and not self.media_page.busy:
+            if in_media and not self.media_page.busy:
                 self.media_page.refresh()  # audiokniha a film z knihy, která je právě v okně knihy
-            self.stack.setCurrentIndex(row)
+            self.stack.setCurrentIndex(self.STACK_OF_ROW.get(row, row))
             self.setWindowTitle(self.title())
 
     def _editor_mode_changed(self, read: bool):
@@ -3224,7 +3257,7 @@ class MainWindow(QtWidgets.QMainWindow):
         for i in range(self.nav.count()):
             it = self.nav.item(i)
             name = it.data(Qt.UserRole)
-            it.setText("" if collapsed else name)
+            it.setText("" if collapsed else (self.SUB_INDENT if i in self.MEDIA_ROWS else "") + name)
             it.setToolTip(name if collapsed else "")
         if save:
             self.cfg["sidebar_collapsed"] = collapsed

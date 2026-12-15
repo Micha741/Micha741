@@ -244,7 +244,9 @@ def translate_tree(root) -> None:
             elif isinstance(w, QtWidgets.QListWidget) and w.objectName() == "Sidebar":
                 for i in range(w.count()):
                     it = w.item(i)
-                    it.setText(tr(it.text()))
+                    t = it.text()
+                    lead = t[:len(t) - len(t.lstrip())]  # odsazení podpoložek (Média › Komiks…)
+                    it.setText(lead + tr(t.lstrip()))
                     if it.data(0x0100):  # Qt.UserRole – název pro sbalený panel
                         it.setData(0x0100, tr(it.data(0x0100)))
             for a in w.actions():

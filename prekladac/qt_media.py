@@ -668,8 +668,12 @@ class MediaPage(QtWidgets.QWidget):
         self.win = win
         outer = QtWidgets.QVBoxLayout(self)
         outer.setContentsMargins(24, 18, 24, 12)
-        outer.addWidget(label("🎞 " + tr("Média"), "PageTitle", wrap=False))
+        self.title = label("🎞 " + tr("Média"), "PageTitle", wrap=False)
+        outer.addWidget(self.title)
+        # části se přepínají v levém panelu pod „Média“ – řada záložek nahoře je skrytá
         self.tabs = QtWidgets.QTabWidget()
+        self.tabs.tabBar().hide()
+        self.tabs.setDocumentMode(True)
         outer.addWidget(self.tabs, 1)
 
         # ---------- audiokniha
@@ -714,7 +718,13 @@ class MediaPage(QtWidgets.QWidget):
         self.comic = ComicPage(win)
         self.comic.to_film = lambda: (self.tabs.setCurrentWidget(self.film), self.film.refresh())
         self.tabs.addTab(self.comic, tr("💬 Komiks"))
+        self.show_part(0)
         self.refresh()
+
+    def show_part(self, i: int):
+        """Nadpis stránky podle zvolené části (Média › Komiks)."""
+        name = self.tabs.tabText(i) if 0 <= i < self.tabs.count() else ""
+        self.title.setText("🎞 " + tr("Média") + (f"  ›  {name}" if name else ""))
 
     @property
     def busy(self) -> bool:

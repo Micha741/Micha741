@@ -16,8 +16,10 @@ from PySide6.QtCore import Qt
 import audiobook as ab
 import book_images
 import comic
+import image_ai as iai
 import film
 from i18n import tr
+import qt_ribbon as rb
 from qt_common import GpuLine, bridge, label, run_bg
 from qt_film import THUMB, AiDraw, ItemEditMixin, PhotoFolderMixin, _pixmap
 
@@ -39,63 +41,32 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         self.to_film = None  # obrázky komiksu → obrázkový film (nastaví stránka Média)
         cfg = win.cfg
 
-        root = QtWidgets.QVBoxLayout(self)
-        root.setContentsMargins(0, 0, 0, 0)
-        inner = QtWidgets.QWidget()
-        scroll = QtWidgets.QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
-        scroll.setWidget(inner)
-        root.addWidget(scroll)
-        outer = QtWidgets.QVBoxLayout(inner)
-        outer.setContentsMargins(24, 18, 24, 12)
-        outer.addWidget(label("Komiks z knihy: stránky s panely – obrázek, rámeček s vyprávěním a bubliny s replikami "
-                              "postav. Obrázky nakreslí AI, nebo použijete obrázky z knihy či vlastní fotky. Nemáte "
-                              "text, jen audioknihu? Program ji přepíše na text (Whisper, zdarma v počítači).", "Hint"))
-        book_row = QtWidgets.QHBoxLayout()
-        self.book_info = label("", None)
-        book_row.addWidget(self.book_info, 1)
+        hint = ("Komiks z knihy: stránky s panely – obrázek, rámeček s vyprávěním a bubliny s replikami postav. "
+                "Obrázky nakreslí AI, nebo použijete obrázky z knihy či vlastní fotky. Nemáte text, jen audioknihu? "
+                "Program ji přepíše na text (Whisper, zdarma v počítači).")
         self.b_book = QtWidgets.QPushButton(tr("📂 Otevřít knihu…"))
         self.b_book.clicked.connect(lambda: self.win.media_page.film.open_book())
-        book_row.addWidget(self.b_book)
         self.b_whisper = QtWidgets.QPushButton(tr("🎙 Přepsat audioknihu na text…"))
         self.b_whisper.setToolTip(tr("Audiokniha bez textu (MP3, M4B…) → kniha s kapitolami; přepis běží ve vašem "
                                      "počítači zdarma (Whisper)"))
         self.b_whisper.clicked.connect(self.transcribe_audiobook)
-        book_row.addWidget(self.b_whisper)
-        outer.addLayout(book_row)
-
-        self.body = QtWidgets.QWidget()
-        outer.addWidget(self.body, 1)
-        bl = QtWidgets.QVBoxLayout(self.body)
-        bl.setContentsMargins(0, 0, 0, 0)
-
-        # ---------- panely
-        pbox = QtWidgets.QGroupBox(tr("Panely kapitoly"))
-        pg = QtWidgets.QGridLayout(pbox)
         self.ch_list = QtWidgets.QListWidget()
         self.ch_list.setMaximumWidth(150)  # úzký – víc místa pro panely; celý název ukáže bublina
         self.ch_list.setTextElideMode(Qt.ElideRight)
         self.ch_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.ch_list.currentRowChanged.connect(self.show_chapter)
-        pg.addWidget(self.ch_list, 0, 0, 4, 1)
         self.panel_list = QtWidgets.QListWidget()
         self.panel_list.setIconSize(QtCore.QSize(*THUMB))
         self.panel_list.setWordWrap(True)
         self.panel_list.setSpacing(2)
-        self.panel_list.setMinimumHeight(200)
+        self.panel_list.setMinimumHeight(120)
         self.panel_list.currentRowChanged.connect(self.show_panel)
         self.panel_list.itemDoubleClicked.connect(lambda _it: self.pick_image())
-        pg.addWidget(self.panel_list, 0, 1)
         self.text = QtWidgets.QPlainTextEdit()
         self.text.setPlaceholderText(tr("Vypravěč: text do rámečku\nMarie: replika do bubliny"))
         self.text.setToolTip(tr("Každý řádek jedna bublina: „Jméno: text“. Řádek „Vypravěč: …“ jde do rámečku."))
         self.text.setMaximumHeight(110)
         self.text.textChanged.connect(self._text_edited)
-        pg.addWidget(self.text, 1, 1)
-        pg.addWidget(self._make_prompt_edit(), 2, 1)
-        pg.setRowStretch(0, 1)  # větší okno = delší seznam panelů
-        brow = QtWidgets.QHBoxLayout()
         self.b_ai = QtWidgets.QPushButton(tr("🤖 Scénář pomocí AI"))
         self.b_ai.setToolTip(tr("AI zkrátí text kapitoly do panelů, rozdělí repliky do bublin a popíše obrázky"))
         self.b_ai.clicked.connect(self.ai_script)
@@ -121,61 +92,86 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         self.b_preview = QtWidgets.QPushButton(tr("👁 Náhled"))
         self.b_preview.setToolTip(tr("Stránka komiksu s vybraným panelem"))
         self.b_preview.clicked.connect(self.preview)
-        for b in (self.b_ai, self.b_split, self.b_image, self.b_photos):
-            brow.addWidget(b)
-        brow.addStretch(1)
-        brow2 = QtWidgets.QHBoxLayout()
         self.b_undo = QtWidgets.QPushButton(tr("↶ Zpět"))
-        for b in (self.b_add, self.b_del, self.b_up, self.b_down, self.b_preview, self.b_undo):
-            brow2.addWidget(b)
-        brow2.addStretch(1)
-        pg.addLayout(brow, 3, 1)
-        pg.addLayout(brow2, 4, 1)
-        pg.addLayout(self._ai_row(cfg), 5, 0, 1, 2)
-        pg.setColumnStretch(1, 1)
-        bl.addWidget(pbox, 1)
-
-        # ---------- uložení
-        orow = QtWidgets.QHBoxLayout()
-        orow.addWidget(QtWidgets.QLabel(tr("Uložit jako:")))
         self.fmt = QtWidgets.QComboBox()
         for key, text in comic.FORMATS.items():
             self.fmt.addItem(tr(text), key)
         self.fmt.setCurrentIndex(max(0, self.fmt.findData(cfg.get("comic_format", "pdf"))))
         self.fmt.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.fmt.setMinimumContentsLength(16)
-        orow.addWidget(self.fmt, 1)
-        orow.addWidget(QtWidgets.QLabel(tr("Kapitoly:")))
         self.ch_from, self.ch_to = QtWidgets.QSpinBox(), QtWidgets.QSpinBox()
-        orow.addWidget(self.ch_from)
-        orow.addWidget(QtWidgets.QLabel(tr("až")))
-        orow.addWidget(self.ch_to)
-        bl.addLayout(orow)
-        self.bar = QtWidgets.QProgressBar()
-        self.bar.setRange(0, 1000)
-        self.bar.setVisible(False)
-        bl.addWidget(self.bar)
-        bl.addWidget(GpuLine(self.bar))  # využití grafické karty při práci
-        self.log = QtWidgets.QPlainTextEdit()
-        self.log.setReadOnly(True)
-        self.log.setMaximumHeight(100)
-        bl.addWidget(self.log)
-        run = QtWidgets.QHBoxLayout()
         self.b_film = QtWidgets.QPushButton(tr("🎬 Film z obrázků komiksu"))
         self.b_film.setToolTip(tr("Stejné obrázky bez bublin, s pomalým pohybem kamery a prolínáním – scény "
                                   "obrázkového filmu vybraných kapitol se nastaví podle panelů"))
         self.b_film.clicked.connect(self.make_film_scenes)
-        run.addWidget(self.b_film)
-        run.addStretch(1)
         self.b_open = QtWidgets.QPushButton(tr("📂 Otevřít komiks"))
         self.b_open.setVisible(False)
         self.b_open.clicked.connect(self.open_result)
         self.b_start = QtWidgets.QPushButton(tr("💬 Uložit komiks"))
         self.b_start.setObjectName("Primary")
         self.b_start.clicked.connect(self.start)
-        run.addWidget(self.b_open)
-        run.addWidget(self.b_start)
-        bl.addLayout(run)
+
+        for b in (self.b_add, self.b_del, self.b_up, self.b_down):
+            b.setFixedWidth(42)
+        # ---------- pás karet (jako ve Wordu)
+        tabs = [(tr("Domů"), rb.row(
+            rb.group(tr("Kniha"), [self.b_book], [self.b_whisper]),
+            rb.group(tr("Scénář"), [self.b_ai], [self.b_split]),
+            rb.group(tr("Panely"), [self.b_add, self.b_del, self.b_undo], [self.b_up, self.b_down]),
+            rb.group(tr("Obrázek"), [self.b_image, self.b_preview], [self.b_photos])))]
+        tabs += self._ai_tabs(cfg)
+        tabs.append((tr("💾 Uložit"), rb.row(
+            rb.group(tr("Formát"), [tr("Uložit jako:"), self.fmt]),
+            rb.group(tr("Kapitoly"), [self.ch_from, tr("až"), self.ch_to]),
+            rb.group(tr("Film"), [self.b_film]))))
+        top, self.ribbon = rb.bar(tabs, tr("Uložit"), [self.b_start, self.b_open])
+        self._book_parts = [self.ribbon.widget(i) for i in range(1, self.ribbon.count())] + [
+            self.b_ai, self.b_split, self.b_add, self.b_del, self.b_up, self.b_down, self.b_undo, self.b_image,
+            self.b_preview, self.b_photos, self.b_start]
+
+        # ---------- pracovní plocha: kapitoly | panely | text a popis obrázku
+        self.book_info = label("", None)
+        self.hint = label(hint, "Hint")
+        self.body = QtWidgets.QSplitter(Qt.Horizontal)
+        self.body.setChildrenCollapsible(False)
+        self.body.addWidget(self.ch_list)
+        self.body.addWidget(self.panel_list)
+        right = QtWidgets.QWidget()
+        rl = QtWidgets.QVBoxLayout(right)
+        rl.setContentsMargins(0, 0, 0, 0)
+        rl.addWidget(self.text, 1)
+        self.text.setMaximumHeight(16777215)
+        rl.addWidget(self._make_prompt_edit())
+        self.body.addWidget(right)
+        self.body.setStretchFactor(1, 3)
+        self.body.setStretchFactor(2, 2)
+        self.body.setSizes([150, 520, 360])
+        work = QtWidgets.QWidget()
+        wl = QtWidgets.QVBoxLayout(work)
+        wl.setContentsMargins(10, 6, 10, 0)
+        wl.addWidget(self.book_info)
+        wl.addWidget(self.hint)
+        wl.addWidget(self.body, 1)
+
+        # ---------- průběh a záznam dole
+        self.bar = QtWidgets.QProgressBar()
+        self.bar.setRange(0, 1000)
+        self.bar.setVisible(False)
+        self.log = QtWidgets.QPlainTextEdit()
+        self.log.setReadOnly(True)
+        self.log.setMinimumHeight(50)
+        split = QtWidgets.QSplitter(Qt.Vertical)
+        split.setChildrenCollapsible(False)
+        split.addWidget(work)
+        split.addWidget(rb.bottom(self.bar, GpuLine(self.bar), self.log))
+        split.setStretchFactor(0, 5)
+        split.setStretchFactor(1, 1)
+        split.setSizes([520, 120])
+        root = QtWidgets.QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        root.addWidget(top)
+        root.addWidget(split, 1)
         self._edit_setup()
         self.refresh()
 
@@ -192,7 +188,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         self.ed = ed
         proj = ed.project if ed is not None else None
         has = bool(proj and proj.get("chapters"))
-        self.body.setEnabled(has)
+        self._enable(has)
         if not has:
             self.book_info.setText(tr("Otevřete knihu – komiks se udělá z knihy v okně knihy. Z audioknihy bez "
                                       "textu nejdřív udělejte text tlačítkem 🎙."))
@@ -305,35 +301,78 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         self._save()
 
     def ai_script(self):
+        """🤖 Scénář pomocí AI: v této kapitole, nebo v kapitolách od–do; pak se může rovnou kreslit."""
         if self.busy or self.ci < 0 or not self.project:
             return
-        if any(p.get("image") for p in self.panels) and QtWidgets.QMessageBox.question(
-                self, tr("Komiks"), tr("Napsat scénář kapitoly znovu? Současné panely i jejich obrázky se nahradí.")) \
-                != QtWidgets.QMessageBox.Yes:
+        chapters = self._ask_chapters(tr("🤖 Scénář pomocí AI"))
+        if not chapters:
             return
+        done_ch = [c for c in chapters if comic.has_script(self.project, c)]
+        if done_ch:
+            box = QtWidgets.QMessageBox(self)
+            box.setIcon(QtWidgets.QMessageBox.Question)
+            box.setWindowTitle(tr("Komiks"))
+            box.setText(tr("Kapitoly {} už scénář mají – napsat ho znovu? Jejich panely i obrázky se nahradí.")
+                        .format(", ".join(str(c + 1) for c in done_ch)))
+            b_all = box.addButton(tr("Napsat znovu"), QtWidgets.QMessageBox.DestructiveRole)
+            b_rest = box.addButton(tr("Jen kde chybí"), QtWidgets.QMessageBox.AcceptRole) \
+                if len(done_ch) < len(chapters) else None
+            box.addButton(QtWidgets.QMessageBox.Cancel)
+            box.setDefaultButton(b_rest or b_all)
+            self._rewrite_box = box  # pro testy
+            box.exec()
+            if box.clickedButton() is b_rest and b_rest is not None:
+                chapters = [c for c in chapters if c not in done_ch]
+            elif box.clickedButton() is not b_all:
+                return
+        self.write_scripts(chapters, then_draw=chapters)
+
+    def write_scripts(self, chapters: list[int], then_draw: list[int] | None = None):
+        """Scénáře kapitol od AI jeden po druhém; potom (je-li zapnuté „Pak rovnou kreslit“) kreslení."""
         try:
             complete = self._ai_complete()
         except Exception as e:  # noqa: BLE001
             QtWidgets.QMessageBox.warning(self, tr("Komiks"), str(e))
             return
-        proj, ci, style = self.project, self.ci, self.style.currentText()
-        _t, paras = comic.chapter_paras(proj, ci)
+        proj, style = self.project, self.style.currentText()
+        texts = {ci: comic.chapter_paras(proj, ci)[1] for ci in chapters}
         self._busy(True)
-        self.append(tr("🤖 Píšu scénář kapitoly {}…").format(ci + 1))
 
-        def done(panels, err):
+        def work():
+            for n, ci in enumerate(chapters, 1):
+                if self.cancel.is_set():
+                    raise iai.ImageError(tr("Zastaveno."))
+                self.append(tr("🤖 Píšu scénář kapitoly {}…").format(ci + 1)
+                            + (f" ({n}/{len(chapters)})" if len(chapters) > 1 else ""))
+                panels = comic.ai_panels(texts[ci], proj, complete, style, self.append, self.cancel)
+                if not panels:
+                    raise iai.ImageError(tr("AI nevrátila žádné panely."))
+                bridge().later(lambda ci=ci, panels=panels: self._script_done(proj, ci, panels))
+                bridge().later(lambda n=n: self.bar.setValue(int(n / len(chapters) * 1000)))
+
+        def done(_res, err):
             self._busy(False)
-            if err or not panels:
-                self.log.appendPlainText("✗ " + (str(err) if err else tr("AI nevrátila žádné panely.")))
+            if err:
+                self.log.appendPlainText("✗ " + str(err))
                 return
-            if self.project is proj and self.ci == ci:
-                self.panels = panels
-                self._save()
-            else:
-                comic.save_panels(proj, ci, panels)
-            self.log.appendPlainText(tr("✓ Scénář: {} panelů.").format(len(panels)))
+            if then_draw:
+                self._after_ai(then_draw)
 
-        run_bg(lambda: comic.ai_panels(paras, proj, complete, style, self.append, self.cancel), done, owner=self)
+        run_bg(work, done, owner=self)
+
+    def _script_done(self, proj, ci: int, panels: list[dict]):
+        if proj is not self.project:
+            return
+        if ci == self.ci:
+            self.panels = panels
+            self._save()
+        else:
+            comic.save_panels(proj, ci, panels)
+            self.ed.mark_changed()
+        self.log.appendPlainText(tr("✓ Scénář kapitoly {}: {} panelů.").format(ci + 1, len(panels)))
+
+    def _missing_script(self, chapters: list[int]) -> list[int]:
+        return [c for c in chapters if not comic.has_script(self.project, c)]
 
     def add_panel(self):
         if self.ci < 0:
@@ -601,7 +640,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
                 self.log.appendPlainText(tr("✓ Text audioknihy je uložený: {}").format(p))
                 self.win.reader_page.open_independent(str(p), read=False)
                 if self.win.editor is not None and Path(self.win.editor.path) == p:
-                    self.win.nav.setCurrentRow(self.win.MEDIA_ROW)  # zpátky ke komiksu
+                    self.win.nav.setCurrentRow(self.win.COMIC_ROW)  # zpátky ke komiksu
 
             run_bg(work, done, owner=self)
 

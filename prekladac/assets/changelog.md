@@ -61,6 +61,13 @@
 # Historie verzí
 
 **Nová verze**
+- Média: části Audiokniha, Obrázkový film, Hotový film a Komiks jsou v levém panelu pod „Média“ (rozbalí se po kliknutí) místo řady záložek nahoře – každá jako samostatná stránka.
+- Nahrávací studio: mezerník (nahrát / stop) funguje vždy – dřív ho po otevření okna „snědlo“ pole s názvem hlasu nebo zaškrtávátko; držený mezerník už nepřepíná dokola. Okno jde zvětšit na celou obrazovku a roztáhnout za roh.
+- Komiks: 🤖 Scénář pomocí AI jde napsat v kapitolách od–do a kreslení pak začne samo (zaškrtávátko „Pak rovnou kreslit“) – Ollama se uvolní z grafické karty a kreslí Stable Diffusion / FLUX, nic se nemusí přepínat. Totéž po 🤖 Napsat popisy (komiks i film).
+- Komiks: 🖌 Nakreslit chybějící upozorní na kapitoly bez scénáře a nabídne ho nejdřív napsat a pak rovnou kreslit.
+- Komiks a obrázkový film mají pás karet jako okno knihy (Domů, Kreslení AI, Prostředí, Uložit / Video, Film z fotek) místo dlouhého okna s rámečky; seznamy a texty jdou roztáhnout tažením.
+
+**1.0.241 (15. 12. 2026)**
 - 🎙 Nahrávací studio (vlastní hlas) – velký nápis stavu: „Mezerník = nahrát“ → červené **● NAHRÁVÁM… 3,2 s (mezerník = stop)** → „✓ Uloženo – mezerník = nahrát další“. Věta je větším písmem (26 bodů, tlačítky A+ / A− jde změnit a pamatuje se). Při čtení je vidět **živá křivka výšky hlasu** v Hz, po nahrání střední výška a rozsah věty a **rychlost čtení** (slabik za sekundu, slov za minutu – pomalu / přirozeně / rychle). Mezerník už nikdy omylem „neklikne“ na jiné tlačítko.
 - 🚀 Rychlejší spuštění – program už při každém startu nespouští Calibre a Tesseract kvůli stavu součástí (Calibre se rozbíhá dlouho a na Windows ho prověřuje i antivirus); zjistí se až po otevření Nastavení → Součásti.
 - 🔔 Nová verze – kontrola po spuštění běží až po 10 s na pozadí a výsledek je jen **upozornění nahoře v okně** (Aktualizovat teď / Stáhnout v prohlížeči / Přeskočit, nebo u stažené verze Nainstalovat teď / Teď neinstalovat) – nic nevyskakuje a práci nepřeruší. Stažená verze se sama nainstaluje po zavření programu.

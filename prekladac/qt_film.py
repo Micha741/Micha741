@@ -19,6 +19,7 @@ import cast as cs
 import film
 import image_ai as iai
 from i18n import tr
+import qt_ribbon as rb
 from qt_common import GpuLine, bridge, label, run_bg
 
 THUMB = (192, 108)
@@ -46,11 +47,8 @@ class AiDraw:
     SERVICES = {"Claude": "claude", "Google Gemini": "gemini", "OpenAI-kompatibilní": "openai",
                 "Ollama (v počítači)": "ollama"}
 
-    def _ai_row(self, cfg) -> QtWidgets.QVBoxLayout:
-        box = QtWidgets.QVBoxLayout()
-        row = QtWidgets.QHBoxLayout()
-        box.addLayout(row)
-        row.addWidget(QtWidgets.QLabel(tr("🖌 Kreslit AI:")))
+    def _ai_tabs(self, cfg) -> list[tuple[str, QtWidgets.QWidget]]:
+        """Karty pásu „Kreslení AI“ a „Prostředí“ (společné pro komiks i film)."""
         self.draw_engine = QtWidgets.QComboBox()
         for key, (text, tip) in iai.ENGINES.items():
             self.draw_engine.addItem(tr(text), key)
@@ -59,16 +57,13 @@ class AiDraw:
         self.draw_engine.currentIndexChanged.connect(self._engine_changed)
         self.draw_engine.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.draw_engine.setMinimumContentsLength(18)  # okno se vejde i na menší obrazovku
-        row.addWidget(self.draw_engine, 2)  # roztáhne se, když je místo
         self.style = QtWidgets.QComboBox()
         self.style.addItems(list(iai.STYLES))
         self.style.setCurrentText(cfg.get("draw_style", "Knižní ilustrace"))
         self.style.setToolTip(tr("Styl obrázků – pro celou knihu stejný, ať obrázky k sobě ladí"))
         self.style.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.style.setMinimumContentsLength(10)
-        row.addWidget(self.style)
         self.prompt_label = QtWidgets.QLabel(tr("popis píše:"))
-        row.addWidget(self.prompt_label)
         self.prompt_service = QtWidgets.QComboBox()
         for text, key in self.SERVICES.items():
             self.prompt_service.addItem(text, key)
@@ -78,7 +73,6 @@ class AiDraw:
                                           "v počítači)"))
         self.prompt_service.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.prompt_service.setMinimumContentsLength(10)
-        row.addWidget(self.prompt_service, 1)
         self.b_prompt = QtWidgets.QPushButton(tr("✏ Popis…"))
         self.b_prompt.setToolTip(tr("Upravit popis obrázku (prázdný = napíše ho AI)"))
         self.b_prompt.clicked.connect(self.edit_prompt)
@@ -101,25 +95,23 @@ class AiDraw:
         self.b_model = QtWidgets.QPushButton(tr("🧩 Model…"))
         self.b_model.clicked.connect(self.choose_model)
         self._model_tip()
-        row2 = QtWidgets.QHBoxLayout()
-        box.addLayout(row2)
-        for w in (self.b_prompt, self.b_describe, self.b_draw, self.b_draw_all, self.b_test, self.b_model):
-            row2.addWidget(w)
-        row2.addStretch(1)
-        row3 = QtWidgets.QHBoxLayout()
-        box.addLayout(row3)
+        self.auto_draw = QtWidgets.QCheckBox(tr("Pak rovnou kreslit"))
+        self.auto_draw.setToolTip(tr("Až AI dopíše scénář nebo popisy obrázků, začne se samo kreslit (Ollama se "
+                                     "uvolní z grafické karty a kreslí Stable Diffusion / FLUX) – nemusíte nic "
+                                     "přepínat ani vypínat"))
+        self.auto_draw.setChecked(bool(cfg.get("draw_auto_after_ai", True)))
+        self.auto_draw.toggled.connect(self._auto_draw_toggled)
         lab = QtWidgets.QLabel(tr("🌍 Prostředí:"))
         lab.setToolTip(tr("Prostředí příběhu pro všechny obrázky knihy – doba, místo, roční období, oblečení, "
                           "atmosféra. AI ho přidá ke každému popisu obrázku, aby obrázky držely svět příběhu."))
-        row3.addWidget(lab, 0, Qt.AlignTop)
         self.setting_edit = QtWidgets.QPlainTextEdit()
         self.setting_edit.setPlaceholderText(tr("Prostředí příběhu (např. středověká horská vesnice, zima, "
                                                 "večer, lucerny) – u knihy napsané v programu se vezme shrnutí "
                                                 "z osnovy, můžete ho upravit nebo doplnit"))
-        self.setting_edit.setFixedHeight(48)
+        self.setting_edit.setFixedHeight(58)
+        self.setting_edit.setMinimumWidth(420)
         self.setting_edit.setToolTip(lab.toolTip())
         self.setting_edit.textChanged.connect(self._setting_edited)
-        row3.addWidget(self.setting_edit, 1)
         self.b_setting = QtWidgets.QPushButton(tr("↺ Z osnovy"))
         self.b_setting.setToolTip(tr("Vrátí prostředí podle shrnutí příběhu z osnovy knihy"))
         self.b_setting.clicked.connect(self.setting_from_outline)
@@ -127,13 +119,40 @@ class AiDraw:
         self.b_setting_ai.setToolTip(tr("AI (zvolená u „popis píše“) přečte začátek knihy a napíše prostředí "
                                         "příběhu – hodí se hlavně u knih bez osnovy (EPUB, DOCX, přepis audioknihy)"))
         self.b_setting_ai.clicked.connect(self.setting_from_book)
-        sb = QtWidgets.QVBoxLayout()
-        sb.setSpacing(2)
-        sb.addWidget(self.b_setting_ai)
-        sb.addWidget(self.b_setting)
-        row3.addLayout(sb)
         self._engine_changed()
-        return box
+        draw_tab = rb.row(
+            rb.group(tr("Kreslí"), [tr("🖌 Kreslit AI:"), self.draw_engine, self.b_model],
+                     [tr("Styl:"), self.style, self.b_test]),
+            rb.group(tr("Popisy obrázků"), [self.prompt_label, self.prompt_service],
+                     [self.b_prompt, self.b_describe]),
+            rb.group(tr("Kreslit"), [self.b_draw, self.b_draw_all], [self.auto_draw]))
+        setting_tab = rb.row(
+            rb.group(tr("Prostředí příběhu (pro všechny obrázky)"), [lab, self.setting_edit],
+                     [None, self.b_setting_ai]),
+            rb.group(tr("Obnovit"), [self.b_setting]))
+        return [(tr("🖌 Kreslení AI"), draw_tab), (tr("🌍 Prostředí"), setting_tab)]
+
+    def _enable(self, on: bool):
+        """Bez knihy jde jen otevřít knihu – pracovní plocha a karty pro knihu jsou šedé."""
+        self.body.setEnabled(on)
+        self.hint.setVisible(not on)
+        for w in getattr(self, "_book_parts", []):
+            w.setEnabled(on)
+
+    def _auto_draw_toggled(self, on: bool):
+        self.win.cfg["draw_auto_after_ai"] = bool(on)
+        self.win.save_cfg()
+
+    def _after_ai(self, chapters: list[int]):
+        """Po scénáři / popisech od AI: kreslení se spustí samo (je-li zapnuté „Pak rovnou kreslit“)."""
+        if not self.auto_draw.isChecked() or self.cancel.is_set():
+            return
+        self.append(tr("↪ Text je hotový – spouštím kreslení ({}).").format(self.draw_engine.currentText()))
+        QtCore.QTimer.singleShot(0, lambda: self.draw_items(all_missing=True, chapters=chapters))
+
+    def _missing_script(self, chapters: list[int]) -> list[int]:
+        """Kapitoly bez napsaného scénáře (háček stránky – komiks)."""
+        return []
 
     TEST_PROMPT = "a red apple on a wooden table, soft daylight, simple illustration"
 
@@ -225,12 +244,12 @@ class AiDraw:
         if k >= 0:
             self._show_prompt(k)
 
-    def describe_all(self):
+    def describe_all(self, chapters: list[int] | None = None):
         """Popisy obrázků (jen kde chybí) – v této kapitole, nebo v kapitolách od–do. Píše je AI zvolená
-        v „popis píše“."""
+        v „popis píše“. Pak (je-li zapnuté „Pak rovnou kreslit“) se samo kreslí."""
         if self.busy or not self.project or not self._draw_items():
             return
-        chapters = self._ask_chapters(tr("🤖 Napsat popisy"))
+        chapters = chapters or self._ask_chapters(tr("🤖 Napsat popisy"))
         if not chapters:
             return
         kind = self._prompt_kind()
@@ -272,8 +291,14 @@ class AiDraw:
 
         def done(_res, err):
             self._busy(False)
-            self.append("✗ " + str(err) if err else tr("✓ Popisy obrázků jsou hotové – teď stačí 🖌 Nakreslit "
-                                                        "chybějící."))
+            if err:
+                self.append("✗ " + str(err))
+                return
+            if self.auto_draw.isChecked():
+                self.append(tr("✓ Popisy obrázků jsou hotové."))
+                self._after_ai(chapters)
+            else:
+                self.append(tr("✓ Popisy obrázků jsou hotové – teď stačí 🖌 Nakreslit chybějící."))
 
         run_bg(work, done, owner=self)
 
@@ -654,17 +679,31 @@ class AiDraw:
             "Poprvé se stáhne: {}. Pak se kreslí zdarma a bez internetu ve vašem počítači. Pokračovat?").format(
             ", ".join(need))) == QtWidgets.QMessageBox.Yes
 
-    def draw_items(self, all_missing: bool):
+    def draw_items(self, all_missing: bool, chapters: list[int] | None = None):
         if self.busy or not self.project or not self._draw_items():
             return
         if all_missing:
-            chapters = self._ask_chapters(tr("🖌 Nakreslit chybějící"))
+            asked = chapters is None
+            chapters = chapters or self._ask_chapters(tr("🖌 Nakreslit chybějící"))
             if not chapters:
                 return
+            missing = self._missing_script(chapters) if asked else []
+            if missing:
+                what = self._script_question(missing)
+                if what == "cancel":
+                    return
+                if what == "write":
+                    self.write_scripts(missing, then_draw=chapters)
+                    return
             todo, lists = self._chapter_jobs(chapters, self._missing_of)
             if not todo:
-                QtWidgets.QMessageBox.information(self, tr("Kreslit AI"), tr("Všude už je vlastní obrázek."))
+                if asked:
+                    QtWidgets.QMessageBox.information(self, tr("Kreslit AI"), tr("Všude už je vlastní obrázek."))
+                else:
+                    self.append(tr("✓ Všude už je vlastní obrázek – není co kreslit."))
                 return
+            if not asked:
+                self.append(tr("🧹 Ollama se uvolní z grafické karty, kreslí {}.").format(self.draw_engine.currentText()))
         else:
             chapters = [self.ci]
             todo, lists = [(self.ci, max(0, self._draw_current()))], {self.ci: self._draw_items()}
@@ -740,6 +779,26 @@ class AiDraw:
             self.append("✗ " + str(err) if err else tr("✓ Obrázky jsou hotové."))
 
         run_bg(work, done, owner=self)
+
+    def _script_question(self, missing: list[int]) -> str:
+        """Některé kapitoly nemají scénář: write = napsat ho AI a pak kreslit, draw = kreslit i tak, cancel."""
+        box = QtWidgets.QMessageBox(self)
+        box.setIcon(QtWidgets.QMessageBox.Question)
+        box.setWindowTitle(tr("Kreslit AI"))
+        box.setText(tr("Kapitoly {} ještě nemají scénář od AI – panely jsou jen automaticky rozdělený text.")
+                    .format(", ".join(str(c + 1) for c in missing)))
+        box.setInformativeText(tr("Napsat nejdřív scénář (AI rozdělí děj do panelů a popíše obrázky) a pak "
+                                  "rovnou kreslit?"))
+        b_write = box.addButton(tr("🤖 Napsat scénář a kreslit"), QtWidgets.QMessageBox.AcceptRole)
+        b_draw = box.addButton(tr("Kreslit i tak"), QtWidgets.QMessageBox.ActionRole)
+        box.addButton(QtWidgets.QMessageBox.Cancel)
+        box.setDefaultButton(b_write)
+        self._script_box = box  # pro testy
+        box.exec()
+        return "write" if box.clickedButton() is b_write else "draw" if box.clickedButton() is b_draw else "cancel"
+
+    def write_scripts(self, chapters: list[int], then_draw: list[int] | None = None):
+        """Háček stránky: napsat scénář AI v kapitolách (komiks)."""
 
     def _drawn(self, proj, ci: int, items: list[dict], k: int, data: bytes, ext: str, prompt: str, kind: str,
                ai: bool = True):
@@ -915,6 +974,8 @@ class PhotoFilmBox(PhotoFolderMixin, QtWidgets.QGroupBox):
         self.photos: list[Path] = []
         self.on_done = None
         lay = QtWidgets.QVBoxLayout(self)
+        lay.addWidget(label(tr("Film z hotové audioknihy a složky fotek – text knihy není potřeba. Na kartě "
+                               "nahoře vyberte audioknihu a fotky, pak 🎬 Vytvořit film z fotek."), "Hint"))
         r1 = QtWidgets.QHBoxLayout()
         self.b_audio = QtWidgets.QPushButton(tr("🎧 Audiokniha…"))
         self.b_audio.setToolTip(tr("Složka se soubory audioknihy (MP3, M4B, WAV…) – každý soubor bude jedno video"))
@@ -948,9 +1009,8 @@ class PhotoFilmBox(PhotoFolderMixin, QtWidgets.QGroupBox):
         lay.addWidget(GpuLine(self.bar))  # využití grafické karty při práci
         self.log = QtWidgets.QPlainTextEdit()
         self.log.setReadOnly(True)
-        self.log.setMaximumHeight(80)
-        self.log.setVisible(False)
-        lay.addWidget(self.log)
+        self.log.setMinimumHeight(80)
+        lay.addWidget(self.log, 1)
         self._info()
 
     def _info(self):
@@ -1039,61 +1099,29 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         self._thumbs: dict = {}
         cfg = win.cfg
 
-        root = QtWidgets.QVBoxLayout(self)
-        root.setContentsMargins(0, 0, 0, 0)
-        inner = QtWidgets.QWidget()
-        scroll = QtWidgets.QScrollArea()  # na malé obrazovce posuvník místo roztaženého okna
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
-        scroll.setWidget(inner)
-        root.addWidget(scroll)
-        outer = QtWidgets.QVBoxLayout(inner)
-        outer.setContentsMargins(24, 18, 24, 12)
-        outer.addWidget(label("Obrázkový film = audiokniha s obrázky: každá kapitola se uloží jako video MP4, ve kterém "
-                              "vypravěč čte text, obrázky z knihy se pomalu přibližují a prolínají a dole běží titulky. "
-                              "Přehrajete ho v televizi, v telefonu nebo nahrajete na YouTube.", "Hint"))
-        book_row = QtWidgets.QHBoxLayout()
-        self.book_info = label("", None)
-        book_row.addWidget(self.book_info, 1)
+        hint = ("Obrázkový film = audiokniha s obrázky: každá kapitola se uloží jako video MP4, ve kterém vypravěč čte "
+                "text, obrázky z knihy se pomalu přibližují a prolínají a dole běží titulky. Přehrajete ho v televizi, "
+                "v telefonu nebo nahrajete na YouTube.")
         self.b_book = QtWidgets.QPushButton(tr("📂 Otevřít knihu…"))
         self.b_book.setToolTip(tr("Otevřít knihu (*.kniha.json, EPUB, DOCX…) – film se dělá z knihy v okně knihy"))
         self.b_book.clicked.connect(self.open_book)
-        book_row.addWidget(self.b_book)
-        outer.addLayout(book_row)
-
-        self.body = QtWidgets.QWidget()
-        outer.addWidget(self.body, 1)
-        bl = QtWidgets.QVBoxLayout(self.body)
-        bl.setContentsMargins(0, 0, 0, 0)
-
-        # ---------- scény
-        sbox = QtWidgets.QGroupBox(tr("Scény a obrázky"))
-        sg = QtWidgets.QGridLayout(sbox)
         self.ch_list = QtWidgets.QListWidget()
         self.ch_list.setMaximumWidth(150)  # úzký – víc místa pro panely; celý název ukáže bublina
         self.ch_list.setTextElideMode(Qt.ElideRight)
         self.ch_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.ch_list.currentRowChanged.connect(self.show_chapter)
-        sg.addWidget(self.ch_list, 0, 0, 3, 1)
         self.scene_list = QtWidgets.QListWidget()
         self.scene_list.setIconSize(QtCore.QSize(*THUMB))
         self.scene_list.setWordWrap(True)
         self.scene_list.setSpacing(2)
-        self.scene_list.setMinimumHeight(220)
+        self.scene_list.setMinimumHeight(120)
         self.scene_list.itemDoubleClicked.connect(lambda _it: self.pick_image())
         self.scene_list.currentRowChanged.connect(self.show_scene)
-        sg.addWidget(self.scene_list, 0, 1)
         self.scene_info = QtWidgets.QPlainTextEdit()
         self.scene_info.setReadOnly(True)
         self.scene_info.setMaximumHeight(110)
         self.scene_info.setToolTip(tr("Text scény z knihy – z něj AI napíše popis obrázku, když pole Popis "
                                       "obrázku necháte prázdné"))
-        info = QtWidgets.QVBoxLayout()
-        info.setContentsMargins(0, 0, 0, 0)
-        info.addWidget(self._make_prompt_edit())
-        info.addWidget(self.scene_info)
-        sg.addLayout(info, 1, 1)
-        brow = QtWidgets.QHBoxLayout()
         self.b_image = QtWidgets.QPushButton(tr("🖼 Změnit obrázek…"))
         self.b_image.setToolTip(tr("Obrázek scény: z knihy, ze souboru, nebo titulní karta s názvem kapitoly"))
         self.b_image.clicked.connect(self.pick_image)
@@ -1106,79 +1134,119 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         self.b_reset.setToolTip(tr("Scény podle obrázků v kapitole (nová scéna u každého obrázku a asi po minutě)"))
         self.b_reset.clicked.connect(self.reset_scenes)
         self.b_undo = QtWidgets.QPushButton(tr("↶ Zpět"))
-        for b in (self.b_image, self.b_add, self.b_del, self.b_reset, self.b_undo):
-            brow.addWidget(b)
-        brow.addStretch(1)
-        sg.addLayout(brow, 2, 1)
-        sg.addLayout(self._ai_row(cfg), 3, 0, 1, 2)
-        sg.setColumnStretch(1, 1)
-        bl.addWidget(sbox, 1)
-
-        # ---------- nastavení
-        form = QtWidgets.QFormLayout()
         self.voice = QtWidgets.QComboBox()
         for key, v in ab.all_voices().items():
             self.voice.addItem(f"{v['name']} – {tr(v['info'])}", key)
         self.voice.setCurrentIndex(max(0, self.voice.findData(cfg.get("audiobook_voice", "jirka"))))
-        vrow = QtWidgets.QHBoxLayout()
-        self.voice.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.voice.setMinimumContentsLength(16)
-        vrow.addWidget(self.voice, 1)
         self.multi = QtWidgets.QCheckBox(tr("postavy v dialozích jinými hlasy"))
         self.multi.setToolTip(tr("Hlasy postav se nastavují v okně knihy → Kniha → 🎧 Audiokniha"))
-        vrow.addWidget(self.multi)
-        form.addRow(tr("Vypravěč:"), vrow)
-        orow = QtWidgets.QHBoxLayout()
         self.size = QtWidgets.QComboBox()
         self.size.addItem(tr("720p (1280×720) – rychlejší"), "720p")
         self.size.addItem(tr("1080p (1920×1080) – ostřejší"), "1080p")
         self.size.setCurrentIndex(max(0, self.size.findData(cfg.get("film_size", "720p"))))
         self.size.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.size.setMinimumContentsLength(17)
-        orow.addWidget(self.size)
         self.subs = QtWidgets.QCheckBox(tr("titulky"))
         self.subs.setToolTip(tr("Titulky v MP4 (zapnou se v přehrávači) a vedle i soubor .srt"))
         self.subs.setChecked(cfg.get("film_subtitles", True))
-        orow.addWidget(self.subs)
-        orow.addSpacing(16)
-        orow.addWidget(QtWidgets.QLabel(tr("Kapitoly:")))
         self.ch_from, self.ch_to = QtWidgets.QSpinBox(), QtWidgets.QSpinBox()
         for sb in (self.ch_from, self.ch_to):
             sb.valueChanged.connect(self.update_info)
-        orow.addWidget(self.ch_from)
-        orow.addWidget(QtWidgets.QLabel(tr("až")))
-        orow.addWidget(self.ch_to)
-        orow.addStretch(1)
-        form.addRow(tr("Video:"), orow)
-        bl.addLayout(form)
-        self.info = label("", "Hint")
-        bl.addWidget(self.info)
-        self.bar = QtWidgets.QProgressBar()
-        self.bar.setRange(0, 1000)
-        self.bar.setVisible(False)
-        bl.addWidget(self.bar)
-        bl.addWidget(GpuLine(self.bar))  # využití grafické karty při práci
-        self.log = QtWidgets.QPlainTextEdit()
-        self.log.setReadOnly(True)
-        self.log.setMaximumHeight(110)
-        bl.addWidget(self.log)
-        run = QtWidgets.QHBoxLayout()
-        run.addStretch(1)
         self.b_open = QtWidgets.QPushButton(tr("📂 Otevřít složku"))
         self.b_open.setVisible(False)
         self.b_open.clicked.connect(self.open_folder)
         self.b_start = QtWidgets.QPushButton(tr("🎬 Vytvořit obrázkový film"))
         self.b_start.setObjectName("Primary")
         self.b_start.clicked.connect(self.start)
-        run.addWidget(self.b_open)
-        run.addWidget(self.b_start)
-        bl.addLayout(run)
-        self._edit_setup()
         self.photo_box = PhotoFilmBox(win)
-        outer.addWidget(self.photo_box)
+
+        # ---------- pás karet (jako ve Wordu)
+        tabs = [(tr("Domů"), rb.row(
+            rb.group(tr("Kniha"), [self.b_book]),
+            rb.group(tr("Scény"), [self.b_add, self.b_del], [self.b_reset, self.b_undo]),
+            rb.group(tr("Obrázek"), [self.b_image])))]
+        tabs += self._ai_tabs(cfg)
+        tabs.append((tr("🎬 Video"), rb.row(
+            rb.group(tr("Vypravěč"), [self.voice], [self.multi]),
+            rb.group(tr("Video"), [self.size], [self.subs]),
+            rb.group(tr("Kapitoly"), [self.ch_from, tr("až"), self.ch_to]))))
+        pb = self.photo_box
+        tabs.append((tr("📷 Film z fotek"), rb.row(
+            rb.group(tr("Audiokniha a fotky"), [pb.b_audio], [pb.b_pics]),
+            rb.group(tr("Video"), [pb.size], [pb.subs]))))
+        top, self.ribbon = rb.bar(tabs, tr("Vytvořit"), [self.b_start, self.b_open, pb.b_start])
+        pb.b_start.setVisible(False)
+        self._book_parts = [self.ribbon.widget(i) for i in range(1, self.ribbon.count() - 1)] + [
+            self.b_add, self.b_del, self.b_reset, self.b_undo, self.b_image, self.b_start]
+        self.photo_tab = self.ribbon.count() - 1
+
+        # ---------- pracovní plocha: kapitoly | scény | popis a text scény
+        self.book_info = label("", None)
+        self.hint = label(hint, "Hint")
+        self.body = QtWidgets.QSplitter(Qt.Horizontal)
+        self.body.setChildrenCollapsible(False)
+        self.body.addWidget(self.ch_list)
+        self.body.addWidget(self.scene_list)
+        right = QtWidgets.QWidget()
+        rl = QtWidgets.QVBoxLayout(right)
+        rl.setContentsMargins(0, 0, 0, 0)
+        rl.addWidget(self._make_prompt_edit())
+        rl.addWidget(self.scene_info, 1)
+        self.scene_info.setMaximumHeight(16777215)
+        self.body.addWidget(right)
+        self.body.setStretchFactor(1, 3)
+        self.body.setStretchFactor(2, 2)
+        self.body.setSizes([150, 520, 360])
+        book_page = QtWidgets.QWidget()
+        bl = QtWidgets.QVBoxLayout(book_page)
+        bl.setContentsMargins(10, 6, 10, 0)
+        bl.addWidget(self.book_info)
+        bl.addWidget(self.hint)
+        bl.addWidget(self.body, 1)
+        self.work = QtWidgets.QStackedWidget()
+        self.work.addWidget(book_page)
+        photo_page = QtWidgets.QScrollArea()
+        photo_page.setWidgetResizable(True)
+        photo_page.setFrameShape(QtWidgets.QFrame.NoFrame)
+        photo_page.setWidget(self.photo_box)
+        self.work.addWidget(photo_page)
+        self.ribbon.currentChanged.connect(self._ribbon_tab)
+
+        # ---------- průběh a záznam dole
+        self.info = label("", "Hint")
+        self.bar = QtWidgets.QProgressBar()
+        self.bar.setRange(0, 1000)
+        self.bar.setVisible(False)
+        self.log = QtWidgets.QPlainTextEdit()
+        self.log.setReadOnly(True)
+        self.log.setMinimumHeight(50)
+        split = QtWidgets.QSplitter(Qt.Vertical)
+        split.setChildrenCollapsible(False)
+        split.addWidget(self.work)
+        self.bottom = rb.bottom(self.info, self.bar, GpuLine(self.bar), self.log)
+        split.addWidget(self.bottom)
+        split.setStretchFactor(0, 5)
+        split.setStretchFactor(1, 1)
+        split.setSizes([520, 120])
+        root = QtWidgets.QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        root.addWidget(top)
+        root.addWidget(split, 1)
+        self._edit_setup()
         self.folder: Path | None = None
         self.on_done = None  # hotový film → záložka Hotový film (úpravy, jiný formát)
         self.refresh()
+
+    def _ribbon_tab(self, i: int):
+        """Karta „Film z fotek“ ukáže pod pásem film z fotek (bez knihy), ostatní karty film z knihy."""
+        photos = i == self.photo_tab
+        self.work.setCurrentIndex(1 if photos else 0)
+        self.bottom.setVisible(not photos)
+        self.b_start.setVisible(not photos)
+        self.photo_box.b_start.setVisible(photos)
+        if photos:
+            self.b_open.setVisible(False)
 
     # ------------------------------------------------------------ kniha
     def refresh(self):
@@ -1190,7 +1258,7 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         self.ed = ed
         proj = ed.project if ed is not None else None
         has = bool(proj and proj.get("chapters"))
-        self.body.setEnabled(has)
+        self._enable(has)
         if not has:
             self.book_info.setText(tr("Otevřete knihu – film se udělá z knihy, kterou máte v okně knihy "
                                       "(Napsat knihu nebo Čtečka)."))

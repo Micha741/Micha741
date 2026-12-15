@@ -172,6 +172,11 @@ def panels_for(project: dict, ci: int) -> list[dict]:
     return auto_panels(paras, cs.state(project)["chars"])
 
 
+def has_script(project: dict, ci: int) -> bool:
+    """Kapitola má uložený scénář (od AI, nebo upravený ručně) – ne jen automatické rozdělení textu."""
+    return _saved(project, ci)[0] is not None
+
+
 def script_outdated(project: dict, ci: int) -> bool:
     """True, když se text kapitoly od uloženého scénáře změnil (scénář zůstal, jak byl)."""
     return _saved(project, ci)[1]
