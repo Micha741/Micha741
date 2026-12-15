@@ -1757,21 +1757,18 @@ class ReaderPage(QtWidgets.QWidget):
 
         outer = QtWidgets.QVBoxLayout(self)
         outer.setContentsMargins(24, 18, 24, 12)
-        outer.addWidget(label("📖 Čtečka", "PageTitle", wrap=False))
         self.tabs = QtWidgets.QTabWidget()
         outer.addWidget(self.tabs, 1)
 
         mine = QtWidgets.QWidget()
         lay = QtWidgets.QVBoxLayout(mine)
         lay.setSpacing(12)
-        lay.addWidget(label("Otevřete knihu a čtěte ji jako v e-čtečce: listování stránek, záložky, označování "
-                            "barvami s poznámkou, hledání, překlad slova, slovníček a čtení nahlas. "
-                            "Mezi čtením a úpravami knihy přepnete v levém panelu (Napsat knihu / Čtečka) "
-                            "nebo klávesou F6.", "Hint"))
         b = QtWidgets.QPushButton(emoji_icon("📂"), " Otevřít knihu ke čtení…")
         b.setObjectName("BigPrimary")
         b.setMinimumHeight(48)
-        b.setToolTip("EPUB, PDF (i s heslem), DOCX, MOBI, AZW3, FB2, ODT, RTF, TXT nebo projekt knihy *.kniha.json")
+        b.setToolTip("EPUB, PDF (i s heslem), DOCX, MOBI, AZW3, FB2, ODT, RTF, TXT nebo projekt knihy *.kniha.json. "
+                     "Čtení jako v e-čtečce: listování, záložky, barvy s poznámkou, hledání, překlad slova, "
+                     "slovníček a čtení nahlas; mezi čtením a úpravami přepnete klávesou F6.")
         b.clicked.connect(self.pick)
         row = QtWidgets.QHBoxLayout()
         row.addWidget(b)
@@ -1923,8 +1920,6 @@ class SettingsPage(QtWidgets.QWidget):
         lay = QtWidgets.QVBoxLayout(self)
         # nadpis a tlačítko Uložit nahoře – na menší obrazovce tak nezmizí pod lištou Windows
         head = QtWidgets.QHBoxLayout()
-        head.addWidget(h_title("Nastavení"))
-        head.addSpacing(16)
         head.addWidget(label("Klíče se ukládají zašifrovaně (Windows DPAPI) jen pro váš účet ve Windows.", "Hint"),
                        1)
         self.save_btn = primary("💾 Uložit nastavení")
@@ -2894,7 +2889,6 @@ class HelpPage(QtWidgets.QWidget):
         self.win = win
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(24, 18, 24, 12)
-        lay.addWidget(label("❓ Nápověda", "PageTitle", wrap=False))
         self.tabs = QtWidgets.QTabWidget()
         lay.addWidget(self.tabs, 1)
         self.about = QtWidgets.QTextBrowser()

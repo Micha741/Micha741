@@ -93,10 +93,10 @@ class EditBox(QtWidgets.QWidget):
             brow.addWidget(w)
         brow.addStretch(1)
         g.addLayout(brow)
-        g.addWidget(label(tr("Táhnutím myší po filmu označte úsek – klávesa Delete ho vystřihne. Pravé tlačítko "
-                             "nabídne titulek, políčko s textem nebo obrázkem, zvuk, přechod, filtr a hlasitost. "
-                             "Položky na osách jdou posouvat myší, dvojklik je upraví; políčka posunete "
-                             "a zvětšíte přímo v obraze."), "Hint"))
+        box.setToolTip(tr("Táhnutím myší po filmu označte úsek – klávesa Delete ho vystřihne. Pravé tlačítko "
+                          "nabídne titulek, políčko s textem nebo obrázkem, zvuk, přechod, filtr a hlasitost. "
+                          "Položky na osách jdou posouvat myší, dvojklik je upraví; políčka posunete "
+                          "a zvětšíte přímo v obraze."))
         self.film_label = label("", "Hint")
         g.addWidget(self.film_label)
         lay.addWidget(box)

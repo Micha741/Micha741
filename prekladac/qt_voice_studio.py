@@ -76,10 +76,6 @@ class StudioDialog(QtWidgets.QDialog):
         self.rec: vs.Recorder | None = None
         self.i = max(0, self.ds.next_missing())
         lay = QtWidgets.QVBoxLayout(self)
-        lay.addWidget(label("Čtěte přirozeně a v klidu, jako byste předčítal knihu – vždy stejně daleko od mikrofonu, "
-                            "v tiché místnosti. Na kvalitě mikrofonu záleží (stačí dobrý náhlavní). Nahrávat jde po "
-                            "částech, nahrané věty se ukládají hned. Pro dobrý hlas nahrajte aspoň 300 vět (asi 30–60 minut).",
-                            "Hint"))
         top = QtWidgets.QHBoxLayout()
         top.addWidget(QtWidgets.QLabel(tr("Hlas:")))
         self.name = QtWidgets.QComboBox()
@@ -106,20 +102,36 @@ class StudioDialog(QtWidgets.QDialog):
         self.text.setMinimumHeight(150)
         self.text.setFrameShape(QtWidgets.QFrame.StyledPanel)
         self.text.setTextInteractionFlags(Qt.NoTextInteraction)
+        self.text.setToolTip(tr("Čtěte přirozeně a v klidu, jako byste předčítal knihu – vždy stejně daleko od "
+                                "mikrofonu, v tiché místnosti. Nahrané věty se ukládají hned. Pro dobrý hlas nahrajte "
+                                "aspoň 300 vět (asi 30–60 minut)."))
         trow.addWidget(self.text, 1)
-        zoom = QtWidgets.QVBoxLayout()
-        for sign, d in (("A+", 2), ("A−", -2)):
-            b = QtWidgets.QToolButton()
-            b.setText(sign)
-            b.setToolTip(tr("Větší / menší písmo věty"))
-            b.setFocusPolicy(Qt.NoFocus)
-            b.clicked.connect(lambda _=False, d=d: self.set_font_size(self.font_size + d))
-            zoom.addWidget(b)
-        zoom.addStretch(1)
-        trow.addLayout(zoom)
         lay.addLayout(trow, 1)
+        # velikost písma věty: posuvník (malé A … velké A)
+        zrow = QtWidgets.QHBoxLayout()
+        small, big = QtWidgets.QLabel("A"), QtWidgets.QLabel("A")
+        small.setStyleSheet("font-size: 9pt;")
+        big.setStyleSheet("font-size: 16pt; font-weight: bold;")
+        self.zoom = QtWidgets.QSlider(Qt.Horizontal)
+        self.zoom.setRange(14, 48)
+        self.zoom.setSingleStep(1)
+        self.zoom.setPageStep(4)
+        self.zoom.setFocusPolicy(Qt.NoFocus)  # mezerník = nahrát, ne posuvník
+        self.zoom.setToolTip(tr("Velikost písma věty"))
+        self.zoom.setMaximumWidth(260)
+        self.zoom_label = QtWidgets.QLabel()
+        self.zoom_label.setMinimumWidth(40)
+        zrow.addStretch(1)
+        zrow.addWidget(QtWidgets.QLabel(tr("Písmo:")))
+        zrow.addWidget(small)
+        zrow.addWidget(self.zoom)
+        zrow.addWidget(big)
+        zrow.addWidget(self.zoom_label)
+        lay.addLayout(zrow)
         self.font_size = self.ds.font_size
         self.set_font_size(self.font_size, save=False)
+        self.zoom.valueChanged.connect(self.set_font_size)
+        self.zoom.sliderReleased.connect(lambda: self.set_font_size(self.zoom.value()))
         self.level = QtWidgets.QProgressBar()
         self.level.setRange(0, 32767)
         self.level.setTextVisible(False)
@@ -227,6 +239,13 @@ class StudioDialog(QtWidgets.QDialog):
         f.setPointSize(self.font_size)
         self.text.setFont(f)
         self.text.setStyleSheet(f"font-size: {self.font_size}pt; padding: 12px;")  # styl programu má vlastní velikost
+        if hasattr(self, "zoom"):
+            self.zoom.blockSignals(True)
+            self.zoom.setValue(self.font_size)
+            self.zoom.blockSignals(False)
+            self.zoom_label.setText(f"{self.font_size} pt")
+            if self.zoom.isSliderDown():
+                save = False  # uloží se až po puštění posuvníku
         if save:
             self.ds.font_size = self.font_size
             self.ds.save()

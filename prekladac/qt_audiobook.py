@@ -50,8 +50,6 @@ class AudiobookDialog(QtWidgets.QDialog):
         outer.addWidget(scroll, 1)
         lay = QtWidgets.QVBoxLayout(inner)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(label("Každá kapitola se uloží jako jeden soubor MP3 (s názvem kapitoly, autorem, knihou "
-                            "a obálkou) a k nim seznam skladeb .m3u – přehrajete v telefonu, v autě i v počítači.", "Hint"))
         vbox = QtWidgets.QGroupBox(tr("Hlas (vypravěč)"))
         vg = QtWidgets.QVBoxLayout(vbox)
         grid = QtWidgets.QGridLayout()  # dva sloupce – okno se vejde i na menší obrazovku

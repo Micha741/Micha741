@@ -667,9 +667,8 @@ class MediaPage(QtWidgets.QWidget):
         super().__init__()
         self.win = win
         outer = QtWidgets.QVBoxLayout(self)
-        outer.setContentsMargins(24, 18, 24, 12)
-        self.title = label("🎞 " + tr("Média"), "PageTitle", wrap=False)
-        outer.addWidget(self.title)
+        outer.setContentsMargins(0, 0, 0, 0)  # bez nadpisu, pás karet až nahoru – jako Překlad
+        self.title = label("🎞 " + tr("Média"), "PageTitle", wrap=False)  # jen pro název okna, nezobrazuje se
         # části se přepínají v levém panelu pod „Média“ – řada záložek nahoře je skrytá
         self.tabs = QtWidgets.QTabWidget()
         self.tabs.tabBar().hide()
@@ -707,10 +706,10 @@ class MediaPage(QtWidgets.QWidget):
         vw = QtWidgets.QWidget()
         vl = QtWidgets.QVBoxLayout(vw)
         vl.setContentsMargins(8, 10, 8, 8)
-        vl.addWidget(label(tr("Hotový obrázkový film (nebo jiná videa po kapitolách): pořadí, názvy kapitol, odebrání, "
-                              "střih s přechody, filtry a textem v obraze, další jazykové stopy a uložení jako MP4, "
-                              "MKV nebo WebM – po kapitolách nebo jako jeden film s kapitolami."), "Hint"))
         self.video_panel = MediaPanel(win, "video")
+        self.video_panel.setToolTip(tr("Hotový obrázkový film (nebo jiná videa po kapitolách): pořadí, názvy kapitol, "
+                                       "střih s přechody, filtry, text v obraze, další jazykové stopy a uložení jako "
+                                       "MP4, MKV nebo WebM"))
         vl.addWidget(self.video_panel, 1)
         self.tabs.addTab(_scroll(vw), tr("✂ Hotový film"))
 

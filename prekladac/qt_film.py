@@ -135,7 +135,6 @@ class AiDraw:
     def _enable(self, on: bool):
         """Bez knihy jde jen otevřít knihu – pracovní plocha a karty pro knihu jsou šedé."""
         self.body.setEnabled(on)
-        self.hint.setVisible(not on)
         for w in getattr(self, "_book_parts", []):
             w.setEnabled(on)
 
@@ -974,8 +973,6 @@ class PhotoFilmBox(PhotoFolderMixin, QtWidgets.QGroupBox):
         self.photos: list[Path] = []
         self.on_done = None
         lay = QtWidgets.QVBoxLayout(self)
-        lay.addWidget(label(tr("Film z hotové audioknihy a složky fotek – text knihy není potřeba. Na kartě "
-                               "nahoře vyberte audioknihu a fotky, pak 🎬 Vytvořit film z fotek."), "Hint"))
         r1 = QtWidgets.QHBoxLayout()
         self.b_audio = QtWidgets.QPushButton(tr("🎧 Audiokniha…"))
         self.b_audio.setToolTip(tr("Složka se soubory audioknihy (MP3, M4B, WAV…) – každý soubor bude jedno video"))
@@ -1183,6 +1180,8 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         # ---------- pracovní plocha: kapitoly | scény | popis a text scény
         self.book_info = label("", None)
         self.hint = label(hint, "Hint")
+        self.hint.setVisible(False)  # bez popisu nahoře – vysvětlení je v bublině
+        self.book_info.setToolTip(tr(hint))
         self.body = QtWidgets.QSplitter(Qt.Horizontal)
         self.body.setChildrenCollapsible(False)
         self.body.addWidget(self.ch_list)

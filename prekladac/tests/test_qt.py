@@ -1632,8 +1632,9 @@ def test_voice_studio_dialog_records_with_fake_mic(qapp, monkeypatch):
     dlg = StudioDialog(name="zkouska")
     assert dlg.text.font().pointSize() >= 26 and "26pt" in dlg.text.styleSheet()
     assert "Mezerník = nahrát" in dlg.state.text()
-    dlg.set_font_size(30)
-    assert vs.Dataset("zkouska").font_size == 30                 # písmo se pamatuje u hlasu
+    dlg.zoom.setValue(30)                                       # posuvník písma
+    assert vs.Dataset("zkouska").font_size == 30 and "30pt" in dlg.text.styleSheet()  # písmo se pamatuje u hlasu
+    assert dlg.zoom_label.text() == "30 pt"
     first = dlg.i
     dlg.toggle()
     assert "Stop" in dlg.b_rec.text() and "NAHRÁVÁM" in dlg.state.text()
