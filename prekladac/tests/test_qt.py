@@ -113,7 +113,7 @@ def test_main_window_builds(qapp):
     import qt_main
 
     w = qt_main.MainWindow()
-    for i in range(6):
+    for i in range(w.nav.count()):
         w.nav.setCurrentRow(i)
     assert w.stack.currentIndex() == 5
     w.book.desc.setPlainText("krátce")
@@ -1020,7 +1020,8 @@ def test_reader_in_sidebar_opens_book_for_reading(qapp, tmp_path):
     win = qt_main.MainWindow()
     win.show()
     texts = [win.nav.item(i).text() for i in range(win.nav.count())]
-    assert texts == ["Překlad", "Napsat knihu", "Čtečka", "Média", "Nastavení", "Nápověda"]
+    assert [t.strip() for t in texts] == ["Překlad", "Napsat knihu", "Čtečka", "Média", "Audiokniha", "Obrázkový film",
+                                          "Hotový film", "Komiks", "Nastavení", "Nápověda"]
     win.nav.setCurrentRow(win.READER_ROW)
     assert win.stack.currentWidget().findChild(qt_main.ReaderPage) is win.reader_page
     proj = {"language": "čeština", "outline": json.loads(json.dumps(OUTLINE)), "words": 1000,
@@ -2833,4 +2834,26 @@ def test_comic_and_film_have_ribbon(qapp):
     assert film.work.currentIndex() == 1 and not film.photo_box.b_start.isHidden() and film.b_start.isHidden()
     film.ribbon.setCurrentIndex(0)
     assert film.work.currentIndex() == 0 and not film.b_start.isHidden()
+    win.close()
+
+
+def test_media_parts_in_sidebar(qapp):
+    """Média se rozbalí v levém panelu: Audiokniha, Obrázkový film, Hotový film, Komiks – bez řady záložek."""
+    import qt_main
+
+    win = qt_main.MainWindow()
+    m = win.media_page
+    hidden = lambda: [win.nav.item(r).isHidden() for r in win.MEDIA_ROWS]
+    assert hidden() == [True] * 4 and m.tabs.tabBar().isHidden()
+    win.nav.setCurrentRow(win.MEDIA_ROW)                     # Média = rozbalit a otevřít první část
+    assert hidden() == [False] * 4 and win.nav.currentRow() == win.AUDIOBOOK_ROW
+    assert win.stack.currentIndex() == 3 and m.tabs.currentIndex() == 0
+    win.nav.setCurrentRow(win.COMIC_ROW)
+    assert m.tabs.currentWidget() is m.comic and "Komiks" in m.title.text()
+    m.comic.to_film()                                         # komiks → obrázkový film: označí se i vlevo
+    assert win.nav.currentRow() == win.FILM_ROW and m.tabs.currentWidget() is m.film
+    win.nav.setCurrentRow(win.SETTINGS_ROW)
+    assert hidden() == [True] * 4 and win.stack.currentIndex() == 4
+    win.nav.setCurrentRow(win.MEDIA_ROW)                      # znovu Média → naposledy použitá část
+    assert win.nav.currentRow() == win.FILM_ROW
     win.close()

@@ -61,6 +61,7 @@
 # Historie verzí
 
 **Nová verze**
+- Média: části Audiokniha, Obrázkový film, Hotový film a Komiks jsou v levém panelu pod „Média“ (rozbalí se po kliknutí) místo řady záložek nahoře – každá jako samostatná stránka.
 - Nahrávací studio: mezerník (nahrát / stop) funguje vždy – dřív ho po otevření okna „snědlo“ pole s názvem hlasu nebo zaškrtávátko; držený mezerník už nepřepíná dokola. Okno jde zvětšit na celou obrazovku a roztáhnout za roh.
 - Komiks: 🤖 Scénář pomocí AI jde napsat v kapitolách od–do a kreslení pak začne samo (zaškrtávátko „Pak rovnou kreslit“) – Ollama se uvolní z grafické karty a kreslí Stable Diffusion / FLUX, nic se nemusí přepínat. Totéž po 🤖 Napsat popisy (komiks i film).
 - Komiks: 🖌 Nakreslit chybějící upozorní na kapitoly bez scénáře a nabídne ho nejdřív napsat a pak rovnou kreslit.

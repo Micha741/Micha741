@@ -640,7 +640,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
                 self.log.appendPlainText(tr("✓ Text audioknihy je uložený: {}").format(p))
                 self.win.reader_page.open_independent(str(p), read=False)
                 if self.win.editor is not None and Path(self.win.editor.path) == p:
-                    self.win.nav.setCurrentRow(self.win.MEDIA_ROW)  # zpátky ke komiksu
+                    self.win.nav.setCurrentRow(self.win.COMIC_ROW)  # zpátky ke komiksu
 
             run_bg(work, done, owner=self)
 
