@@ -346,6 +346,7 @@ QTabBar::tab:selected { background: $surface; border-color: $border; border-bott
 QScrollArea { border: none; background: transparent; }
 #Ribbon { background: $surface; border-bottom: 1px solid $ribbon_border; }
 #RibbonGroup { background: transparent; }
+#RibbonGroup QPushButton { padding: 3px 8px; }
 #RibbonLabel { color: $muted; font-size: 8pt; }
 #RibbonBar { background: $surface; border-bottom: 1px solid $ribbon_border; }
 #RibbonBar QTabWidget::pane { border: none; background: $surface; }

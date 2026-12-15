@@ -61,6 +61,9 @@
 # Historie verzí
 
 **Nová verze**
+- Komiks: 🤖 Scénář pomocí AI jde napsat v kapitolách od–do a kreslení pak začne samo (zaškrtávátko „Pak rovnou kreslit“) – Ollama se uvolní z grafické karty a kreslí Stable Diffusion / FLUX, nic se nemusí přepínat. Totéž po 🤖 Napsat popisy (komiks i film).
+- Komiks: 🖌 Nakreslit chybějící upozorní na kapitoly bez scénáře a nabídne ho nejdřív napsat a pak rovnou kreslit.
+- Komiks a obrázkový film mají pás karet jako okno knihy (Domů, Kreslení AI, Prostředí, Uložit / Video, Film z fotek) místo dlouhého okna s rámečky; seznamy a texty jdou roztáhnout tažením.
 
 **1.0.241 (15. 12. 2026)**
 - 🎙 Nahrávací studio (vlastní hlas) – velký nápis stavu: „Mezerník = nahrát“ → červené **● NAHRÁVÁM… 3,2 s (mezerník = stop)** → „✓ Uloženo – mezerník = nahrát další“. Věta je větším písmem (26 bodů, tlačítky A+ / A− jde změnit a pamatuje se). Při čtení je vidět **živá křivka výšky hlasu** v Hz, po nahrání střední výška a rozsah věty a **rychlost čtení** (slabik za sekundu, slov za minutu – pomalu / přirozeně / rychle). Mezerník už nikdy omylem „neklikne“ na jiné tlačítko.

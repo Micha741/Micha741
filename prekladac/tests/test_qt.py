@@ -1958,7 +1958,7 @@ def test_film_page_draws_missing_pictures(qapp, tmp_path, monkeypatch):
     monkeypatch.setattr(page, "_ai_complete", lambda: (lambda s, u, schema, m: {"prompt": "a forest"}))
     page.draw_engine.setCurrentIndex(page.draw_engine.findData("sd-cpu"))
     page.style.setCurrentText("Komiks")
-    assert page.prompt_service.isVisibleTo(page)
+    assert page.prompt_service.isVisibleTo(page.ribbon.widget(1))
     page.draw_scenes(all_missing=True)
     for _ in range(500):
         qapp.processEvents()
@@ -2002,7 +2002,7 @@ def test_film_page_draws_missing_pictures(qapp, tmp_path, monkeypatch):
     assert drawn[-1] == (page.TEST_PROMPT, "sd-cpu") and "Kreslení funguje" in page.log.toPlainText()
     assert len(ed.project["images"]) == n_images                    # do knihy se nic nepřidalo
     page.draw_engine.setCurrentIndex(page.draw_engine.findData("gemini"))   # Gemini: popis z českého textu
-    assert page.prompt_service.isVisibleTo(page)                    # AI píše i hromadné popisy
+    assert page.prompt_service.isVisibleTo(page.ribbon.widget(1))                    # AI píše i hromadné popisy
     page.scene_list.setCurrentRow(1)
     page.draw_scenes(all_missing=False)
     for _ in range(500):
@@ -2684,6 +2684,7 @@ def test_draw_and_describe_continue_to_next_chapters(qapp, tmp_path, monkeypatch
         monkeypatch.setattr(p, "_ai_complete", lambda: (lambda s, u, schema, m: {"prompt": "a dragon"}))
         p.draw_engine.setCurrentIndex(p.draw_engine.findData("sd-cpu"))
     page.ch_list.setCurrentRow(1)
+    page.auto_draw.setChecked(False)                        # tady jen popisy (kreslení zvlášť níž)
     t = answer(page, (2, 3))
     page.describe_all()                                     # popisy v kapitolách 2–3
     wait(page)
@@ -2747,3 +2748,78 @@ def test_gpu_line_under_progress_bar(qapp, monkeypatch):
     qapp.processEvents()
     assert not gpu.isVisible() and not gpu._timer.isActive()
     w.close()
+
+
+def test_comic_script_then_draws_by_itself(qapp, tmp_path, monkeypatch):
+    """🖌 Nakreslit chybějící bez scénáře → upozornění „Napsat scénář a kreslit“; AI napíše scénář ve všech
+    kapitolách a kreslení se spustí samo (Ollama se uvolní, nemusí se nic přepínat)."""
+    import comic
+    import image_ai as iai
+    import qt_main
+    import test_film as tf
+    from qt_editor import BookEditor
+
+    win = qt_main.MainWindow()
+    proj, _a, _b = tf.book()
+    proj.update({"language": "čeština", "words": 1000})
+    proj["chapters"].append({"text": "Kapitola číslo 2. Drak letí nad horami.", "html": ""})
+    proj["outline"]["chapters"].append({"title": "Díl 2"})
+    ed = BookEditor(proj, tmp_path / "f.kniha.json", None, text_assist={}, save_options=lambda: None, app_cfg=win.cfg)
+    win.show_editor(ed)
+    drawn, asked = [], []
+    monkeypatch.setattr(iai, "draw", lambda prompt, engine, cfg, log=None, cancel=None: (
+        drawn.append(prompt), (tf._img((0, 200, 0), (96, 54)), "jpg"))[1])
+    win.nav.setCurrentRow(win.MEDIA_ROW)
+    page = win.media_page.comic
+    monkeypatch.setattr(page, "_confirm_downloads", lambda engine: True)
+    monkeypatch.setattr(page, "_ask_chapters", lambda title: [0, 1])
+    monkeypatch.setattr(page, "_ai_complete", lambda: (lambda s, u, schema, m: (
+        asked.append(u), {"panels": [{"caption": "Drak letí.", "prompt": "a dragon over mountains"}]})[1]))
+    page.draw_engine.setCurrentIndex(page.draw_engine.findData("sd-cpu"))
+    assert page.auto_draw.isChecked()                        # výchozí: po scénáři rovnou kreslit
+    page.ch_list.setCurrentRow(0)
+    assert page._missing_script([0, 1]) == [0, 1]
+
+    def click():
+        box = getattr(page, "_script_box", None)
+        if box is not None and box.isVisible():
+            box.buttons()[0].click()                         # 🤖 Napsat scénář a kreslit
+    t = QtCore.QTimer()
+    t.timeout.connect(click)
+    t.start(20)
+    page.draw_items(all_missing=True)
+    for _ in range(1500):
+        qapp.processEvents()
+        if len(drawn) >= 2 and not page.busy:
+            break
+        QtCore.QThread.msleep(10)
+    t.stop()
+    log = page.log.toPlainText()
+    assert "Kapitoly 1, 2 ještě nemají scénář" in page._script_box.text()
+    assert len(asked) == 2 and comic.has_script(ed.project, 0) and comic.has_script(ed.project, 1)
+    store = ed.project["comic"]["chapters"]
+    assert "spouštím kreslení" in log and len(drawn) == sum(len(store[ci]["panels"]) for ci in ("0", "1"))
+    assert all(p.get("image") in ed.project["images"] for ci in ("0", "1") for p in store[ci]["panels"])
+    assert page._missing_script([0, 1]) == []
+    ed.dirty = False
+    win.close()
+
+
+def test_comic_and_film_have_ribbon(qapp):
+    """Komiks a obrázkový film mají pás karet jako okno knihy (Domů, Kreslení AI, Prostředí…)."""
+    import qt_main
+
+    win = qt_main.MainWindow()
+    comic, film = win.media_page.comic, win.film_page
+    names = lambda r: [r.tabText(i) for i in range(r.count())]
+    assert names(comic.ribbon)[:3] == ["Domů", "🖌 Kreslení AI", "🌍 Prostředí"] and "💾 Uložit" in names(comic.ribbon)
+    assert "🎬 Video" in names(film.ribbon) and "📷 Film z fotek" in names(film.ribbon)
+    assert comic.b_ai.isVisibleTo(comic.ribbon.widget(0)) and comic.draw_engine.isVisibleTo(comic.ribbon.widget(1))
+    assert comic.auto_draw.isVisibleTo(comic.ribbon.widget(1)) and comic.setting_edit.isVisibleTo(comic.ribbon.widget(2))
+    assert not comic.b_ai.isEnabled()                         # bez knihy jen „Otevřít knihu“
+    assert comic.b_book.isEnabled()
+    film.ribbon.setCurrentIndex(film.photo_tab)              # film z fotek: vlastní plocha i tlačítko
+    assert film.work.currentIndex() == 1 and not film.photo_box.b_start.isHidden() and film.b_start.isHidden()
+    film.ribbon.setCurrentIndex(0)
+    assert film.work.currentIndex() == 0 and not film.b_start.isHidden()
+    win.close()
