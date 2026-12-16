@@ -31,7 +31,7 @@ class FakeDev:
     """Mikrofon: odpovídá na dotazy, zapamatuje si poslané příkazy."""
 
     def __init__(self):
-        self.state = {mic_led.RGB_ENABLE: 1, mic_led.RGB_COLOR: 7, mic_led.LIGHTING_LINKAGE: 1}
+        self.state = {mic_led.RGB_ENABLE: 1, mic_led.RGB_COLOR: 7, mic_led.LIGHTING_LINKAGE: 1, mic_led.MIC_MUTE: 0}
         self.sent, self.pending, self.closed = [], [], threading.Event()
 
     def write(self, data):
@@ -121,3 +121,35 @@ def test_led_survives_unplug_and_replug(monkeypatch):
     assert second.closed.wait(5)
     assert (mic_led.LIGHTING_LINKAGE, 0) in second.sent
     assert (mic_led.RGB_COLOR, mic_led.COLORS["blue"]) in second.sent
+
+
+def test_mute_button_turns_led_off_and_back(monkeypatch):
+    """Tlačítko mute na mikrofonu: LED zhasne, po odtlumení zase barva podle stavu; studio se to dozví."""
+    import time
+    monkeypatch.setattr(mic_led.MicLed, "POLL_SECONDS", 0.02)
+    dev = FakeDev()
+    seen = []
+    led = mic_led.MicLed(opener=lambda: dev)
+    led.on_mute = seen.append
+    led.show_color("red")
+    for _ in range(200):
+        if (mic_led.RGB_COLOR, mic_led.COLORS["red"]) in dev.sent and seen == [False]:
+            break
+        time.sleep(0.01)
+    dev.state[mic_led.MIC_MUTE] = 1                          # zmáčknuto mute
+    for _ in range(200):
+        if led.muted:
+            break
+        time.sleep(0.01)
+    assert led.muted and seen[-1] is True and dev.sent[-1] == (mic_led.RGB_ENABLE, 0)
+    led.show_color("green")                                  # ztlumený mikrofon nesvítí
+    time.sleep(0.1)
+    assert (mic_led.RGB_COLOR, mic_led.COLORS["green"]) not in dev.sent
+    dev.state[mic_led.MIC_MUTE] = 0
+    for _ in range(200):
+        if led.muted is False:
+            break
+        time.sleep(0.01)
+    led.close()
+    assert dev.closed.wait(5) and seen[-1] is False
+    assert (mic_led.RGB_COLOR, mic_led.COLORS["green"]) in dev.sent       # po odtlumení zase barva

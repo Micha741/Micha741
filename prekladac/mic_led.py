@@ -11,6 +11,7 @@ import sys
 import threading
 
 VID, PID = 0x352F, 0x0104
+MIC_MUTE = 0x2022  # 1 = ztlumeno tlačítkem na mikrofonu
 RGB_ENABLE, RGB_BRIGHTNESS, RGB_COLOR, LIGHTING_LINKAGE = 0x2036, 0x2037, 0x2038, 0x2039
 COLORS = {"white": 0, "red": 1, "orange": 2, "yellow": 3, "green": 4, "cyan": 5, "blue": 6, "purple": 7,
           "rainbow": 8}
@@ -20,7 +21,9 @@ NAMES = {"off": "vypnuto", "white": "bílá", "red": "červená", "orange": "ora
          "green": "zelená", "cyan": "azurová", "blue": "modrá", "purple": "fialová", "rainbow": "duha"}
 # režim nahrávacího studia → barva (výchozí: nenahrávám = zhasnuto, nahrávám = červená, přehrávám = zelená)
 MODES = {"idle": "nenahrávám", "rec": "nahrávám", "play": "přehrávám"}
-DEFAULTS = {"enabled": True, "idle": "off", "rec": "red", "play": "green"}
+# mute_rec: tlačítko mute na mikrofonu ovládá nahrávání jako mezerník (odtlumit = nahrávat, ztlumit = stop)
+DEFAULTS = {"enabled": True, "idle": "off", "rec": "red", "play": "green", "mute_rec": False}
+FLAGS = ("enabled", "mute_rec")
 
 
 def load_settings(path) -> dict:
@@ -31,8 +34,9 @@ def load_settings(path) -> dict:
     out = dict(DEFAULTS)
     try:
         d = json.loads(Path(path).read_text(encoding="utf-8"))
-        out.update({k: v for k, v in d.items() if k in DEFAULTS and (k == "enabled" or v in ORDER)})
-        out["enabled"] = bool(out["enabled"])
+        out.update({k: v for k, v in d.items() if k in DEFAULTS and (k in FLAGS or v in ORDER)})
+        for k in FLAGS:
+            out[k] = bool(out[k])
     except (OSError, ValueError, AttributeError):
         pass
     return out
@@ -232,6 +236,8 @@ class MicLed:
         self._q: queue.Queue = queue.Queue()
         self.found: bool | None = None  # None = ještě se hledá
         self.on_found = None  # volá se z vlákna na pozadí (bool)
+        self.muted: bool | None = None  # tlačítko mute na mikrofonu (None = zatím nevíme)
+        self.on_mute = None  # volá se z vlákna na pozadí (bool) při změně
         self._opener = opener
         self._t = threading.Thread(target=self._run, daemon=True)
         self._t.start()
@@ -256,6 +262,33 @@ class MicLed:
         return None
 
     RETRY_SECONDS = 2.0
+    POLL_SECONDS = 0.3   # jak často se ptát na tlačítko mute (ovládá-li nahrávání, ať reaguje hned)
+
+    def _poll_mute(self, dev):
+        """Tlačítko mute: ztlumeno = LED zhasne, odtlumeno = zase barva podle stavu."""
+        try:
+            v = self._query(dev, MIC_MUTE)
+        except Exception:  # noqa: BLE001
+            v = None
+        if v is None:
+            return dev
+        m = bool(v)
+        if m == self.muted:
+            return dev
+        self.muted = m
+        try:
+            if m:
+                self._write_color(dev, None)
+            elif self._has_wanted:
+                self._write_color(dev, self._wanted)
+        except Exception:  # noqa: BLE001
+            pass
+        if self.on_mute:
+            try:
+                self.on_mute(m)
+            except Exception:  # noqa: BLE001
+                pass
+        return dev
 
     @staticmethod
     def _take_over(dev) -> bool:
@@ -329,8 +362,16 @@ class MicLed:
                     saved[cmd] = v
             self._take_over(dev)
         self._lit = True
+        self._wanted, self._has_wanted = None, False
+        if dev is not None:
+            dev = self._poll_mute(dev)
         while True:
-            what, value = self._q.get()
+            try:
+                what, value = self._q.get(timeout=self.POLL_SECONDS)
+            except queue.Empty:  # nic nového – podívat se na tlačítko mute
+                if dev is not None:
+                    dev = self._poll_mute(dev)
+                continue
             if what == "close":
                 break
             # stačí poslední barva ve frontě (rychlé přepínání)
@@ -340,7 +381,9 @@ class MicLed:
                     what = "close"
                     break
                 value = nxt[1]
-            dev = self._send_color(dev, value)
+            self._wanted, self._has_wanted = value, True
+            if not self.muted:  # ztlumený mikrofon nesvítí
+                dev = self._send_color(dev, value)
             if what == "close":
                 break
         if dev is not None:

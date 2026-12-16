@@ -233,6 +233,7 @@ class StudioDialog(QtWidgets.QDialog):
         self.led = None
         self.led_sent = None
         self.playing = False
+        self.muted = False
         self.set_state("idle")
         self.show_sentence()
         threading.Thread(target=self._find_mic, daemon=True).start()
@@ -258,6 +259,7 @@ class StudioDialog(QtWidgets.QDialog):
     def _led_start(self):
         if self.led is None:
             self.led = mic_led.MicLed()
+            self.led.on_mute = lambda m: bridge().later(lambda: self._mute_changed(m))
             self.led_sent = None
             self._led_show()
 
@@ -265,6 +267,29 @@ class StudioDialog(QtWidgets.QDialog):
         if self.led is not None:
             self.led.close()  # vrátí původní světlo
             self.led = None
+
+    MUTED_TEXT = "🔇 Mikrofon je ztlumený tlačítkem na mikrofonu – nic se nenahraje"
+    MUTED_REC_TEXT = "🔇 Ztlumeno – odtlumením tlačítkem na mikrofonu začne nahrávání"
+
+    def _mute_changed(self, muted: bool):
+        """Tlačítko mute na mikrofonu (pozná se přes USB): LED zhasne a nápis upozorní."""
+        try:
+            changed = muted != getattr(self, "muted", False)
+            self.muted = muted
+            if changed and self.led_cfg.get("mute_rec"):  # tlačítko mute = mezerník
+                if muted and self.rec is not None:
+                    self.toggle()                          # ztlumit = stop a uložit
+                elif not muted and self.rec is None:
+                    self.toggle()                          # odtlumit = nahrávat
+                    return
+            if muted:
+                self.quality.setText(tr(self.MUTED_REC_TEXT if self.led_cfg.get("mute_rec") else self.MUTED_TEXT))
+            elif self.quality.text() in (tr(self.MUTED_TEXT), tr(self.MUTED_REC_TEXT)):
+                self.quality.setText(tr("🎙 Mikrofon zase nahrává."))
+            if self.rec is None:
+                self.set_state(getattr(self, "state_kind", "idle") or "idle")
+        except RuntimeError:  # okno se zavřelo
+            pass
 
     def led_mode(self) -> str:
         if self.rec is not None:
@@ -308,18 +333,25 @@ class StudioDialog(QtWidgets.QDialog):
             cb.setCurrentIndex(max(0, cb.findData(self.led_cfg[mode])))
             boxes[mode] = cb
             form.addRow(tr(text[:1].upper() + text[1:]) + ":", cb)
+        mute_rec = QtWidgets.QCheckBox(tr("Tlačítko mute na mikrofonu ovládá nahrávání (jako mezerník)"))
+        mute_rec.setToolTip(tr("Odtlumit = začít nahrávat, ztlumit = stop a uložit větu. Ruce zůstanou u textu."))
+        mute_rec.setChecked(bool(self.led_cfg.get("mute_rec")))
+        form.addRow(mute_rec)
+        self._led_mute_rec = mute_rec  # pro testy
         bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel
                                         | QtWidgets.QDialogButtonBox.RestoreDefaults)
         bb.accepted.connect(d.accept)
         bb.rejected.connect(d.reject)
         bb.button(QtWidgets.QDialogButtonBox.RestoreDefaults).clicked.connect(lambda: [
-            cb.setCurrentIndex(cb.findData(mic_led.DEFAULTS[m])) for m, cb in boxes.items()])
+            cb.setCurrentIndex(cb.findData(mic_led.DEFAULTS[m])) for m, cb in boxes.items()]
+            + [mute_rec.setChecked(mic_led.DEFAULTS["mute_rec"])])
         form.addRow(bb)
         self._led_dialog = d  # pro testy
         if d.exec() != QtWidgets.QDialog.Accepted:
             return
         for mode, cb in boxes.items():
             self.led_cfg[mode] = cb.currentData()
+        self.led_cfg["mute_rec"] = mute_rec.isChecked()
         mic_led.save_settings(self.LED_FILE(), self.led_cfg)
         self._led_show()
 
@@ -379,7 +411,11 @@ class StudioDialog(QtWidgets.QDialog):
     def set_state(self, kind: str, extra: str = ""):
         text, bg, fg = self.STATES[kind]
         self.state_kind = kind
-        self.state.setText(tr(text).format(extra) if "{}" in text else tr(text))
+        text = tr(text).format(extra) if "{}" in text else tr(text)
+        if getattr(self, "muted", False):  # tlačítko mute na mikrofonu
+            text, bg, fg = tr("🔇  ZTLUMENO tlačítkem na mikrofonu") + ("   ·   " + text if kind == "rec" else ""), \
+                "#6b7280", "#ffffff"
+        self.state.setText(text)
         self.state.setStyleSheet(f"{self.state_font} background: {bg}; color: {fg}; border-radius: 8px; padding: 6px;")
         if getattr(self, "led", None) is not None:
             self._led_show()

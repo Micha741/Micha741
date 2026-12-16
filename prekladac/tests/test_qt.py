@@ -1722,6 +1722,24 @@ def test_voice_studio_dialog_records_with_fake_mic(qapp, monkeypatch):
         mic_led.ORDER.index("blue")), dlg._led_dialog.accept()))
     dlg.led_colors()                                            # Barvy…: nenahrávám = modrá
     assert dlg.led_cfg["idle"] == "blue" and shown[-1] == "blue"
+    dlg._mute_changed(True)                                     # tlačítko mute na mikrofonu
+    assert "ZTLUMENO" in dlg.state.text() and "ztlumený" in dlg.quality.text()
+    dlg._mute_changed(False)
+    assert "ZTLUMENO" not in dlg.state.text() and "zase nahrává" in dlg.quality.text()
+    del dlg.toggle                                              # zpět skutečné toggle (výše podvržené)
+    dlg.led_cfg["mute_rec"] = True                              # tlačítko mute = mezerník
+    dlg._mute_changed(False)
+    assert dlg.rec is None                                      # bez změny stavu se nic neděje
+    dlg._mute_changed(True)
+    assert dlg.rec is None and "odtlumením" in dlg.quality.text()
+    dlg._mute_changed(False)                                    # odtlumit = nahrávat
+    assert dlg.rec is not None and "NAHRÁVÁM" in dlg.state.text()
+    dlg._mute_changed(True)                                     # ztlumit = stop a uložit
+    assert dlg.rec is None and "Nahrát" in dlg.b_rec.text()
+    QtCore.QTimer.singleShot(0, lambda: (dlg._led_mute_rec.setChecked(False), dlg._led_dialog.accept()))
+    dlg.led_colors()
+    assert mic_led.load_settings(dlg.LED_FILE())["mute_rec"] is False
+    dlg._mute_changed(False)
     dlg.led_box.setChecked(False)                               # vypnout = vrátit původní světlo
     assert shown[-1] == "close" and dlg.led is None and mic_led.load_settings(dlg.LED_FILE())["enabled"] is False
     mic_led.save_settings(dlg.LED_FILE(), mic_led.DEFAULTS)
