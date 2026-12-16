@@ -1683,6 +1683,31 @@ def test_voice_studio_dialog_records_with_fake_mic(qapp, monkeypatch):
     monkeypatch.setattr(QtWidgets.QApplication, "focusWidget", staticmethod(lambda: dlg.name.lineEdit()))
     assert not dlg.eventFilter(dlg.name, key(QtCore.Qt.Key_Left)) and dlg.i == 0  # v názvu hlasu šipky posouvají kurzor
     monkeypatch.setattr(QtWidgets.QApplication, "focusWidget", focus)
+    # LED mikrofonu Maono: zaškrtávátko jen s mikrofonem; barva se posílá jen při změně stavu
+    import mic_led
+    shown = []
+
+    class FakeLed:
+        def __init__(self):
+            pass
+
+        def show(self, kind):
+            shown.append(kind)
+
+        def close(self):
+            shown.append("close")
+
+    monkeypatch.setattr(mic_led, "MicLed", FakeLed)
+    assert dlg.led_box.isHidden()
+    dlg._mic_found()
+    assert not dlg.led_box.isHidden() and shown == ["idle"]
+    dlg.set_state("rec", "1 s")
+    dlg.set_state("rec", "2 s")
+    dlg.set_state("saved")
+    assert shown == ["idle", "rec", "saved"]
+    dlg.led_box.setChecked(False)                               # vypnout = vrátit původní světlo
+    assert shown[-1] == "close" and dlg.led is None and vs.Dataset("zkouska").mic_led is False
+    dlg.led_box.setChecked(True)
     dlg.reject()
 
 

@@ -61,6 +61,9 @@
 # Historie verzí
 
 **Nová verze**
+- Nahrávací studio: s mikrofonem Maono PD200X mění LED barvu podle stavu – zelená připraveno, červená nahrává se, modrá uloženo, žlutá zkontrolujte (zaškrtávátko 💡, ukáže se jen s připojeným mikrofonem). Po zavření studia se vrátí původní světlo.
+
+**1.0.247 (16. 12. 2026)**
 - Nahrávací studio: šipka ← / → = předchozí / další věta, Enter = přehrát nahrávku (dřív Enter spustil nahrávání), + / − = větší / menší písmo. Po nahrání tak stačí ← a Enter a poslechnete si, co jste právě namluvil.
 
 **1.0.245 (15. 12. 2026)**

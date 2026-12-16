@@ -6,9 +6,12 @@ from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtCore import Qt
 
+import threading
+
+import mic_led
 import voice_studio as vs
 from i18n import tr
-from qt_common import label, run_bg
+from qt_common import bridge, label, run_bg
 
 COLAB_URL = "https://colab.research.google.com/github/Micha741/Micha741/blob/main/prekladac/tools/vlastni_hlas_colab.ipynb"
 
@@ -166,6 +169,14 @@ class StudioDialog(QtWidgets.QDialog):
         self.b_norm_all.clicked.connect(self.normalize_all)
         vol.addWidget(self.b_norm_all)
         vol.addStretch(1)
+        self.led_box = QtWidgets.QCheckBox(tr("💡 Barva LED mikrofonu podle stavu"))
+        self.led_box.setToolTip(tr("Mikrofon Maono PD200X: zelená = připraveno, červená = nahrává se, modrá = "
+                                   "uloženo, žlutá = zkontrolujte. Po zavření studia se vrátí původní světlo."))
+        self.led_box.setFocusPolicy(Qt.NoFocus)
+        self.led_box.setChecked(self.ds.mic_led)
+        self.led_box.setVisible(False)  # ukáže se, jen když je mikrofon připojený
+        self.led_box.toggled.connect(self._led_toggled)
+        vol.addWidget(self.led_box)
         lay.addLayout(vol)
         row = QtWidgets.QHBoxLayout()
         self.b_prev = QtWidgets.QPushButton("◀")
@@ -212,8 +223,46 @@ class StudioDialog(QtWidgets.QDialog):
         self.text.setFocusPolicy(Qt.StrongFocus)
         self.name.lineEdit().returnPressed.connect(self.text.setFocus)
         QtWidgets.QApplication.instance().installEventFilter(self)
+        self.led = None
+        self.led_kind = ""
         self.set_state("idle")
         self.show_sentence()
+        threading.Thread(target=self._find_mic, daemon=True).start()
+
+    # ------------------------------------------------------------ LED mikrofonu Maono PD200X
+    def _find_mic(self):
+        if mic_led.present():
+            bridge().later(self._mic_found)
+
+    def _mic_found(self):
+        try:
+            self.led_box.setVisible(True)
+        except RuntimeError:  # okno se mezitím zavřelo
+            return
+        if self.led_box.isChecked():
+            self._led_start()
+
+    def _led_start(self):
+        if self.led is None:
+            self.led = mic_led.MicLed()
+            self.led_kind = ""
+            self._led_show()
+
+    def _led_stop(self):
+        if self.led is not None:
+            self.led.close()  # vrátí původní světlo
+            self.led = None
+
+    def _led_show(self):
+        kind = getattr(self, "state_kind", "")
+        if self.led is not None and kind != self.led_kind:  # při nahrávání se stav obnovuje stále – posílat jen změnu
+            self.led_kind = kind
+            self.led.show(kind)
+
+    def _led_toggled(self, on: bool):
+        self.ds.mic_led = on
+        self.ds.save()
+        self._led_start() if on else self._led_stop()
 
     def showEvent(self, e):
         super().showEvent(e)
@@ -240,6 +289,7 @@ class StudioDialog(QtWidgets.QDialog):
 
     def done(self, r):
         QtWidgets.QApplication.instance().removeEventFilter(self)
+        self._led_stop()
         super().done(r)
 
     def set_font_size(self, size: int, save: bool = True):
@@ -271,6 +321,8 @@ class StudioDialog(QtWidgets.QDialog):
         self.state_kind = kind
         self.state.setText(tr(text).format(extra) if "{}" in text else tr(text))
         self.state.setStyleSheet(f"{self.state_font} background: {bg}; color: {fg}; border-radius: 8px; padding: 6px;")
+        if getattr(self, "led", None) is not None:
+            self._led_show()
 
     def _tick(self):
         rec = self.rec
