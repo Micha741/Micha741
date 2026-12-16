@@ -72,3 +72,27 @@ def test_led_without_mic_does_nothing():
     led.close()
     led._t.join(5)
     assert led.found is False
+
+
+def test_led_survives_unplug_and_replug(monkeypatch):
+    """Mikrofon odpojený za chodu: nic nespadne; po znovuzapojení se najde a barva se zase posílá."""
+    monkeypatch.setattr(mic_led.MicLed, "RETRY_SECONDS", 0.0)
+    first, second = FakeDev(), FakeDev()
+    devs = [first]
+    led = mic_led.MicLed(opener=lambda: devs.pop(0) if devs else None)
+    led.show("idle")
+    import time
+    for _ in range(100):
+        if (mic_led.RGB_COLOR, mic_led.COLORS["green"]) in first.sent:
+            break
+        time.sleep(0.01)
+    first.write = lambda data: False                         # odpojeno
+    led.show("rec")                                         # chyba zápisu → hledá znovu, zatím nic
+    time.sleep(0.1)
+    assert first.closed.is_set()
+    devs.append(second)                                     # zase zapojeno
+    led.show("saved")
+    led.close()
+    assert second.closed.wait(5)
+    assert (mic_led.LIGHTING_LINKAGE, 0) in second.sent
+    assert (mic_led.RGB_COLOR, mic_led.COLORS["blue"]) in second.sent
