@@ -1683,7 +1683,7 @@ def test_voice_studio_dialog_records_with_fake_mic(qapp, monkeypatch):
     monkeypatch.setattr(QtWidgets.QApplication, "focusWidget", staticmethod(lambda: dlg.name.lineEdit()))
     assert not dlg.eventFilter(dlg.name, key(QtCore.Qt.Key_Left)) and dlg.i == 0  # v názvu hlasu šipky posouvají kurzor
     monkeypatch.setattr(QtWidgets.QApplication, "focusWidget", focus)
-    # LED mikrofonu Maono: zaškrtávátko jen s mikrofonem; barva se posílá jen při změně stavu
+    # LED mikrofonu Maono: jen s mikrofonem; nenahrávám = zhasnuto, nahrávám = červená, přehrávám = zelená
     import mic_led
     shown = []
 
@@ -1691,23 +1691,40 @@ def test_voice_studio_dialog_records_with_fake_mic(qapp, monkeypatch):
         def __init__(self):
             pass
 
-        def show(self, kind):
-            shown.append(kind)
+        def show_color(self, name):
+            shown.append(name)
 
         def close(self):
             shown.append("close")
 
     monkeypatch.setattr(mic_led, "MicLed", FakeLed)
-    assert dlg.led_box.isHidden()
+    assert dlg.led_box.isHidden() and dlg.b_led.isHidden()
+    dlg.led_cfg = dict(mic_led.DEFAULTS)
     dlg._mic_found()
-    assert not dlg.led_box.isHidden() and shown == ["idle"]
+    assert not dlg.led_box.isHidden() and shown == ["off"]
+    dlg.rec = object()
     dlg.set_state("rec", "1 s")
     dlg.set_state("rec", "2 s")
+    assert shown == ["off", "red"]                              # barva jen při změně
+    assert dlg.eventFilter(dlg.norm, key(QtCore.Qt.Key_Up)) and dlg.led_cfg["rec"] == "orange"   # ↑ = další barva
+    assert shown[-1] == "orange" and "nahrávám: oranžová" in dlg.quality.text()
+    dlg.eventFilter(dlg.norm, key(QtCore.Qt.Key_Down))
+    assert dlg.led_cfg["rec"] == "red" and mic_led.load_settings(dlg.LED_FILE())["rec"] == "red"
+    dlg.rec = None
     dlg.set_state("saved")
-    assert shown == ["idle", "rec", "saved"]
+    assert shown[-1] == "off"
+    dlg.playing = True                                          # přehrávání
+    dlg._led_show()
+    assert shown[-1] == "green"
+    dlg.playing = False
+    dlg._led_show()
+    QtCore.QTimer.singleShot(0, lambda: (dlg._led_dialog.findChildren(QtWidgets.QComboBox)[0].setCurrentIndex(
+        mic_led.ORDER.index("blue")), dlg._led_dialog.accept()))
+    dlg.led_colors()                                            # Barvy…: nenahrávám = modrá
+    assert dlg.led_cfg["idle"] == "blue" and shown[-1] == "blue"
     dlg.led_box.setChecked(False)                               # vypnout = vrátit původní světlo
-    assert shown[-1] == "close" and dlg.led is None and vs.Dataset("zkouska").mic_led is False
-    dlg.led_box.setChecked(True)
+    assert shown[-1] == "close" and dlg.led is None and mic_led.load_settings(dlg.LED_FILE())["enabled"] is False
+    mic_led.save_settings(dlg.LED_FILE(), mic_led.DEFAULTS)
     dlg.reject()
 
 

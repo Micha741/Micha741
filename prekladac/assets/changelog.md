@@ -61,6 +61,7 @@
 # Historie verzí
 
 **Nová verze**
+- Nahrávací studio – LED mikrofonu Maono: nastavení „💡 LED mikrofonu“ (zapnuto / vypnuto) a „Barvy…“ pro nenahrávám / nahrávám / přehrávám (výchozí zhasnuto / červená / zelená); šipky ↑ ↓ mění barvu toho, co se právě děje. Nastavení platí pro všechny hlasy.
 - Komiks: písmo textu panelu – **B** tučně a *I* kurzíva pro označený text (i Ctrl+B / Ctrl+I, v textu jako **…** a *…*) a velikost písma panelu (Malé / Normální / Velké / Obří, tlačítko „Všem panelům“).
 - Komiks: počet okýnek v kapitole – „podle textu“, nebo pevné číslo (např. 20); scénář od AI i rozdělení bez AI udělá právě tolik panelů.
 - Obrázkový film: počet scén v kapitole – „podle textu“, nebo pevné číslo; ↺ Navrhnout znovu jde i pro kapitoly od–do a zeptá se, když by se ztratily popisy od AI.

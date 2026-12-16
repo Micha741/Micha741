@@ -116,12 +116,11 @@ class Dataset:
         self.sentences: list[str] = d.get("sentences") or list(STARTER)
         self.normalize: bool = d.get("normalize", True)  # srovnat hlasitost nahrávek (výchozí zapnuto)
         self.font_size: int = int(d.get("font_size") or 26)  # písmo věty v nahrávacím studiu
-        self.mic_led: bool = d.get("mic_led", True)  # barva LED mikrofonu Maono PD200X podle stavu nahrávání
         self.save()
 
     def save(self):
         self._file.write_text(json.dumps({"name": self.name, "sentences": self.sentences, "normalize": self.normalize,
-                                          "font_size": self.font_size, "mic_led": self.mic_led},
+                                          "font_size": self.font_size},
                                          ensure_ascii=False, indent=1), encoding="utf-8")
 
     def add_sentences(self, new: list[str]) -> int:

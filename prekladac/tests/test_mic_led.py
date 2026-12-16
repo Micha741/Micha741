@@ -51,24 +51,49 @@ class FakeDev:
         self.closed.set()
 
 
-def test_led_follows_state_and_restores_original():
+def test_led_colors_off_and_restore_original():
     dev = FakeDev()
     led = mic_led.MicLed(opener=lambda: dev)
-    for s in ("idle", "rec", "saved", "neznámý"):
-        led.show(s)
+    for name in ("off", "red", "green", "neznámá"):
+        led.show_color(name)
     led.close()
     assert dev.closed.wait(5)
-    c = mic_led.RGB_COLOR
-    colors = [v for k, v in dev.sent if k == c]
-    assert (mic_led.LIGHTING_LINKAGE, 0) in dev.sent and (mic_led.RGB_ENABLE, 1) in dev.sent
-    assert colors[-1] == 7 and colors[:-1] and colors[-2] == mic_led.COLORS["blue"]   # nakonec původní barva
-    assert dev.sent[-3:] == [(c, 7), (mic_led.RGB_ENABLE, 1), (mic_led.LIGHTING_LINKAGE, 1)]
+    c, e = mic_led.RGB_COLOR, mic_led.RGB_ENABLE
+    assert (mic_led.LIGHTING_LINKAGE, 0) in dev.sent
+    # poslední barva ve frontě vyhraje; neznámá = zhasnout; nakonec původní světlo zpět
+    assert dev.sent[-3:] == [(c, 7), (e, 1), (mic_led.LIGHTING_LINKAGE, 1)]
     assert led.found
+
+
+def test_led_off_then_on_sends_enable(monkeypatch):
+    dev = FakeDev()
+    led = mic_led.MicLed(opener=lambda: dev)
+    import time
+    led.show_color("off")
+    time.sleep(0.2)
+    led.show_color("red")
+    time.sleep(0.2)
+    led.close()
+    assert dev.closed.wait(5)
+    e, c = mic_led.RGB_ENABLE, mic_led.RGB_COLOR
+    i = dev.sent.index((e, 0))
+    assert dev.sent[i + 1:i + 3] == [(e, 1), (c, mic_led.COLORS["red"])]
+
+
+def test_settings_file_and_order(tmp_path):
+    f = tmp_path / "led.json"
+    assert mic_led.load_settings(f) == mic_led.DEFAULTS                       # výchozí: zhasnuto / červená / zelená
+    assert mic_led.DEFAULTS["idle"] == "off" and mic_led.DEFAULTS["rec"] == "red" and mic_led.DEFAULTS["play"] == "green"
+    mic_led.save_settings(f, {**mic_led.DEFAULTS, "rec": "blue", "enabled": False})
+    assert mic_led.load_settings(f)["rec"] == "blue" and mic_led.load_settings(f)["enabled"] is False
+    f.write_text('{"rec": "neon"}', encoding="utf-8")
+    assert mic_led.load_settings(f)["rec"] == "red"                           # neznámá barva → výchozí
+    assert mic_led.next_color("rainbow", 1) == "off" and mic_led.next_color("off", -1) == "rainbow"
 
 
 def test_led_without_mic_does_nothing():
     led = mic_led.MicLed(opener=lambda: None)
-    led.show("rec")
+    led.show_color("red")
     led.close()
     led._t.join(5)
     assert led.found is False
@@ -80,18 +105,18 @@ def test_led_survives_unplug_and_replug(monkeypatch):
     first, second = FakeDev(), FakeDev()
     devs = [first]
     led = mic_led.MicLed(opener=lambda: devs.pop(0) if devs else None)
-    led.show("idle")
+    led.show_color("green")
     import time
     for _ in range(100):
         if (mic_led.RGB_COLOR, mic_led.COLORS["green"]) in first.sent:
             break
         time.sleep(0.01)
     first.write = lambda data: False                         # odpojeno
-    led.show("rec")                                         # chyba zápisu → hledá znovu, zatím nic
+    led.show_color("red")                                   # chyba zápisu → hledá znovu, zatím nic
     time.sleep(0.1)
     assert first.closed.is_set()
     devs.append(second)                                     # zase zapojeno
-    led.show("saved")
+    led.show_color("blue")
     led.close()
     assert second.closed.wait(5)
     assert (mic_led.LIGHTING_LINKAGE, 0) in second.sent
