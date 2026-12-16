@@ -1662,6 +1662,27 @@ def test_voice_studio_dialog_records_with_fake_mic(qapp, monkeypatch):
     assert dlg.eventFilter(dlg.norm, space(True)) and toggles == [1]
     over = QtGui.QKeyEvent(QtCore.QEvent.ShortcutOverride, QtCore.Qt.Key_Space, QtCore.Qt.NoModifier, " ")
     assert dlg.eventFilter(dlg.name, over) and toggles == [1]
+    # šipky ← → = předchozí / další věta, Enter = přehrát
+    key = lambda k, mod=QtCore.Qt.NoModifier: QtGui.QKeyEvent(QtCore.QEvent.KeyPress, k, mod)
+    played = []
+    monkeypatch.setattr(dlg, "play", lambda: played.append(dlg.i))
+    dlg.go(3)
+    assert dlg.eventFilter(dlg.norm, key(QtCore.Qt.Key_Left)) and dlg.i == 2
+    assert dlg.eventFilter(dlg.norm, key(QtCore.Qt.Key_Right)) and dlg.eventFilter(dlg.norm, key(QtCore.Qt.Key_Right))
+    assert dlg.i == 4
+    assert dlg.eventFilter(dlg.norm, key(QtCore.Qt.Key_Return)) and played == [4]
+    assert dlg.eventFilter(dlg.norm, key(QtCore.Qt.Key_Enter, QtCore.Qt.KeypadModifier)) and played == [4, 4]
+    dlg.go(0)
+    dlg.eventFilter(dlg.norm, key(QtCore.Qt.Key_Left))
+    assert dlg.i == 0                                           # před první větou už nic není
+    size = dlg.font_size                                        # + / − = větší / menší písmo
+    assert dlg.eventFilter(dlg.norm, key(QtCore.Qt.Key_Plus)) and dlg.font_size == size + 2
+    assert dlg.eventFilter(dlg.norm, key(QtCore.Qt.Key_Minus, QtCore.Qt.KeypadModifier)) and dlg.font_size == size
+    assert dlg.zoom.value() == size
+    focus = QtWidgets.QApplication.focusWidget
+    monkeypatch.setattr(QtWidgets.QApplication, "focusWidget", staticmethod(lambda: dlg.name.lineEdit()))
+    assert not dlg.eventFilter(dlg.name, key(QtCore.Qt.Key_Left)) and dlg.i == 0  # v názvu hlasu šipky posouvají kurzor
+    monkeypatch.setattr(QtWidgets.QApplication, "focusWidget", focus)
     dlg.reject()
 
 

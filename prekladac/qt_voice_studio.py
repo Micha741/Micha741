@@ -117,12 +117,12 @@ class StudioDialog(QtWidgets.QDialog):
         self.zoom.setSingleStep(1)
         self.zoom.setPageStep(4)
         self.zoom.setFocusPolicy(Qt.NoFocus)  # mezerník = nahrát, ne posuvník
-        self.zoom.setToolTip(tr("Velikost písma věty"))
+        self.zoom.setToolTip(tr("Velikost písma věty (klávesy + a −)"))
         self.zoom.setMaximumWidth(260)
         self.zoom_label = QtWidgets.QLabel()
         self.zoom_label.setMinimumWidth(40)
         zrow.addStretch(1)
-        zrow.addWidget(QtWidgets.QLabel(tr("Písmo:")))
+        zrow.addWidget(QtWidgets.QLabel(tr("Písmo (+ / −):")))
         zrow.addWidget(small)
         zrow.addWidget(self.zoom)
         zrow.addWidget(big)
@@ -169,11 +169,13 @@ class StudioDialog(QtWidgets.QDialog):
         lay.addLayout(vol)
         row = QtWidgets.QHBoxLayout()
         self.b_prev = QtWidgets.QPushButton("◀")
+        self.b_prev.setToolTip(tr("Předchozí věta (šipka vlevo)"))
         self.b_prev.clicked.connect(lambda: self.go(self.i - 1))
         self.b_rec = QtWidgets.QPushButton(tr("🎙 Nahrát (mezerník)"))
-        self.b_rec.setDefault(True)
+        self.b_rec.setAutoDefault(False)  # Enter = přehrát, ne nahrát
         self.b_rec.clicked.connect(self.toggle)
-        self.b_play = QtWidgets.QPushButton(tr("▶ Přehrát"))
+        self.b_play = QtWidgets.QPushButton(tr("▶ Přehrát (Enter)"))
+        self.b_play.setToolTip(tr("Přehrát nahrávku věty (Enter); šipky ◀ ▶ = předchozí / další věta"))
         self.b_play.clicked.connect(self.play)
         self.b_del = QtWidgets.QPushButton(tr("🗑 Smazat nahrávku"))
         self.b_del.clicked.connect(self.delete_take)
@@ -219,12 +221,19 @@ class StudioDialog(QtWidgets.QDialog):
 
     def eventFilter(self, obj, e):
         t = e.type()
-        if t in (QtCore.QEvent.ShortcutOverride, QtCore.QEvent.KeyPress) and e.key() == Qt.Key_Space \
-                and not e.modifiers() and self.isActiveWindow():
+        keys = {Qt.Key_Space: self.toggle,                       # nahrát / stop
+                Qt.Key_Left: lambda: self.go(self.i - 1),        # předchozí věta (nahrávka)
+                Qt.Key_Right: lambda: self.go(self.i + 1),       # další věta
+                Qt.Key_Return: self.play, Qt.Key_Enter: self.play,  # přehrát nahrávku věty
+                Qt.Key_Plus: lambda: self.set_font_size(self.font_size + 2),   # větší písmo
+                Qt.Key_Minus: lambda: self.set_font_size(self.font_size - 2)}  # menší písmo
+        if t in (QtCore.QEvent.ShortcutOverride, QtCore.QEvent.KeyPress) and e.key() in keys \
+                and not (e.modifiers() & ~Qt.KeypadModifier) and self.isActiveWindow():
             if QtWidgets.QApplication.focusWidget() is self.name.lineEdit():
-                return False
-            if t == QtCore.QEvent.KeyPress and not e.isAutoRepeat():  # držený mezerník nepřepíná pořád dokola
-                self.toggle()
+                return False  # píše se název hlasu
+            if t == QtCore.QEvent.KeyPress and (not e.isAutoRepeat() or e.key() not in (Qt.Key_Space, Qt.Key_Return,
+                                                                                         Qt.Key_Enter)):
+                keys[e.key()]()  # držený mezerník nepřepíná dokola; držená šipka listuje dál
             e.accept()
             return True
         return False
@@ -253,7 +262,7 @@ class StudioDialog(QtWidgets.QDialog):
     STATES = {
         "idle": ("🎙  Mezerník = nahrát", "#e5e7eb", "#111827"),
         "rec": ("●  NAHRÁVÁM…  {}   (mezerník = stop)", "#dc2626", "#ffffff"),
-        "saved": ("✓  Uloženo – mezerník = nahrát další", "#dcfce7", "#14532d"),
+        "saved": ("✓  Uloženo – mezerník = nahrát další   (← zpět, Enter = poslechnout)", "#dcfce7", "#14532d"),
         "check": ("⚠  Uloženo, zkontrolujte – mezerník = nahrát znovu", "#fef3c7", "#78350f"),
     }
 
