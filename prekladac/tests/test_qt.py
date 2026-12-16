@@ -1726,7 +1726,7 @@ def test_voice_studio_dialog_records_with_fake_mic(qapp, monkeypatch):
     assert "ZTLUMENO" in dlg.state.text() and "ztlumený" in dlg.quality.text()
     dlg._mute_changed(False)
     assert "ZTLUMENO" not in dlg.state.text() and "zase nahrává" in dlg.quality.text()
-    del dlg.toggle                                              # zpět skutečné toggle (výše podvržené)
+    monkeypatch.setattr(dlg, "toggle", StudioDialog.toggle.__get__(dlg))  # zpět skutečné toggle (výše podvržené)
     dlg.led_cfg["mute_rec"] = True                              # tlačítko mute = mezerník
     dlg._mute_changed(False)
     assert dlg.rec is None                                      # bez změny stavu se nic neděje
