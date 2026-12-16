@@ -61,6 +61,7 @@
 # Historie verzí
 
 **Nová verze**
+- Nastavení → Součásti: prázdné okno se záznamem pod balíčky se ukáže, až když se něco stahuje.
 - Nahrávací studio: tlačítko mute na mikrofonu Maono se pozná – LED zhasne a studio upozorní „ZTLUMENO“, že se nic nenahraje.
 - Nahrávací studio: v „Barvy…“ lze zapnout, aby tlačítko mute ovládalo nahrávání jako mezerník (odtlumit = nahrávat, ztlumit = stop a uložit).
 - Nahrávací studio – LED mikrofonu Maono: nastavení „💡 LED mikrofonu“ (zapnuto / vypnuto) a „Barvy…“ pro nenahrávám / nahrávám / přehrávám (výchozí zhasnuto / červená / zelená); šipky ↑ ↓ mění barvu toho, co se právě děje. Nastavení platí pro všechny hlasy.

@@ -2354,6 +2354,8 @@ class SettingsPage(QtWidgets.QWidget):
         self.refresh_offline()
         self.comp_log = LogView()
         self.comp_log.setMaximumHeight(140)
+        self.comp_log.hide()  # prázdné okno nemá smysl – ukáže se až se zprávou o stahování
+        self.comp_log.appended.connect(lambda _t: self.comp_log.show())
         lay.addWidget(self.comp_log)
         lay.addStretch(1)
         self._components_checked = False  # Calibre a Tesseract se zjistí až po otevření karty Součásti

@@ -222,6 +222,10 @@ def test_update_notice_bar_and_lazy_components(qapp, monkeypatch, tmp_path):
     win.settings.tabs.setCurrentIndex(0)
     win.settings.tabs.setCurrentWidget(win.settings.components_page)
     assert called == [1]                                      # jen jednou, po otevření karty
+    assert not win.settings.comp_log.isVisible()               # prázdný záznam se neukazuje
+    win.settings.comp_log.log("Stahuji…")
+    qapp.processEvents()
+    assert win.settings.comp_log.isVisible()
     monkeypatch.setattr(QtWidgets.QMessageBox, "exec", lambda box: (_ for _ in ()).throw(AssertionError("dialog")))
     win.offer_update({"version": "1.0.99", "setup_url": "x"}, auto=True)
     assert win.notice.isVisible() and "1.0.99" in win.notice.text.text()
