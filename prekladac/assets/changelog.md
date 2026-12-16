@@ -61,6 +61,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.247 (16. 12. 2026)**
 - Nahrávací studio: šipka ← / → = předchozí / další věta, Enter = přehrát nahrávku (dřív Enter spustil nahrávání), + / − = větší / menší písmo. Po nahrání tak stačí ← a Enter a poslechnete si, co jste právě namluvil.
 
 **1.0.245 (15. 12. 2026)**
