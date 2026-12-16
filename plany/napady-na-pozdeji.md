@@ -88,3 +88,16 @@ Potíže, které by bylo potřeba vyřešit:
   jako u komiksu, viz nápad „karty postav s portrétem“;
 - průhledné pozadí (sprity, ikony) – FLUX ho nekreslí, odstranit pozadí dodatečně (např. rembg);
 - animace (snímky pohybu) zatím nespolehlivé.
+
+---
+
+# Plán: nahrávací studio a LED mikrofonu pro Android (odloženo – nejdřív doladit Windows, domluveno 16. 12. 2026)
+
+- Android zatím nahrávací studio nemá. Nejdřív samotné studio jako ve Windows (`prekladac/qt_voice_studio.py`,
+  `voice_studio.py`): věty z knihy, nahrát / stop, poslech, kontrola kvality (hlasitost, výška hlasu, rychlost čtení),
+  písmo posuvníkem, export ZIP pro trénování hlasu Piper. Nahrávání přes expo-audio (WAV 22 050 Hz mono).
+- Potom LED mikrofonu Maono PD200X podle stavu (zelená připraveno, červená nahrává, modrá uloženo, žlutá
+  zkontrolujte) – mikrofon přes USB OTG, vlastní nativní modul (Android USB Host API, HID výstupní zpráva 65 B,
+  stejný protokol jako `prekladac/mic_led.py`, podle projektu pd200x – licence MIT). Povolení k USB zařízení si
+  Android vyžádá při připojení.
+- Vyžaduje nové sestavení APK (nativní modul) – jen až to uživatel odsouhlasí.

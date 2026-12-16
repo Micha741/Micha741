@@ -2904,3 +2904,61 @@ def test_media_parts_in_sidebar(qapp):
     win.nav.setCurrentRow(win.MEDIA_ROW)                      # znovu Média → naposledy použitá část
     assert win.nav.currentRow() == win.FILM_ROW
     win.close()
+
+
+def test_can_browse_chapters_while_drawing(qapp, tmp_path, monkeypatch):
+    """Při kreslení více kapitol jde přepínat kapitoly a dívat se na hotové obrázky; nic se nepřepíše."""
+    import threading
+    import image_ai as iai
+    import qt_main
+    import test_film as tf
+    from qt_editor import BookEditor
+
+    win = qt_main.MainWindow()
+    proj, _a, _b = tf.book()
+    proj.update({"language": "čeština", "words": 1000})
+    for n in (2, 3):
+        proj["chapters"].append({"text": f"Kapitola číslo {n}. Drak letí nad horami.", "html": ""})
+        proj["outline"]["chapters"].append({"title": f"Díl {n}"})
+    ed = BookEditor(proj, tmp_path / "f.kniha.json", None, text_assist={}, save_options=lambda: None, app_cfg=win.cfg)
+    win.show_editor(ed)
+    go, calls = threading.Event(), []
+
+    def draw(prompt, engine, cfg, log=None, cancel=None):
+        calls.append(prompt)
+        if len(calls) == 2:
+            go.wait(10)                                      # kreslí se dál, uživatel zatím listuje
+        return tf._img((0, 200, 0), (96, 54)), "jpg"
+
+    monkeypatch.setattr(iai, "draw", draw)
+    win.nav.setCurrentRow(win.COMIC_ROW)
+    page = win.media_page.comic
+    monkeypatch.setattr(page, "_confirm_downloads", lambda engine: True)
+    monkeypatch.setattr(page, "_ai_complete", lambda: (lambda s, u, schema, m: {"prompt": "a dragon"}))
+    monkeypatch.setattr(page, "_ask_chapters", lambda title: [0, 1, 2])
+    monkeypatch.setattr(page, "_missing_script", lambda chapters: [])
+    page.draw_engine.setCurrentIndex(page.draw_engine.findData("sd-cpu"))
+    page.ch_list.setCurrentRow(0)
+    page.draw_items(all_missing=True)
+    for _ in range(500):
+        qapp.processEvents()
+        if len(calls) >= 2:
+            break
+        QtCore.QThread.msleep(10)
+    assert page.busy and page.ch_list.isEnabled()            # kapitoly jdou přepínat i při kreslení
+    page.ch_list.setCurrentRow(2)                             # nahlédnout dopředu…
+    qapp.processEvents()
+    page.ch_list.setCurrentRow(0)                             # …a zpět na hotovou kapitolu
+    qapp.processEvents()
+    assert page.ci == 0 and any(p.get("image") for p in page.panels)
+    go.set()
+    for _ in range(800):
+        qapp.processEvents()
+        if not page.busy:
+            break
+        QtCore.QThread.msleep(10)
+    store = ed.project["comic"]["chapters"]
+    assert all(p.get("image") in ed.project["images"] for ci in ("0", "1", "2") for p in store[ci]["panels"])
+    assert all(p.get("image") for p in page.panels)
+    ed.dirty = False
+    win.close()

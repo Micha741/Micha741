@@ -220,6 +220,47 @@ class MicLed:
                 return r[1]
         return None
 
+    RETRY_SECONDS = 2.0
+
+    @staticmethod
+    def _take_over(dev) -> bool:
+        try:
+            return bool(dev.write(command_packet(LIGHTING_LINKAGE, 0))  # barvu neřídí ztlumení mikrofonu
+                        and dev.write(command_packet(RGB_ENABLE, 1)))
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _send_color(self, dev, value: int):
+        """Pošle barvu; mikrofon odpojený za chodu → zkusí ho (nejvýš jednou za 2 s) znovu najít."""
+        import time
+
+        if dev is not None:
+            try:
+                if dev.write(command_packet(RGB_COLOR, value)):
+                    return dev
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                dev.close()
+            except Exception:  # noqa: BLE001
+                pass
+            dev = None
+        if not self.found or time.monotonic() - getattr(self, "_last_try", 0.0) < self.RETRY_SECONDS:
+            return None  # mikrofon nebyl vůbec připojený, nebo se zkoušelo před chvílí
+        self._last_try = time.monotonic()
+        try:
+            dev = self._opener()
+        except Exception:  # noqa: BLE001
+            dev = None
+        if dev is None:
+            return None
+        if self._take_over(dev):  # znovu zapojený mikrofon
+            try:
+                dev.write(command_packet(RGB_COLOR, value))
+            except Exception:  # noqa: BLE001
+                pass
+        return dev
+
     def _run(self):
         try:
             dev = self._opener()
@@ -240,11 +281,7 @@ class MicLed:
                     v = None
                 if v is not None:
                     saved[cmd] = v
-            try:
-                dev.write(command_packet(LIGHTING_LINKAGE, 0))  # barvu neřídí ztlumení mikrofonu
-                dev.write(command_packet(RGB_ENABLE, 1))
-            except Exception:  # noqa: BLE001
-                pass
+            self._take_over(dev)
         while True:
             what, value = self._q.get()
             if what == "close":
@@ -256,11 +293,7 @@ class MicLed:
                     what = "close"
                     break
                 value = nxt[1]
-            if dev is not None:
-                try:
-                    dev.write(command_packet(RGB_COLOR, value))
-                except Exception:  # noqa: BLE001
-                    pass
+            dev = self._send_color(dev, value)
             if what == "close":
                 break
         if dev is not None:
