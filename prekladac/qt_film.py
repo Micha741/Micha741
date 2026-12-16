@@ -364,6 +364,12 @@ class AiDraw:
             return
         if ci == self.ci:
             items = self._draw_items()
+        else:
+            # kapitola, která je zavřená (i když ji uživatel mezitím otevřel a zase přešel jinam):
+            # vzít aktuální uložený stav, ať se nepřepíše starší kopií z doby spuštění
+            fresh = self._items_of(ci)
+            if len(fresh) == len(items):
+                items = fresh
         if k >= len(items):
             return
         items[k].update(upd)
@@ -1492,8 +1498,8 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
             self.bar.setValue(0)
         self.bar.setVisible(on)
         for w in (self.b_draw, self.b_draw_all, self.b_prompt, self.b_describe, self.b_test, self.b_add, self.b_del, self.b_reset,
-                  self.b_image, self.ch_list):
-            w.setEnabled(not on)
+                  self.b_image):
+            w.setEnabled(not on)  # seznam kapitol zůstává – při kreslení jde nahlížet do hotových kapitol
         self._undo_buttons()
         self.b_start.setText(tr("⏹ Zastavit") if on else tr("🎬 Vytvořit obrázkový film"))
 

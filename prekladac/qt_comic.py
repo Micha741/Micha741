@@ -506,8 +506,8 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         for w in (self.b_draw, self.b_draw_all, self.b_prompt, self.b_describe, self.b_test, self.b_ai, self.b_split, self.b_image,
                   self.b_photos,
                   self.b_add, self.b_del, self.b_up, self.b_down, self.b_film, self.b_whisper, self.b_book,
-                  self.ch_list, self.text):
-            w.setEnabled(not on)
+                  self.text):
+            w.setEnabled(not on)  # seznam kapitol zůstává – při kreslení jde nahlížet do hotových kapitol
         self._undo_buttons()
         if not on:
             self._move_buttons()

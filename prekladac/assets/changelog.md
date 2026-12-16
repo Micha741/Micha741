@@ -61,6 +61,7 @@
 # Historie verzí
 
 **Nová verze**
+- Komiks a obrázkový film: při kreslení obrázků (Stable Diffusion / FLUX) jde přepínat kapitoly a průběžně kontrolovat hotové obrázky i v kapitolách, které už jsou nakreslené – kreslení pokračuje a nic se nepřepíše.
 - Nahrávací studio: LED mikrofonu Maono – když mikrofon za chodu odpojíte, nic nespadne a po znovuzapojení se sám najde a barva zase funguje.
 
 **1.0.249 (16. 12. 2026)**
