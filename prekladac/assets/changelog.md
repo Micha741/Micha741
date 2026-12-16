@@ -61,6 +61,7 @@
 # Historie verzí
 
 **Nová verze**
+- Nahrávací studio: šipka ← / → = předchozí / další věta, Enter = přehrát nahrávku (dřív Enter spustil nahrávání), + / − = větší / menší písmo. Po nahrání tak stačí ← a Enter a poslechnete si, co jste právě namluvil.
 
 **1.0.245 (15. 12. 2026)**
 - Bez nadpisů stránek (Čtečka, Média, Nastavení, Nápověda) – stránky začínají hned nahoře jako Překlad; kde jste, ukazuje levý panel.
