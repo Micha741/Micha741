@@ -62,6 +62,8 @@
 
 **Nová verze**
 - Nahrávací studio: LED mikrofonu Maono – když mikrofon za chodu odpojíte, nic nespadne a po znovuzapojení se sám najde a barva zase funguje.
+
+**1.0.249 (16. 12. 2026)**
 - Nahrávací studio: s mikrofonem Maono PD200X mění LED barvu podle stavu – zelená připraveno, červená nahrává se, modrá uloženo, žlutá zkontrolujte (zaškrtávátko 💡, ukáže se jen s připojeným mikrofonem). Po zavření studia se vrátí původní světlo.
 
 **1.0.247 (16. 12. 2026)**
