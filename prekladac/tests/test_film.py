@@ -115,3 +115,11 @@ def test_voice_set_multi(monkeypatch):
     assert synth == "jirka" and voices is None and plan is None
     synth, voices, plan = ab.voice_set(p, "jirka", 1.0, {}, True)
     assert set(voices) == {"jirka", "antonin", "vlasta"} and plan(0, ["„Ahoj,“ řekl Petr."])
+
+
+def test_even_scenes_count():
+    paras = ["slovo " * 50] * 10
+    sc = film.even_scenes(paras, [(3, "x")], 4, "obalka")
+    assert [s["start"] for s in sc] == [0, 3, 5, 8] and sc[0]["image"] == "obalka" and sc[1]["image"] == "x"
+    assert len(film.even_scenes(["a"], [], 20)) == 1                      # nejvýš tolik scén, kolik je odstavců
+    assert len(film.even_scenes(["a " * 500, "b", "c"], [], 3)) == 3

@@ -1137,6 +1137,14 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         self.b_reset.setToolTip(tr("Scény podle obrázků v kapitole (nová scéna u každého obrázku a asi po minutě)"))
         self.b_reset.clicked.connect(self.reset_scenes)
         self.b_undo = QtWidgets.QPushButton(tr("↶ Zpět"))
+        self.scene_count = QtWidgets.QSpinBox()
+        self.scene_count.setRange(0, 200)
+        self.scene_count.setSpecialValueText(tr("podle textu"))
+        self.scene_count.setValue(int(cfg.get("film_scene_count", 0) or 0))
+        self.scene_count.setToolTip(tr("Kolik scén (obrázků) má mít kapitola při „↺ Navrhnout znovu“. „podle textu“ = "
+                                       "u každého obrázku z knihy a asi po minutě řeči. Číslo = právě tolik stejně "
+                                       "dlouhých scén (nejvýš tolik, kolik má kapitola odstavců)."))
+        self.scene_count.valueChanged.connect(self._scene_count_changed)
         self.voice = QtWidgets.QComboBox()
         for key, v in ab.all_voices().items():
             self.voice.addItem(f"{v['name']} – {tr(v['info'])}", key)
@@ -1166,7 +1174,7 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         # ---------- pás karet (jako ve Wordu)
         tabs = [(tr("Domů"), rb.row(
             rb.group(tr("Kniha"), [self.b_book]),
-            rb.group(tr("Scény"), [self.b_add, self.b_del], [self.b_reset, self.b_undo]),
+            rb.group(tr("Scény"), [self.b_add, self.b_del, self.b_undo], [self.b_reset, tr("Scén:"), self.scene_count]),
             rb.group(tr("Obrázek"), [self.b_image])))]
         tabs += self._ai_tabs(cfg)
         tabs.append((tr("🎬 Video"), rb.row(
@@ -1180,7 +1188,7 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         top, self.ribbon = rb.bar(tabs, tr("Vytvořit"), [self.b_start, self.b_open, pb.b_start])
         pb.b_start.setVisible(False)
         self._book_parts = [self.ribbon.widget(i) for i in range(1, self.ribbon.count() - 1)] + [
-            self.b_add, self.b_del, self.b_reset, self.b_undo, self.b_image, self.b_start]
+            self.b_add, self.b_del, self.b_reset, self.b_undo, self.b_image, self.b_start, self.scene_count]
         self.photo_tab = self.ribbon.count() - 1
 
         # ---------- pracovní plocha: kapitoly | scény | popis a text scény
@@ -1440,12 +1448,38 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         del self.scenes[k]
         self._save(k - 1)
 
+    def _scene_count_changed(self, n: int):
+        self.win.cfg["film_scene_count"] = n
+        self.win.save_cfg()
+
+    def _new_scenes(self, ci: int) -> list[dict]:
+        _t, paras, images = film.chapter_items(self.project, ci)
+        n = self.scene_count.value()
+        cover = self.project.get("cover")
+        return film.even_scenes(paras, images, n, cover) if n else film.default_scenes(paras, images, cover)
+
     def reset_scenes(self):
-        if self.ci < 0 or not self.project:
+        """↺ Navrhnout znovu: scény v této kapitole, nebo v kapitolách od–do (podle „Scén:“)."""
+        if self.busy or self.ci < 0 or not self.project:
             return
-        _t, paras, images = film.chapter_items(self.project, self.ci)
-        self.scenes = film.default_scenes(paras, images, self.project.get("cover"))
-        self._save()
+        chapters = self._ask_chapters(tr("↺ Navrhnout scény znovu"))
+        if not chapters:
+            return
+        lost = [c for c in chapters if any((sc.get("prompt") or "").strip() or iai.is_ai_prompt(sc)
+                                           for sc in self._items_of(c))]
+        if lost and QtWidgets.QMessageBox.question(
+                self, tr("Obrázkový film"),
+                tr("Kapitoly {} mají popisy nebo obrázky od AI – po novém rozdělení scén se z nich nepoužijí. "
+                   "Navrhnout scény znovu?").format(", ".join(str(c + 1) for c in lost))) != QtWidgets.QMessageBox.Yes:
+            return
+        for ci in chapters:
+            if ci == self.ci:
+                self.scenes = self._new_scenes(ci)
+                self._save()
+            else:
+                film.save_scenes(self.project, ci, self._new_scenes(ci))
+                self.ed.mark_changed()
+        self.append(tr("✓ Scény navrženy znovu: {} kapitol.").format(len(chapters)))
 
     # ------------------------------------------------------------ kreslení AI (háčky pro AiDraw)
     DRAW_WHAT = "scéna"

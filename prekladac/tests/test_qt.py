@@ -1683,7 +1683,7 @@ def test_voice_studio_dialog_records_with_fake_mic(qapp, monkeypatch):
     monkeypatch.setattr(QtWidgets.QApplication, "focusWidget", staticmethod(lambda: dlg.name.lineEdit()))
     assert not dlg.eventFilter(dlg.name, key(QtCore.Qt.Key_Left)) and dlg.i == 0  # v názvu hlasu šipky posouvají kurzor
     monkeypatch.setattr(QtWidgets.QApplication, "focusWidget", focus)
-    # LED mikrofonu Maono: zaškrtávátko jen s mikrofonem; barva se posílá jen při změně stavu
+    # LED mikrofonu Maono: jen s mikrofonem; nenahrávám = zhasnuto, nahrávám = červená, přehrávám = zelená
     import mic_led
     shown = []
 
@@ -1691,23 +1691,58 @@ def test_voice_studio_dialog_records_with_fake_mic(qapp, monkeypatch):
         def __init__(self):
             pass
 
-        def show(self, kind):
-            shown.append(kind)
+        def show_color(self, name):
+            shown.append(name)
 
         def close(self):
             shown.append("close")
 
     monkeypatch.setattr(mic_led, "MicLed", FakeLed)
-    assert dlg.led_box.isHidden()
+    assert dlg.led_box.isHidden() and dlg.b_led.isHidden()
+    dlg.led_cfg = dict(mic_led.DEFAULTS)
     dlg._mic_found()
-    assert not dlg.led_box.isHidden() and shown == ["idle"]
+    assert not dlg.led_box.isHidden() and shown == ["off"]
+    dlg.rec = object()
     dlg.set_state("rec", "1 s")
     dlg.set_state("rec", "2 s")
+    assert shown == ["off", "red"]                              # barva jen při změně
+    assert dlg.eventFilter(dlg.norm, key(QtCore.Qt.Key_Up)) and dlg.led_cfg["rec"] == "orange"   # ↑ = další barva
+    assert shown[-1] == "orange" and "nahrávám: oranžová" in dlg.quality.text()
+    dlg.eventFilter(dlg.norm, key(QtCore.Qt.Key_Down))
+    assert dlg.led_cfg["rec"] == "red" and mic_led.load_settings(dlg.LED_FILE())["rec"] == "red"
+    dlg.rec = None
     dlg.set_state("saved")
-    assert shown == ["idle", "rec", "saved"]
+    assert shown[-1] == "off"
+    dlg.playing = True                                          # přehrávání
+    dlg._led_show()
+    assert shown[-1] == "green"
+    dlg.playing = False
+    dlg._led_show()
+    QtCore.QTimer.singleShot(0, lambda: (dlg._led_dialog.findChildren(QtWidgets.QComboBox)[0].setCurrentIndex(
+        mic_led.ORDER.index("blue")), dlg._led_dialog.accept()))
+    dlg.led_colors()                                            # Barvy…: nenahrávám = modrá
+    assert dlg.led_cfg["idle"] == "blue" and shown[-1] == "blue"
+    dlg._mute_changed(True)                                     # tlačítko mute na mikrofonu
+    assert "ZTLUMENO" in dlg.state.text() and "ztlumený" in dlg.quality.text()
+    dlg._mute_changed(False)
+    assert "ZTLUMENO" not in dlg.state.text() and "zase nahrává" in dlg.quality.text()
+    monkeypatch.setattr(dlg, "toggle", StudioDialog.toggle.__get__(dlg))  # zpět skutečné toggle (výše podvržené)
+    dlg.led_cfg["mute_rec"] = True                              # tlačítko mute = mezerník
+    dlg._mute_changed(False)
+    assert dlg.rec is None                                      # bez změny stavu se nic neděje
+    dlg._mute_changed(True)
+    assert dlg.rec is None and "odtlumením" in dlg.quality.text()
+    dlg._mute_changed(False)                                    # odtlumit = nahrávat
+    assert dlg.rec is not None and "NAHRÁVÁM" in dlg.state.text()
+    dlg._mute_changed(True)                                     # ztlumit = stop a uložit
+    assert dlg.rec is None and "Nahrát" in dlg.b_rec.text()
+    QtCore.QTimer.singleShot(0, lambda: (dlg._led_mute_rec.setChecked(False), dlg._led_dialog.accept()))
+    dlg.led_colors()
+    assert mic_led.load_settings(dlg.LED_FILE())["mute_rec"] is False
+    dlg._mute_changed(False)
     dlg.led_box.setChecked(False)                               # vypnout = vrátit původní světlo
-    assert shown[-1] == "close" and dlg.led is None and vs.Dataset("zkouska").mic_led is False
-    dlg.led_box.setChecked(True)
+    assert shown[-1] == "close" and dlg.led is None and mic_led.load_settings(dlg.LED_FILE())["enabled"] is False
+    mic_led.save_settings(dlg.LED_FILE(), mic_led.DEFAULTS)
     dlg.reject()
 
 
@@ -1969,6 +2004,15 @@ def test_film_page_scenes_and_video(qapp, tmp_path, monkeypatch):
     page.scene_list.setCurrentRow(2)
     page.remove_scene()
     assert page.scene_list.count() == 2
+    asked = []
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: (asked.append(a[2]),
+                                                                           QtWidgets.QMessageBox.Yes)[1])
+    page.reset_scenes()
+    assert page.scene_list.count() == 3 and asked and "popisy" in asked[0]      # popis od AI se ztratí → zeptá se
+    page.scene_count.setValue(2)                                     # pevný počet scén
+    page.reset_scenes()
+    assert page.scene_list.count() == 2 and win.cfg["film_scene_count"] == 2
+    page.scene_count.setValue(0)
     page.reset_scenes()
     assert page.scene_list.count() == 3
     assert page._draw_context(0) == "" and "Druhý odstavec" in page._draw_context(2)   # děj předchozí scény pro AI
@@ -2960,5 +3004,51 @@ def test_can_browse_chapters_while_drawing(qapp, tmp_path, monkeypatch):
     store = ed.project["comic"]["chapters"]
     assert all(p.get("image") in ed.project["images"] for ci in ("0", "1", "2") for p in store[ci]["panels"])
     assert all(p.get("image") for p in page.panels)
+    ed.dirty = False
+    win.close()
+
+
+def test_comic_text_format_size_and_panel_count(qapp, tmp_path):
+    """Komiks: B / I obalí označený text značkami, velikost písma panelu, pevný počet okýnek bez AI."""
+    import qt_main
+    import test_film as tf
+    from qt_editor import BookEditor
+
+    win = qt_main.MainWindow()
+    proj, _a, _b = tf.book()
+    ed = BookEditor(proj, tmp_path / "f.kniha.json", None, text_assist={}, save_options=lambda: None, app_cfg=win.cfg)
+    win.show_editor(ed)
+    win.nav.setCurrentRow(win.COMIC_ROW)
+    page = win.media_page.comic
+    page.panel_list.setCurrentRow(0)
+    page.text.setPlainText("Marie: Pozor drak")
+    c = page.text.textCursor()
+    c.setPosition(7)
+    c.setPosition(12, QtGui.QTextCursor.KeepAnchor)          # „Pozor“
+    page.text.setTextCursor(c)
+    page.format_text("**")
+    assert page.text.toPlainText() == "Marie: **Pozor** drak"
+    assert page.panels[0]["bubbles"][0]["text"] == "**Pozor** drak"
+    c = page.text.textCursor()
+    c.setPosition(7)
+    c.setPosition(16, QtGui.QTextCursor.KeepAnchor)          # „**Pozor**“ → znovu = bez značek
+    page.text.setTextCursor(c)
+    page.format_text("**")
+    assert page.text.toPlainText() == "Marie: Pozor drak"
+    page.text_size.setCurrentIndex(page.text_size.findData(1.5))
+    page._size_chosen()
+    assert ed.project["comic"]["chapters"]["0"]["panels"][0]["text_size"] == 1.5
+    page.panel_list.setCurrentRow(1)
+    assert page.text_size.currentData() == 1.0
+    page.panel_list.setCurrentRow(0)
+    assert page.text_size.currentData() == 1.5
+    page._size_all()
+    assert all(p.get("text_size") == 1.5 for p in page.panels)
+    page.panel_count.setValue(1)
+    from PySide6 import QtWidgets as W
+    import unittest.mock as m
+    with m.patch.object(W.QMessageBox, "question", return_value=W.QMessageBox.Yes):
+        page.auto_script()
+    assert len(page.panels) == 1 and win.cfg["comic_panel_count"] == 1
     ed.dirty = False
     win.close()

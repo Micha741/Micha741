@@ -169,14 +169,21 @@ class StudioDialog(QtWidgets.QDialog):
         self.b_norm_all.clicked.connect(self.normalize_all)
         vol.addWidget(self.b_norm_all)
         vol.addStretch(1)
-        self.led_box = QtWidgets.QCheckBox(tr("💡 Barva LED mikrofonu podle stavu"))
-        self.led_box.setToolTip(tr("Mikrofon Maono PD200X: zelená = připraveno, červená = nahrává se, modrá = "
-                                   "uloženo, žlutá = zkontrolujte. Po zavření studia se vrátí původní světlo."))
+        self.led_cfg = mic_led.load_settings(self.LED_FILE())
+        self.led_box = QtWidgets.QCheckBox(tr("💡 LED mikrofonu"))
+        self.led_box.setToolTip(tr("Mikrofon Maono PD200X svítí podle toho, co děláte (výchozí: nenahrávám = "
+                                   "zhasnuto, nahrávám = červená, přehrávám = zelená). Šipky ↑ ↓ mění barvu právě "
+                                   "teď. Po zavření studia se vrátí původní světlo."))
         self.led_box.setFocusPolicy(Qt.NoFocus)
-        self.led_box.setChecked(self.ds.mic_led)
-        self.led_box.setVisible(False)  # ukáže se, jen když je mikrofon připojený
+        self.led_box.setChecked(self.led_cfg["enabled"])
         self.led_box.toggled.connect(self._led_toggled)
-        vol.addWidget(self.led_box)
+        self.b_led = QtWidgets.QPushButton(tr("Barvy…"))
+        self.b_led.setToolTip(tr("Barva LED pro nenahrávám / nahrávám / přehrávám"))
+        self.b_led.setFocusPolicy(Qt.NoFocus)
+        self.b_led.clicked.connect(self.led_colors)
+        for w in (self.led_box, self.b_led):
+            w.setVisible(False)  # ukáže se, jen když je mikrofon připojený
+            vol.addWidget(w)
         lay.addLayout(vol)
         row = QtWidgets.QHBoxLayout()
         self.b_prev = QtWidgets.QPushButton("◀")
@@ -224,7 +231,9 @@ class StudioDialog(QtWidgets.QDialog):
         self.name.lineEdit().returnPressed.connect(self.text.setFocus)
         QtWidgets.QApplication.instance().installEventFilter(self)
         self.led = None
-        self.led_kind = ""
+        self.led_sent = None
+        self.playing = False
+        self.muted = False
         self.set_state("idle")
         self.show_sentence()
         threading.Thread(target=self._find_mic, daemon=True).start()
@@ -234,9 +243,14 @@ class StudioDialog(QtWidgets.QDialog):
         if mic_led.present():
             bridge().later(self._mic_found)
 
+    @staticmethod
+    def LED_FILE():
+        return vs.voices_root() / "mic_led.json"
+
     def _mic_found(self):
         try:
             self.led_box.setVisible(True)
+            self.b_led.setVisible(True)
         except RuntimeError:  # okno se mezitím zavřelo
             return
         if self.led_box.isChecked():
@@ -245,7 +259,8 @@ class StudioDialog(QtWidgets.QDialog):
     def _led_start(self):
         if self.led is None:
             self.led = mic_led.MicLed()
-            self.led_kind = ""
+            self.led.on_mute = lambda m: bridge().later(lambda: self._mute_changed(m))
+            self.led_sent = None
             self._led_show()
 
     def _led_stop(self):
@@ -253,16 +268,92 @@ class StudioDialog(QtWidgets.QDialog):
             self.led.close()  # vrátí původní světlo
             self.led = None
 
+    MUTED_TEXT = "🔇 Mikrofon je ztlumený tlačítkem na mikrofonu – nic se nenahraje"
+    MUTED_REC_TEXT = "🔇 Ztlumeno – odtlumením tlačítkem na mikrofonu začne nahrávání"
+
+    def _mute_changed(self, muted: bool):
+        """Tlačítko mute na mikrofonu (pozná se přes USB): LED zhasne a nápis upozorní."""
+        try:
+            changed = muted != getattr(self, "muted", False)
+            self.muted = muted
+            if changed and self.led_cfg.get("mute_rec"):  # tlačítko mute = mezerník
+                if muted and self.rec is not None:
+                    self.toggle()                          # ztlumit = stop a uložit
+                elif not muted and self.rec is None:
+                    self.toggle()                          # odtlumit = nahrávat
+                    return
+            if muted:
+                self.quality.setText(tr(self.MUTED_REC_TEXT if self.led_cfg.get("mute_rec") else self.MUTED_TEXT))
+            elif self.quality.text() in (tr(self.MUTED_TEXT), tr(self.MUTED_REC_TEXT)):
+                self.quality.setText(tr("🎙 Mikrofon zase nahrává."))
+            if self.rec is None:
+                self.set_state(getattr(self, "state_kind", "idle") or "idle")
+        except RuntimeError:  # okno se zavřelo
+            pass
+
+    def led_mode(self) -> str:
+        if self.rec is not None:
+            return "rec"
+        return "play" if self.playing else "idle"
+
     def _led_show(self):
-        kind = getattr(self, "state_kind", "")
-        if self.led is not None and kind != self.led_kind:  # při nahrávání se stav obnovuje stále – posílat jen změnu
-            self.led_kind = kind
-            self.led.show(kind)
+        if self.led is None:
+            return
+        color = self.led_cfg[self.led_mode()]
+        if color != self.led_sent:  # při nahrávání se stav obnovuje stále – posílat jen změnu
+            self.led_sent = color
+            self.led.show_color(color)
 
     def _led_toggled(self, on: bool):
-        self.ds.mic_led = on
-        self.ds.save()
+        self.led_cfg["enabled"] = on
+        mic_led.save_settings(self.LED_FILE(), self.led_cfg)
         self._led_start() if on else self._led_stop()
+
+    def led_step(self, step: int):
+        """Šipky ↑ ↓: další / předchozí barva pro to, co se právě děje (nenahrávám / nahrávám / přehrávám)."""
+        if self.led is None:
+            return
+        mode = self.led_mode()
+        self.led_cfg[mode] = mic_led.next_color(self.led_cfg[mode], step)
+        mic_led.save_settings(self.LED_FILE(), self.led_cfg)
+        self._led_show()
+        self.quality.setText(tr("💡 LED – {}: {}").format(tr(mic_led.MODES[mode]),
+                                                         tr(mic_led.NAMES[self.led_cfg[mode]])))
+
+    def led_colors(self):
+        """Barvy LED pro jednotlivé stavy."""
+        d = QtWidgets.QDialog(self)
+        d.setWindowTitle(tr("Barvy LED mikrofonu"))
+        form = QtWidgets.QFormLayout(d)
+        boxes = {}
+        for mode, text in mic_led.MODES.items():
+            cb = QtWidgets.QComboBox()
+            for key in mic_led.ORDER:
+                cb.addItem(tr(mic_led.NAMES[key]), key)
+            cb.setCurrentIndex(max(0, cb.findData(self.led_cfg[mode])))
+            boxes[mode] = cb
+            form.addRow(tr(text[:1].upper() + text[1:]) + ":", cb)
+        mute_rec = QtWidgets.QCheckBox(tr("Tlačítko mute na mikrofonu ovládá nahrávání (jako mezerník)"))
+        mute_rec.setToolTip(tr("Odtlumit = začít nahrávat, ztlumit = stop a uložit větu. Ruce zůstanou u textu."))
+        mute_rec.setChecked(bool(self.led_cfg.get("mute_rec")))
+        form.addRow(mute_rec)
+        self._led_mute_rec = mute_rec  # pro testy
+        bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel
+                                        | QtWidgets.QDialogButtonBox.RestoreDefaults)
+        bb.accepted.connect(d.accept)
+        bb.rejected.connect(d.reject)
+        bb.button(QtWidgets.QDialogButtonBox.RestoreDefaults).clicked.connect(lambda: [
+            cb.setCurrentIndex(cb.findData(mic_led.DEFAULTS[m])) for m, cb in boxes.items()]
+            + [mute_rec.setChecked(mic_led.DEFAULTS["mute_rec"])])
+        form.addRow(bb)
+        self._led_dialog = d  # pro testy
+        if d.exec() != QtWidgets.QDialog.Accepted:
+            return
+        for mode, cb in boxes.items():
+            self.led_cfg[mode] = cb.currentData()
+        self.led_cfg["mute_rec"] = mute_rec.isChecked()
+        mic_led.save_settings(self.LED_FILE(), self.led_cfg)
+        self._led_show()
 
     def showEvent(self, e):
         super().showEvent(e)
@@ -275,13 +366,14 @@ class StudioDialog(QtWidgets.QDialog):
                 Qt.Key_Right: lambda: self.go(self.i + 1),       # další věta
                 Qt.Key_Return: self.play, Qt.Key_Enter: self.play,  # přehrát nahrávku věty
                 Qt.Key_Plus: lambda: self.set_font_size(self.font_size + 2),   # větší písmo
-                Qt.Key_Minus: lambda: self.set_font_size(self.font_size - 2)}  # menší písmo
+                Qt.Key_Minus: lambda: self.set_font_size(self.font_size - 2),  # menší písmo
+                Qt.Key_Up: lambda: self.led_step(1), Qt.Key_Down: lambda: self.led_step(-1)}  # barva LED
         if t in (QtCore.QEvent.ShortcutOverride, QtCore.QEvent.KeyPress) and e.key() in keys \
                 and not (e.modifiers() & ~Qt.KeypadModifier) and self.isActiveWindow():
             if QtWidgets.QApplication.focusWidget() is self.name.lineEdit():
                 return False  # píše se název hlasu
-            if t == QtCore.QEvent.KeyPress and (not e.isAutoRepeat() or e.key() not in (Qt.Key_Space, Qt.Key_Return,
-                                                                                         Qt.Key_Enter)):
+            if t == QtCore.QEvent.KeyPress and (not e.isAutoRepeat() or e.key() not in (
+                    Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter, Qt.Key_Up, Qt.Key_Down)):
                 keys[e.key()]()  # držený mezerník nepřepíná dokola; držená šipka listuje dál
             e.accept()
             return True
@@ -319,7 +411,11 @@ class StudioDialog(QtWidgets.QDialog):
     def set_state(self, kind: str, extra: str = ""):
         text, bg, fg = self.STATES[kind]
         self.state_kind = kind
-        self.state.setText(tr(text).format(extra) if "{}" in text else tr(text))
+        text = tr(text).format(extra) if "{}" in text else tr(text)
+        if getattr(self, "muted", False):  # tlačítko mute na mikrofonu
+            text, bg, fg = tr("🔇  ZTLUMENO tlačítkem na mikrofonu") + ("   ·   " + text if kind == "rec" else ""), \
+                "#6b7280", "#ffffff"
+        self.state.setText(text)
         self.state.setStyleSheet(f"{self.state_font} background: {bg}; color: {fg}; border-radius: 8px; padding: 6px;")
         if getattr(self, "led", None) is not None:
             self._led_show()
@@ -444,6 +540,29 @@ class StudioDialog(QtWidgets.QDialog):
                 tts_win.WavPlayer().play(str(p))
             except Exception as e:  # noqa: BLE001 – přehrávání jen ve Windows
                 self.quality.setText(tr("Nahrávku nejde přehrát: {}").format(e))
+                return
+            self._led_playing(p)
+
+    def _led_playing(self, wav: Path):
+        """LED v barvě „přehrávám“ po dobu nahrávky."""
+        import wave
+
+        try:
+            with wave.open(str(wav), "rb") as w:
+                ms = int(w.getnframes() / max(1, w.getframerate()) * 1000)
+        except (OSError, EOFError, wave.Error):
+            return
+        self.playing = True
+        self._play_id = getattr(self, "_play_id", 0) + 1
+        pid = self._play_id
+        self._led_show()
+
+        def end():
+            if getattr(self, "_play_id", 0) == pid:
+                self.playing = False
+                self._led_show()
+
+        QtCore.QTimer.singleShot(ms + 150, self, end)
 
     def delete_take(self):
         self.ds.wav_path(self.i).unlink(missing_ok=True)

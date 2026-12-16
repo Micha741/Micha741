@@ -150,3 +150,44 @@ def test_panel_context_gives_story_before_panel():
     assert comic.panel_context(panels, 0) == ""
     ctx = comic.panel_context(panels, 2)
     assert "hřbitova" in ctx and "Co tu děláš?" in ctx and "Kam jdeš?" not in ctx
+
+
+def test_rich_text_marks_and_plain():
+    assert comic.plain("**Pozor**! To je *opravdu* tak.") == "Pozor! To je opravdu tak."
+    assert comic.plain("3 * 4 = 12") == "3 * 4 = 12"                       # osamělá hvězdička zůstane
+    words = comic.rich_words("**Pozor**! Je to *opravdu* tak?")
+    assert words[0] == [("Pozor", True, False), ("!", False, False)] and words[3] == [("opravdu", False, True)]
+    assert all(b for w in comic.rich_words("Vyprávění **tučně**", bold=True) for _t, b, _i in w)
+
+
+def test_panel_with_formatting_and_size_renders():
+    from PIL import Image
+    panel = {"caption": "Byla *tichá* noc.", "bubbles": [{"who": "Marie", "text": "**Pozor**, drak!"}], "image": None}
+    for f in (0.8, 1.0, 1.5):
+        page = Image.new("RGB", (800, 600), "white")
+        comic.draw_panel(page, (0, 0, 800, 600), {**panel, "text_size": f}, None, 0.5)
+        assert page.getbbox()
+    assert comic.panel_source_text(panel) == "Byla tichá noc. Marie: „Pozor, drak!“"   # AI dostane text bez značek
+
+
+def test_fit_count_merges_and_splits():
+    panels = [{"caption": f"Věta {i}. Další věta {i}.", "bubbles": [], "image": None} for i in range(6)]
+    assert len(comic.fit_count(panels, 3)) == 3
+    more = comic.fit_count(panels, 10)
+    assert len(more) == 10 and " ".join(p["caption"] for p in more).count("Věta") == 6   # nic se neztratí
+    assert len(comic.fit_count(panels[:1], 50)) == 2                                     # víc z textu nejde
+    assert comic.fit_count(panels, 0) == panels
+    assert comic._shares([100, 300], 8) == [2, 6] and sum(comic._shares([5, 1, 9], 7)) == 7
+
+
+def test_ai_panels_exact_count():
+    asked = []
+
+    def complete(system, user, schema, max_tokens):
+        asked.append(system)
+        return {"panels": [{"caption": f"Panel {i}. Druhá věta. Třetí věta.", "bubbles": [], "prompt": "a dragon"}
+                           for i in range(2)]}
+
+    proj = {"outline": {"title": "T", "characters": []}, "chapters": []}
+    panels = comic.ai_panels(["Drak letí nad horami. " * 20], proj, complete, count=5)
+    assert len(panels) == 5 and "přesně 5 panelů" in asked[0] and comic.AI_PER_WORDS not in asked[0]

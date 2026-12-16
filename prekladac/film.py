@@ -90,6 +90,45 @@ def default_scenes(paras: list[str], images: list[tuple[int, str]], cover: str |
     return scenes or [{"start": 0, "image": cover}]
 
 
+def even_scenes(paras: list[str], images: list[tuple[int, str]], n: int, cover: str | None = None) -> list[dict]:
+    """Přesně n scén stejně dlouhých podle počtu slov (scéna začíná odstavcem, takže nejvýš tolik, kolik je
+    odstavců). Obrázek scény = první obrázek z knihy v jejím úseku, jinak drží předchozí."""
+    if not paras:
+        return [{"start": 0, "image": cover}]
+    n = max(1, min(int(n), len(paras)))
+    words = [max(1, len(p.split())) for p in paras]
+    total = sum(words)
+    starts, acc = [0], 0
+    for i, w in enumerate(words):
+        if i and len(starts) < n and acc >= total * len(starts) / n:
+            starts.append(i)
+        acc += w
+    while len(starts) < n:  # dlouhé odstavce – rozdělit nejdelší úsek s víc odstavci
+        bounds = starts + [len(paras)]
+        gaps = [(sum(words[bounds[j]:bounds[j + 1]]), j) for j in range(len(starts)) if bounds[j + 1] - bounds[j] >= 2]
+        if not gaps:
+            break
+        _w, j = max(gaps)
+        a, b = bounds[j], bounds[j + 1]
+        half, mid = sum(words[a:b]) / 2, a + 1
+        run = 0
+        for i in range(a, b - 1):
+            run += words[i]
+            mid = i + 1
+            if run >= half:
+                break
+        starts = sorted(set(starts + [mid]))
+    at = sorted(images)
+    scenes, cur = [], cover
+    bounds = starts + [len(paras)]
+    for j, st in enumerate(starts):
+        inside = [name for p, name in at if st <= p < bounds[j + 1]]
+        if inside:
+            cur = inside[0]
+        scenes.append({"start": st, "image": cur})
+    return scenes
+
+
 def _saved(project: dict, ci: int) -> tuple[dict | None, bool]:
     store = (project.get("film") or {}).get("scenes") or {}
     if not store:

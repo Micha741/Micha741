@@ -61,6 +61,14 @@
 # Historie verzí
 
 **Nová verze**
+- Nahrávací studio: tlačítko mute na mikrofonu Maono se pozná – LED zhasne a studio upozorní „ZTLUMENO“, že se nic nenahraje.
+- Nahrávací studio: v „Barvy…“ lze zapnout, aby tlačítko mute ovládalo nahrávání jako mezerník (odtlumit = nahrávat, ztlumit = stop a uložit).
+- Nahrávací studio – LED mikrofonu Maono: nastavení „💡 LED mikrofonu“ (zapnuto / vypnuto) a „Barvy…“ pro nenahrávám / nahrávám / přehrávám (výchozí zhasnuto / červená / zelená); šipky ↑ ↓ mění barvu toho, co se právě děje. Nastavení platí pro všechny hlasy.
+- Komiks: písmo textu panelu – **B** tučně a *I* kurzíva pro označený text (i Ctrl+B / Ctrl+I, v textu jako **…** a *…*) a velikost písma panelu (Malé / Normální / Velké / Obří, tlačítko „Všem panelům“).
+- Komiks: počet okýnek v kapitole – „podle textu“, nebo pevné číslo (např. 20); scénář od AI i rozdělení bez AI udělá právě tolik panelů.
+- Obrázkový film: počet scén v kapitole – „podle textu“, nebo pevné číslo; ↺ Navrhnout znovu jde i pro kapitoly od–do a zeptá se, když by se ztratily popisy od AI.
+
+**1.0.251 (16. 12. 2026)**
 - Komiks a obrázkový film: při kreslení obrázků (Stable Diffusion / FLUX) jde přepínat kapitoly a průběžně kontrolovat hotové obrázky i v kapitolách, které už jsou nakreslené – kreslení pokračuje a nic se nepřepíše.
 - Nahrávací studio: LED mikrofonu Maono – když mikrofon za chodu odpojíte, nic nespadne a po znovuzapojení se sám najde a barva zase funguje.
 
