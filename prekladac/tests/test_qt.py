@@ -1969,6 +1969,15 @@ def test_film_page_scenes_and_video(qapp, tmp_path, monkeypatch):
     page.scene_list.setCurrentRow(2)
     page.remove_scene()
     assert page.scene_list.count() == 2
+    asked = []
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: (asked.append(a[2]),
+                                                                           QtWidgets.QMessageBox.Yes)[1])
+    page.reset_scenes()
+    assert page.scene_list.count() == 3 and asked and "popisy" in asked[0]      # popis od AI se ztratí → zeptá se
+    page.scene_count.setValue(2)                                     # pevný počet scén
+    page.reset_scenes()
+    assert page.scene_list.count() == 2 and win.cfg["film_scene_count"] == 2
+    page.scene_count.setValue(0)
     page.reset_scenes()
     assert page.scene_list.count() == 3
     assert page._draw_context(0) == "" and "Druhý odstavec" in page._draw_context(2)   # děj předchozí scény pro AI
@@ -2960,5 +2969,51 @@ def test_can_browse_chapters_while_drawing(qapp, tmp_path, monkeypatch):
     store = ed.project["comic"]["chapters"]
     assert all(p.get("image") in ed.project["images"] for ci in ("0", "1", "2") for p in store[ci]["panels"])
     assert all(p.get("image") for p in page.panels)
+    ed.dirty = False
+    win.close()
+
+
+def test_comic_text_format_size_and_panel_count(qapp, tmp_path):
+    """Komiks: B / I obalí označený text značkami, velikost písma panelu, pevný počet okýnek bez AI."""
+    import qt_main
+    import test_film as tf
+    from qt_editor import BookEditor
+
+    win = qt_main.MainWindow()
+    proj, _a, _b = tf.book()
+    ed = BookEditor(proj, tmp_path / "f.kniha.json", None, text_assist={}, save_options=lambda: None, app_cfg=win.cfg)
+    win.show_editor(ed)
+    win.nav.setCurrentRow(win.COMIC_ROW)
+    page = win.media_page.comic
+    page.panel_list.setCurrentRow(0)
+    page.text.setPlainText("Marie: Pozor drak")
+    c = page.text.textCursor()
+    c.setPosition(7)
+    c.setPosition(12, QtGui.QTextCursor.KeepAnchor)          # „Pozor“
+    page.text.setTextCursor(c)
+    page.format_text("**")
+    assert page.text.toPlainText() == "Marie: **Pozor** drak"
+    assert page.panels[0]["bubbles"][0]["text"] == "**Pozor** drak"
+    c = page.text.textCursor()
+    c.setPosition(7)
+    c.setPosition(16, QtGui.QTextCursor.KeepAnchor)          # „**Pozor**“ → znovu = bez značek
+    page.text.setTextCursor(c)
+    page.format_text("**")
+    assert page.text.toPlainText() == "Marie: Pozor drak"
+    page.text_size.setCurrentIndex(page.text_size.findData(1.5))
+    page._size_chosen()
+    assert ed.project["comic"]["chapters"]["0"]["panels"][0]["text_size"] == 1.5
+    page.panel_list.setCurrentRow(1)
+    assert page.text_size.currentData() == 1.0
+    page.panel_list.setCurrentRow(0)
+    assert page.text_size.currentData() == 1.5
+    page._size_all()
+    assert all(p.get("text_size") == 1.5 for p in page.panels)
+    page.panel_count.setValue(1)
+    from PySide6 import QtWidgets as W
+    import unittest.mock as m
+    with m.patch.object(W.QMessageBox, "question", return_value=W.QMessageBox.Yes):
+        page.auto_script()
+    assert len(page.panels) == 1 and win.cfg["comic_panel_count"] == 1
     ed.dirty = False
     win.close()

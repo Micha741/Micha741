@@ -113,10 +113,47 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
 
         for b in (self.b_add, self.b_del, self.b_up, self.b_down):
             b.setFixedWidth(42)
+        # písmo textu panelu: tučně / kurzíva (značky **…** a *…*) a velikost písma panelu
+        self.b_bold, self.b_italic = QtWidgets.QPushButton("B"), QtWidgets.QPushButton("I")
+        fb = self.b_bold.font()
+        fb.setBold(True)
+        self.b_bold.setFont(fb)
+        fi = self.b_italic.font()
+        fi.setItalic(True)
+        self.b_italic.setFont(fi)
+        self.b_bold.setToolTip(tr("Tučně (Ctrl+B) – označený text v panelu se uloží jako **text**"))
+        self.b_italic.setToolTip(tr("Kurzíva (Ctrl+I) – označený text v panelu se uloží jako *text*"))
+        for b, mark in ((self.b_bold, "**"), (self.b_italic, "*")):
+            b.setFixedWidth(42)
+            b.clicked.connect(lambda _=False, m=mark: self.format_text(m))
+        QtGui.QShortcut(QtGui.QKeySequence("Ctrl+B"), self.text, activated=lambda: self.format_text("**"),
+                        context=Qt.WidgetShortcut)
+        QtGui.QShortcut(QtGui.QKeySequence("Ctrl+I"), self.text, activated=lambda: self.format_text("*"),
+                        context=Qt.WidgetShortcut)
+        self.text_size = QtWidgets.QComboBox()
+        for name, f in comic.TEXT_SIZES.items():
+            self.text_size.addItem(tr(name), f)
+        self.text_size.setCurrentIndex(1)
+        self.text_size.setToolTip(tr("Velikost písma v bublinách a rámečku tohoto panelu (když se text nevejde, "
+                                     "písmo se samo trochu zmenší)"))
+        self.text_size.activated.connect(self._size_chosen)
+        self.b_size_all = QtWidgets.QPushButton(tr("Všem panelům"))
+        self.b_size_all.setToolTip(tr("Stejnou velikost písma dát všem panelům kapitoly"))
+        self.b_size_all.clicked.connect(self._size_all)
+        # počet okýnek v kapitole: automaticky podle délky textu, nebo pevně
+        self.panel_count = QtWidgets.QSpinBox()
+        self.panel_count.setRange(0, 200)
+        self.panel_count.setSpecialValueText(tr("podle textu"))
+        self.panel_count.setValue(int(cfg.get("comic_panel_count", 0) or 0))
+        self.panel_count.setToolTip(tr("Kolik okýnek (panelů) má mít kapitola. „podle textu“ = asi jedno na 80–150 "
+                                       "slov. Číslo = scénář od AI i rozdělení bez AI udělá právě tolik panelů "
+                                       "(z krátkého textu nejvýš tolik, kolik ho jde rozdělit)."))
+        self.panel_count.valueChanged.connect(self._count_changed)
         # ---------- pás karet (jako ve Wordu)
         tabs = [(tr("Domů"), rb.row(
             rb.group(tr("Kniha"), [self.b_book], [self.b_whisper]),
-            rb.group(tr("Scénář"), [self.b_ai], [self.b_split]),
+            rb.group(tr("Scénář"), [self.b_ai, self.b_split], [tr("Okýnek:"), self.panel_count]),
+            rb.group(tr("Písmo"), [self.b_bold, self.b_italic, self.text_size], [None, None, self.b_size_all]),
             rb.group(tr("Panely"), [self.b_add, self.b_del, self.b_undo], [self.b_up, self.b_down]),
             rb.group(tr("Obrázek"), [self.b_image, self.b_preview], [self.b_photos])))]
         tabs += self._ai_tabs(cfg)
@@ -126,7 +163,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
             rb.group(tr("Film"), [self.b_film]))))
         top, self.ribbon = rb.bar(tabs, tr("Uložit"), [self.b_start, self.b_open])
         self._book_parts = [self.ribbon.widget(i) for i in range(1, self.ribbon.count())] + [
-            self.b_ai, self.b_split, self.b_add, self.b_del, self.b_up, self.b_down, self.b_undo, self.b_image,
+            self.b_ai, self.b_split, self.panel_count, self.b_bold, self.b_italic, self.text_size, self.b_size_all, self.b_add, self.b_del, self.b_up, self.b_down, self.b_undo, self.b_image,
             self.b_preview, self.b_photos, self.b_start]
 
         # ---------- pracovní plocha: kapitoly | panely | text a popis obrázku
@@ -242,7 +279,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         self.panel_list.blockSignals(True)
         self.panel_list.clear()
         for k, p in enumerate(self.panels):
-            text = comic.panel_text(p) or tr("(prázdný panel)")
+            text = comic.plain(comic.panel_text(p)) or tr("(prázdný panel)")
             head = tr("Panel {}").format(k + 1) + ("" if p.get("image") else " · " + tr("bez obrázku"))
             self.panel_list.addItem(QtWidgets.QListWidgetItem(
                 self._thumb(p.get("image")), head + "\n" + (text[:160] + "…" if len(text) > 160 else text)))
@@ -258,6 +295,8 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         self.text.setPlainText(comic.panel_text(self.panels[k]) if 0 <= k < len(self.panels) else "")
         self.text.blockSignals(False)
         self.text.setEnabled(0 <= k < len(self.panels))
+        f = float(self.panels[k].get("text_size") or 1.0) if 0 <= k < len(self.panels) else 1.0
+        self.text_size.setCurrentIndex(max(0, self.text_size.findData(f)))
         self._set_prompt_edit(k)
         self._move_buttons()
 
@@ -278,8 +317,53 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         self.ed.mark_changed()
         self._snap = copy.deepcopy(self.panels)  # psaní textu vrací Ctrl+Z v textovém poli
         it = self.panel_list.item(k)
-        text = comic.panel_text(p)
+        text = comic.plain(comic.panel_text(p))
         it.setText(it.text().split("\n", 1)[0] + "\n" + (text[:160] + "…" if len(text) > 160 else text))
+
+    # ------------------------------------------------------------ písmo
+    def format_text(self, mark: str):
+        """Tučně / kurzíva: označený text obalí značkami (znovu = značky pryč); bez výběru vloží značky do kurzoru."""
+        if not self.text.isEnabled():
+            return
+        c = self.text.textCursor()
+        sel = c.selectedText()
+        if sel.startswith(mark) and sel.endswith(mark) and len(sel) >= 2 * len(mark) and \
+                not (mark == "*" and sel.startswith("**") and not sel.startswith("***")):
+            c.insertText(sel[len(mark):-len(mark)])
+            return
+        if sel:
+            core = sel.strip()
+            lead, trail = sel[:len(sel) - len(sel.lstrip())], sel[len(sel.rstrip()):]
+            c.insertText(f"{lead}{mark}{core}{mark}{trail}")  # mezery kolem výběru zůstanou venku
+        else:
+            c.insertText(mark + mark)
+            c.movePosition(QtGui.QTextCursor.Left, n=len(mark))
+            self.text.setTextCursor(c)
+        self.text.setFocus()
+
+    def _size_chosen(self, _i=None):
+        k = self.panel_list.currentRow()
+        if not 0 <= k < len(self.panels):
+            return
+        f = self.text_size.currentData()
+        if f == 1.0:
+            self.panels[k].pop("text_size", None)
+        else:
+            self.panels[k]["text_size"] = f
+        self._save(k)
+
+    def _size_all(self):
+        f = self.text_size.currentData()
+        for p in self.panels:
+            if f == 1.0:
+                p.pop("text_size", None)
+            else:
+                p["text_size"] = f
+        self._save(max(0, self.panel_list.currentRow()))
+
+    def _count_changed(self, n: int):
+        self.win.cfg["comic_panel_count"] = n
+        self.win.save_cfg()
 
     def _save(self, select: int = 0):
         self._undo_record()
@@ -299,7 +383,8 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         import cast as cs
 
         _t, paras = comic.chapter_paras(self.project, self.ci)
-        self.panels = comic.auto_panels(paras, cs.state(self.project)["chars"])
+        self.panels = comic.fit_count(comic.auto_panels(paras, cs.state(self.project)["chars"]),
+                                      self.panel_count.value())
         self._save()
 
     def ai_script(self):
@@ -336,7 +421,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         except Exception as e:  # noqa: BLE001
             QtWidgets.QMessageBox.warning(self, tr("Komiks"), str(e))
             return
-        proj, style = self.project, self.style.currentText()
+        proj, style, count = self.project, self.style.currentText(), self.panel_count.value()
         texts = {ci: comic.chapter_paras(proj, ci)[1] for ci in chapters}
         self._busy(True)
 
@@ -346,7 +431,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
                     raise iai.ImageError(tr("Zastaveno."))
                 self.append(tr("🤖 Píšu scénář kapitoly {}…").format(ci + 1)
                             + (f" ({n}/{len(chapters)})" if len(chapters) > 1 else ""))
-                panels = comic.ai_panels(texts[ci], proj, complete, style, self.append, self.cancel)
+                panels = comic.ai_panels(texts[ci], proj, complete, style, self.append, self.cancel, count=count)
                 if not panels:
                     raise iai.ImageError(tr("AI nevrátila žádné panely."))
                 bridge().later(lambda ci=ci, panels=panels: self._script_done(proj, ci, panels))

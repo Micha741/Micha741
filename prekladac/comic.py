@@ -8,6 +8,7 @@ v řadě jeden široký nebo dva panely. Uloží se jako PDF, CBZ (čtečky komi
 """
 from __future__ import annotations
 
+import functools
 import io
 import re
 import zipfile
@@ -87,6 +88,74 @@ def auto_panels(paras: list[str], characters: dict) -> list[dict]:
     return panels
 
 
+def _words(p: dict) -> int:
+    return len(plain(p.get("caption") or "").split()) + sum(len(plain(b["text"]).split()) for b in p.get("bubbles") or [])
+
+
+def _split_panel(p: dict) -> list[dict] | None:
+    """Jeden panel na dva (bubliny napůl, nebo vyprávění po větách); None = nejde rozdělit."""
+    base = {k: v for k, v in p.items() if k not in ("caption", "bubbles", "image")}
+    caption, bubbles = p.get("caption") or "", list(p.get("bubbles") or [])
+    sents = _sentences(caption)
+    if len(bubbles) >= 2:
+        h = len(bubbles) // 2
+        a, b = {"caption": caption, "bubbles": bubbles[:h]}, {"caption": "", "bubbles": bubbles[h:]}
+    elif len(sents) >= 2:
+        h = len(sents) // 2
+        a, b = {"caption": " ".join(sents[:h]), "bubbles": []}, {"caption": " ".join(sents[h:]), "bubbles": bubbles}
+    elif caption and bubbles:
+        a, b = {"caption": caption, "bubbles": []}, {"caption": "", "bubbles": bubbles}
+    elif len(bubbles) == 1 and len(_sentences(bubbles[0]["text"])) >= 2:
+        bs = _sentences(bubbles[0]["text"])
+        h = len(bs) // 2
+        who = bubbles[0].get("who", "")
+        a = {"caption": "", "bubbles": [{"who": who, "text": " ".join(bs[:h])}]}
+        b = {"caption": "", "bubbles": [{"who": who, "text": " ".join(bs[h:])}]}
+    else:
+        return None
+    return [{**base, **a, "image": p.get("image")}, {**base, **b, "image": None}]
+
+
+def fit_count(panels: list[dict], n: int) -> list[dict]:
+    """Přesně n panelů (je-li to z textu možné): sloučí nejkratší sousední, nebo rozdělí nejdelší. n=0 = beze změny."""
+    panels = [dict(p) for p in panels]
+    if n <= 0 or not panels:
+        return panels
+    while len(panels) > n:
+        i = min(range(len(panels) - 1), key=lambda i: _words(panels[i]) + _words(panels[i + 1]))
+        a, b = panels[i], panels[i + 1]
+        merged = {**b, **a, "caption": f"{a.get('caption') or ''} {b.get('caption') or ''}".strip(),
+                  "bubbles": list(a.get("bubbles") or []) + list(b.get("bubbles") or []),
+                  "image": a.get("image") or b.get("image")}
+        if not (a.get("prompt") or "").strip() and b.get("prompt"):
+            for k in ("prompt", "prompt_for", "prompt_ai"):
+                if k in b:
+                    merged[k] = b[k]
+        panels[i:i + 2] = [merged]
+    while len(panels) < n:
+        order = sorted(range(len(panels)), key=lambda i: -_words(panels[i]))
+        for i in order:
+            parts = _split_panel(panels[i])
+            if parts:
+                panels[i:i + 1] = parts
+                break
+        else:
+            break  # textu je málo – víc panelů z něj nejde
+    return panels
+
+
+def _shares(sizes: list[int], n: int) -> list[int]:
+    """n rozdělit mezi části podle jejich délky (každá aspoň 1)."""
+    total = sum(sizes) or 1
+    out = [max(1, round(n * s / total)) for s in sizes]
+    while sum(out) > n and max(out) > 1:
+        out[out.index(max(out))] -= 1
+    while sum(out) < n:  # přidat části s nejvíc textu na jeden panel
+        i = max(range(len(sizes)), key=lambda i: sizes[i] / out[i])
+        out[i] += 1
+    return out
+
+
 AI_SCHEMA = {"type": "object", "properties": {"panels": {"type": "array", "items": {
     "type": "object", "properties": {
         "caption": {"type": "string"},
@@ -105,8 +174,13 @@ AI_SYSTEM = (
 AI_CHARS = 6000
 
 
-def ai_panels(paras: list[str], project: dict, complete, style: str = "", log=print, cancel=None) -> list[dict]:
-    """Scénář pomocí AI: text kapitoly po částech → panely s rámečky, bublinami a popisem obrázku."""
+AI_PER_WORDS = "Asi jeden panel na 80–150 slov textu."
+
+
+def ai_panels(paras: list[str], project: dict, complete, style: str = "", log=print, cancel=None,
+              count: int = 0) -> list[dict]:
+    """Scénář pomocí AI: text kapitoly po částech → panely s rámečky, bublinami a popisem obrázku.
+    count > 0 = přesně tolik panelů v kapitole (rozdělí se mezi části podle délky textu)."""
     import image_ai as iai
 
     chunks, cur = [], []
@@ -120,6 +194,7 @@ def ai_panels(paras: list[str], project: dict, complete, style: str = "", log=pr
     chars = iai.characters_text(project)
     setting = iai.story_setting(project)
     panels = []
+    shares = _shares([sum(len(x) for x in c) for c in chunks], count) if count > 0 else []
     for n, part in enumerate(chunks, 1):
         if cancel is not None and cancel.is_set():
             raise ab.AudiobookError("Zastaveno.")
@@ -128,7 +203,8 @@ def ai_panels(paras: list[str], project: dict, complete, style: str = "", log=pr
                 + (f"Prostředí příběhu (pro popisy obrázků – doba, místo, roční období, atmosféra):\n{setting}\n\n"
                    if setting else "")
                 + "Úryvek:\n" + "\n\n".join(part))
-        res = complete(AI_SYSTEM, user, AI_SCHEMA, 8000) or {}
+        system = AI_SYSTEM.replace(AI_PER_WORDS, f"Udělej přesně {shares[n - 1]} panelů.") if shares else AI_SYSTEM
+        res = complete(system, user, AI_SCHEMA, 8000) or {}
         got = res.get("panels") or []
         speech = any(seg["k"] == "s" for para in cs.chapter_segments(part) for seg in para)
         if speech and not any(p.get("bubbles") for p in got):
@@ -147,7 +223,7 @@ def ai_panels(paras: list[str], project: dict, complete, style: str = "", log=pr
                 panel.update(prompt=iai.with_style(prompt, style), prompt_for="sd", prompt_ai=True)
             if panel["caption"] or bubbles or prompt:
                 panels.append(panel)
-    return panels
+    return fit_count(panels, count) if count > 0 else panels
 
 
 def chapter_paras(project: dict, ci: int) -> tuple[str, list[str]]:
@@ -217,14 +293,20 @@ def panel_context(panels: list[dict], k: int, before: int = 4) -> str:
 
 def panel_source_text(panel: dict) -> str:
     """Text panelu pro popis obrázku."""
-    return " ".join([panel.get("caption") or ""] + [f"{b.get('who')}: „{b['text']}“" for b in panel.get("bubbles") or []])
+    return " ".join([plain(panel.get("caption") or "")]
+                    + [f"{b.get('who')}: „{plain(b['text'])}“" for b in panel.get("bubbles") or []])
 
 
 # ------------------------------------------------------------------ kreslení stránek
-def _font(size: int, bold: bool = False):
+@functools.lru_cache(maxsize=256)
+def _font(size: int, bold: bool = False, italic: bool = False):
     from PIL import ImageFont
 
-    names = (["comicbd.ttf", "DejaVuSans-Bold.ttf"] if bold else ["comic.ttf", "DejaVuSans.ttf"])
+    names = {(False, False): ["comic.ttf", "DejaVuSans.ttf"], (True, False): ["comicbd.ttf", "DejaVuSans-Bold.ttf"],
+             (False, True): ["comici.ttf", "DejaVuSans-Oblique.ttf"],
+             (True, True): ["comicz.ttf", "DejaVuSans-BoldOblique.ttf"]}[(bool(bold), bool(italic))]
+    if italic:  # bez písma kurzívy aspoň stejně tučné obyčejné (ne náhradní bez háčků a čárek)
+        names = names + (["comicbd.ttf", "DejaVuSans-Bold.ttf"] if bold else ["comic.ttf", "DejaVuSans.ttf"])
     for n in names:
         for p in (n, f"C:/Windows/Fonts/{n}", f"/usr/share/fonts/truetype/dejavu/{n}"):
             try:
@@ -234,24 +316,89 @@ def _font(size: int, bold: bool = False):
     return ImageFont.load_default(size=size)
 
 
-def _wrap(draw, text: str, font, width: int) -> list[str]:
-    lines, cur = [], ""
-    for word in text.split():
-        test = f"{cur} {word}".strip()
-        if cur and draw.textlength(test, font=font) > width:
+# ------------------------------------------------------------------ formátování textu: **tučně**, *kurzíva*
+_MARKS = re.compile(r"(\*\*|\*)")
+
+
+def _marked(text: str) -> bool:
+    """Má text spárované značky? (osamělá hvězdička zůstane obyčejným znakem)"""
+    pairs = text.count("**")
+    return "*" in text and pairs % 2 == 0 and text.replace("**", "").count("*") % 2 == 0
+
+
+def plain(text: str) -> str:
+    """Text bez značek formátování (pro AI, náhledy a počítání délky)."""
+    return _MARKS.sub("", text) if _marked(text) else text
+
+
+def rich_words(text: str, bold: bool = False) -> list[list[tuple[str, bool, bool]]]:
+    """Slova jako kousky (text, tučně, kurzíva) – **tučně** a *kurzíva* jde i uvnitř slova („**Pozor**!“)."""
+    if not _marked(text):
+        return [[(w, bold, False)] for w in text.split()]
+    words, cur, strong, it = [], [], False, False
+    for tok in _MARKS.split(text):
+        if tok == "**":
+            strong = not strong
+            continue
+        if tok == "*":
+            it = not it
+            continue
+        for part in re.split(r"(\s+)", tok):
+            if not part:
+                continue
+            if part.isspace():
+                if cur:
+                    words.append(cur)
+                cur = []
+            else:
+                cur.append((part, bold or strong, it))
+    if cur:
+        words.append(cur)
+    return words
+
+
+def _word_width(draw, word, size: int) -> float:
+    return sum(draw.textlength(t, font=_font(size, b, i)) for t, b, i in word)
+
+
+def _wrap_rich(draw, words, size: int, width: int) -> list[list]:
+    space = draw.textlength(" ", font=_font(size))
+    lines, cur, w = [], [], 0.0
+    for word in words:
+        ww = _word_width(draw, word, size)
+        if cur and w + space + ww > width:
             lines.append(cur)
-            cur = word
+            cur, w = [word], ww
         else:
-            cur = test
+            w = w + space + ww if cur else ww
+            cur.append(word)
     if cur:
         lines.append(cur)
     return lines
 
 
+def _line_width(draw, line, size: int) -> float:
+    return sum(_word_width(draw, w, size) for w in line) + draw.textlength(" ", font=_font(size)) * (len(line) - 1)
+
+
+def _draw_line(draw, x: float, y: float, line, size: int, fill) -> None:
+    space = draw.textlength(" ", font=_font(size))
+    for word in line:
+        for t, b, i in word:
+            f = _font(size, b, i)
+            draw.text((x, y), t, font=f, fill=fill)
+            x += draw.textlength(t, font=f)
+        x += space
+
+
+TEXT_SIZES = {"Malé písmo": 0.8, "Normální písmo": 1.0, "Velké písmo": 1.25, "Obří písmo": 1.5}
+
+
 def layout(panels: list[dict]) -> list[list[list[int]]]:
     """Stránky → řady → panely (indexy). Panel s dlouhým textem má celou řadu, jinak dva vedle sebe."""
     def wide(p):
-        return len(p.get("caption") or "") + sum(len(b["text"]) for b in p.get("bubbles") or []) > WIDE_CHARS
+        chars = len(plain(p.get("caption") or "")) + sum(len(plain(b["text"])) for b in p.get("bubbles") or [])
+        return chars * float(p.get("text_size") or 1.0) > WIDE_CHARS
 
     rows, i = [], 0
     while i < len(panels):
@@ -289,28 +436,28 @@ def draw_panel(page, box: tuple[int, int, int, int], panel: dict, image: bytes |
     d = ImageDraw.Draw(page)
     pad = round(14 * scale)
     caption, bubbles = panel.get("caption") or "", panel.get("bubbles") or []
-    for size in range(round(34 * scale), round(17 * scale) - 1, -2):  # menší písmo, dokud se text nevejde
-        fc, fb = _font(size, bold=True), _font(size)
+    f = float(panel.get("text_size") or 1.0)  # velikost písma panelu (Malé … Obří)
+    big, small = round(34 * scale * f), max(8, round(17 * scale * min(f, 1.2)))
+    for size in range(big, small - 1, -2):  # menší písmo, dokud se text nevejde
         lh = round(size * 1.22)
         items, y = [], y0 + pad
         if caption:
-            lines = _wrap(d, caption, fc, int(W * 0.86) - 2 * pad)
+            lines = _wrap_rich(d, rich_words(caption, bold=True), size, int(W * 0.86) - 2 * pad)
             h = len(lines) * lh + 2 * pad
             items.append(("c", x0 + pad, y, int(W * 0.86), h, lines))
             y += h + pad
         for k, b in enumerate(bubbles):
-            lines = _wrap(d, b["text"], fb, int(W * 0.62) - 3 * pad)
-            bw = min(int(W * 0.62), max(round(d.textlength(ln, font=fb)) for ln in lines) + 3 * pad) if lines else 0
+            lines = _wrap_rich(d, rich_words(b["text"]), size, int(W * 0.62) - 3 * pad)
+            bw = min(int(W * 0.62), round(max(_line_width(d, ln, size) for ln in lines)) + 3 * pad) if lines else 0
             h = len(lines) * lh + 2 * pad
             bx = x0 + pad * 2 if k % 2 == 0 else x1 - pad * 2 - bw
             items.append(("b", bx, y, bw, h, lines))
             y += h + pad * 3  # místo na ocásek bubliny
-        if y <= y1 - pad or size <= round(17 * scale):
+        if y <= y1 - pad or size <= small:
             break
     for kind, bx, by, bw, h, lines in items:
         if kind == "c":
             d.rectangle([bx, by, bx + bw, by + h], fill=CAPTION_BG, outline=INK, width=max(2, round(3 * scale)))
-            font = fc
         else:
             r = min(h // 2, round(40 * scale))
             w = max(2, round(3 * scale))
@@ -323,14 +470,13 @@ def draw_panel(page, box: tuple[int, int, int, int], panel: dict, image: bytes |
                       fill="white", outline=INK, width=w)
             d.line([(tail_x - 14 * scale + w, base - w), (tail_x + 14 * scale - w, base - w)], fill="white",
                    width=w * 2)  # spoj ocásku s bublinou bez čáry
-            font = fb
         ty = by + pad
         for ln in lines:
             if kind == "c":
-                d.text((bx + pad, ty), ln, font=font, fill=INK)
+                _draw_line(d, bx + pad, ty, ln, size, INK)
             else:
-                d.text((bx + bw / 2, ty), ln, font=font, fill=INK, anchor="ma")
-            ty += round(font.size * 1.22)
+                _draw_line(d, bx + bw / 2 - _line_width(d, ln, size) / 2, ty, ln, size, INK)
+            ty += lh
     d.rectangle([x0, y0, x1, y1], outline=INK, width=max(3, round(6 * scale)))
 
 
