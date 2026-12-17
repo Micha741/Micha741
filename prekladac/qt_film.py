@@ -143,6 +143,30 @@ class AiDraw:
         self.b_setting_ai.setToolTip(tr("AI (zvolená u „popis píše“) přečte začátek knihy a napíše prostředí "
                                         "příběhu – hodí se hlavně u knih bez osnovy (EPUB, DOCX, přepis audioknihy)"))
         self.b_setting_ai.clicked.connect(self.setting_from_book)
+        lab_l = QtWidgets.QLabel(tr("👤 Vzhled:"))
+        lab_l.setToolTip(tr("Pevný vzhled postav pro všechny obrázky knihy – v popisu obrázku stačí napsat [Jméno] "
+                            "a program místo něj vloží vždy stejný popis, ať je scéna jakákoli. Určí ho AI na "
+                            "začátku, sám ho můžete upravit (jedna postava na řádek, anglicky: Jméno: postava | "
+                            "obvyklé oblečení). Oblečení i pohyb rukou a nohou se mění podle scény – "
+                            "[Jméno: hooded cloak] = jiné oblečení v této scéně."))
+        self.looks_edit = QtWidgets.QPlainTextEdit()
+        self.looks_edit.setPlaceholderText(tr("Jméno: postava | obvyklé oblečení (anglicky) – určí ho AI na začátku prvního "
+                                              "scénáře / popisů obrázků, nebo 🤖 Z knihy"))
+        self.looks_edit.setFixedHeight(58)
+        self.looks_edit.setMinimumWidth(420)
+        self.looks_edit.setToolTip(lab_l.toolTip())
+        self.looks_edit.textChanged.connect(self._looks_edited)
+        self.b_looks_ai = QtWidgets.QPushButton(tr("🤖 Z knihy"))
+        self.b_looks_ai.setToolTip(tr("AI (zvolená u „popis píše“) přečte knihu a určí přesný vzhled každé postavy "
+                                      "(věk, postava, vlasy, oči, oblečení) – nahradí ten současný"))
+        self.b_looks_ai.clicked.connect(self.looks_from_book)
+        self.audience = QtWidgets.QComboBox()
+        for key, text in iai.AUDIENCES.items():
+            self.audience.addItem(tr(text), key)
+        self.audience.setToolTip(tr("Pro koho jsou obrázky této knihy. Pro všechny = Stable Diffusion nekreslí nahotu. "
+                                    "Pro dospělé = dospělé postavy smí být podle scény i svlečené (ne sexuálně "
+                                    "explicitní). Děti a mladiství jsou vždy oblečení."))
+        self.audience.currentIndexChanged.connect(self._audience_changed)
         self._engine_changed()
         draw_tab = rb.row(
             rb.group(tr("Kreslí"), [tr("🖌 Kreslit AI:"), self.draw_engine, self.b_model],
@@ -154,7 +178,11 @@ class AiDraw:
             rb.group(tr("Prostředí příběhu (pro všechny obrázky)"), [lab, self.setting_edit],
                      [None, self.b_setting_ai]),
             rb.group(tr("Obnovit"), [self.b_setting]))
-        return [(tr("🖌 Kreslení AI"), draw_tab), (tr("🌍 Prostředí"), setting_tab)]
+        looks_tab = rb.row(
+            rb.group(tr("Vzhled postav (stejný na všech obrázcích)"), [lab_l, self.looks_edit],
+                     [None, self.b_looks_ai]),
+            rb.group(tr("Pro koho"), [self.audience]))
+        return [(tr("🖌 Kreslení AI"), draw_tab), (tr("🌍 Prostředí"), setting_tab), (tr("👤 Postavy"), looks_tab)]
 
     def _enable(self, on: bool):
         """Bez knihy jde jen otevřít knihu – pracovní plocha a karty pro knihu jsou šedé."""
@@ -319,6 +347,7 @@ class AiDraw:
         self._busy(True)
 
         def work():
+            self._ensure_looks(complete, proj)
             for n, (ci, k) in enumerate(todo, 1):
                 if self.cancel.is_set():
                     raise iai.ImageError(tr("Zastaveno."))
@@ -549,8 +578,100 @@ class AiDraw:
             if ed is not None:
                 ed.mark_changed()
 
+    # ------------------------------------------------------------ 👤 pevný vzhled postav (pro všechny obrázky knihy)
+    def _show_looks(self):
+        edit = getattr(self, "looks_edit", None)
+        if edit is None:
+            return
+        text = iai.looks_text(self.project) if self.project else ""
+        if edit.toPlainText().strip() != text:
+            edit.blockSignals(True)
+            edit.setPlainText(text)
+            edit.blockSignals(False)
+        edit.setEnabled(bool(self.project))
+        self.b_looks_ai.setEnabled(bool(self.project) and not self.busy)
+        i = self.audience.findData(iai.audience(self.project))
+        if self.audience.currentIndex() != i:
+            self.audience.blockSignals(True)
+            self.audience.setCurrentIndex(i)
+            self.audience.blockSignals(False)
+        self.audience.setEnabled(bool(self.project))
+
+    def _audience_changed(self):
+        proj = self.project
+        if not proj:
+            return
+        key = self.audience.currentData()
+        if key == iai.audience(proj):
+            return
+        if key == "all":
+            proj.pop("audience", None)
+        else:
+            proj["audience"] = key
+        ed = getattr(self, "ed", None)
+        if ed is not None:
+            ed.mark_changed()
+        self._looks_to_others()
+
+    def _looks_edited(self):
+        proj = self.project
+        if not proj:
+            return
+        proj["looks"] = iai.parse_looks(self.looks_edit.toPlainText())
+        ed = getattr(self, "ed", None)
+        if ed is not None:
+            ed.mark_changed()
+        self._looks_to_others()
+
+    def _looks_to_others(self):
+        for p in (getattr(getattr(self.win, "media_page", None), n, None) for n in ("film", "comic")):
+            if p is not None and p is not self and getattr(p, "project", None) is self.project:
+                p._show_looks()
+
+    def _ensure_looks(self, complete, proj):
+        """Na pozadí: na začátku prvního scénáře / popisů AI jednou určí pevný vzhled postav."""
+        if iai.ensure_looks(complete, proj, self.append):
+            bridge().later(lambda: self._looks_written(proj))
+
+    def _looks_written(self, proj):
+        if proj is not self.project:
+            return
+        self._show_looks()
+        self._looks_to_others()
+        ed = getattr(self, "ed", None)
+        if ed is not None:
+            ed.mark_changed()
+
+    def looks_from_book(self):
+        proj = self.project
+        if self.busy or not proj:
+            return
+        try:
+            complete = self._ai_complete()
+        except Exception as e:  # noqa: BLE001
+            QtWidgets.QMessageBox.warning(self, tr("Vzhled postav"), str(e))
+            return
+        self.win.cfg["draw_prompt_service"] = self.prompt_service.currentData()
+        self.win.save_cfg()
+        self._busy(True)
+        self.append(tr("👤 Určuji vzhled postav z textu knihy…"))
+
+        def done(res, err):
+            self._busy(False)
+            if err:
+                self.append("✗ " + str(err))
+                return
+            proj["looks"] = res
+            for line in iai.looks_text(proj).splitlines():
+                self.append(f"   👤 {line}")
+            self.append(tr("✓ Vzhled postav je určený – na kartě 👤 Postavy ho můžete upravit."))
+            self._looks_written(proj)
+
+        run_bg(lambda: iai.write_looks(complete, proj), done, owner=self)
+
     def _set_prompt_edit(self, k: int):
         self._show_setting()
+        self._show_looks()
         items = self._draw_items() if self.project else []
         sc = items[k] if 0 <= k < len(items) else None
         self.prompt_edit.blockSignals(True)
@@ -829,6 +950,8 @@ class AiDraw:
 
         def work():
             engine_now = engine
+            if any(not readies[j] for j in todo):
+                self._ensure_looks(complete, proj)
             for n, (ci, k) in enumerate(todo, 1):
                 if self.cancel.is_set():
                     raise iai.ImageError(tr("Zastaveno."))
@@ -860,7 +983,10 @@ class AiDraw:
                         engine_now = cur  # přepnuto grafická karta ↔ procesor během kreslení
                         self.append(tr("   ↪ kreslí {}").format(iai.ENGINES[cur][0]))
                     try:
-                        data, ext = iai.draw(prompt, engine_now, cfg, self.append, self.cancel)
+                        final = iai.prepare_prompt(prompt, engine_now, cfg, proj, self.append)
+                        dcfg = cfg if engine_now not in iai.SD_ASSET else {
+                            **cfg, "sd_negative": iai.sd_negative(final, proj)}  # pro koho je kniha
+                        data, ext = iai.draw(final, engine_now, dcfg, self.append, self.cancel)
                         break
                     except iai.ImageError:
                         switched = getattr(self, "_engine_switch", False)
