@@ -3225,6 +3225,55 @@ def test_comic_save_single_picture(qapp, tmp_path, monkeypatch):
     win.close()
 
 
+def test_comic_delete_book_image(qapp, tmp_path, monkeypatch):
+    """Pravé tlačítko na panelu → 🗑 Smazat obrázek z knihy: zmizí ze všech panelů, scén filmu i z nabídky;
+    obrázek v textu kapitoly v knize zůstane (smaže ho jen editor)."""
+    import book_images
+    import film
+    import qt_main
+    import test_film as tf
+    from qt_editor import BookEditor
+
+    win = qt_main.MainWindow()
+    proj, _a, _b = tf.book()
+    ed = BookEditor(proj, tmp_path / "f.kniha.json", None, text_assist={}, save_options=lambda: None, app_cfg=win.cfg)
+    win.show_editor(ed)
+    win.nav.setCurrentRow(win.COMIC_ROW)
+    page = win.media_page.comic
+    img = book_images.add_image(ed.project, tf._img((0, 200, 0), (320, 180)), "jpg")
+    other = book_images.add_image(ed.project, tf._img((200, 0, 0), (320, 180)), "jpg")
+    assert len(page.panels) >= 2
+    page.panels[0]["image"] = page.panels[1]["image"] = img
+    page._save(0)
+    scenes = film.scenes_for(ed.project, 0)
+    scenes[0]["image"] = img
+    film.save_scenes(ed.project, 0, scenes)
+    menu = page.context_menu(0)
+    texts = [a.text() for a in menu.actions()] + [a.text() for m in menu.findChildren(QtWidgets.QMenu)
+                                                    for a in m.actions()]
+    assert any("Smazat tento obrázek" in t for t in texts)
+    asked = []
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question",
+                        lambda *a, **k: asked.append(a[2]) or QtWidgets.QMessageBox.No)
+    assert not page.delete_book_image(img) and img in ed.project["images"]
+    assert "3" in asked[0]
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: QtWidgets.QMessageBox.Yes)
+    assert page.delete_book_image(img)
+    assert img not in ed.project["images"] and other in ed.project["images"]
+    assert not page.panels[0].get("image") and not page.panels[1].get("image")
+    assert not film.scenes_for(ed.project, 0)[0].get("image")
+    page.undo()
+    assert all(p.get("image") != img for p in page.panels)
+    # obrázek v textu kapitoly: z panelů zmizí, v knize zůstane
+    ed.project["chapters"][0]["html"] = (ed.project["chapters"][0].get("html") or "") + f'<img src="{other}">'
+    page.panels[0]["image"] = other
+    page._save(0)
+    assert page.delete_book_image(other)
+    assert other in ed.project["images"] and not page.panels[0].get("image")
+    ed.dirty = False
+    win.close()
+
+
 def test_comic_preview_move_bubble_and_tail(qapp, tmp_path):
     """Náhled komiksu: bublinu jde přetáhnout myší, ocásek natočit k postavě a vrátit automaticky; při psaní
     textu panelu se posunutí neztratí."""

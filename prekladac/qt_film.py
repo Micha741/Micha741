@@ -979,12 +979,44 @@ class ItemEditMixin:
             sub.addAction(self._thumb(name), name).triggered.connect(lambda _=False, n=name: self._set_image(k, n))
         menu.addAction(tr("📄 Ze souboru…"), lambda: self._image_from_file(k))
         a = menu.addAction(none_text, lambda: self._set_image(k, None))
-        have = bool(self._draw_items()[k].get("image"))
+        cur = self._draw_items()[k].get("image")
+        have = bool(cur)
         a.setEnabled(have)
+        a = menu.addAction(tr("🗑 Smazat tento obrázek z knihy…"), lambda: self.delete_book_image(cur))
+        a.setToolTip(tr("Obrázek zmizí ze všech panelů komiksu i scén filmu a z nabídky „Obrázek z knihy“"))
+        a.setEnabled(have)
+        dsub = menu.addMenu(tr("🗑 Smazat obrázek z knihy"))
+        dsub.setEnabled(bool(imgs))
+        for name in imgs:
+            dsub.addAction(self._thumb(name), name).triggered.connect(
+                lambda _=False, n=name: self.delete_book_image(n))
         menu.addSeparator()
         a = menu.addAction(tr("💾 Uložit obrázek…"), lambda: self.save_item_image(k))
         a.setToolTip(tr("Uloží nakreslený obrázek do souboru (JPG / PNG)"))
         a.setEnabled(have)
+
+    def delete_book_image(self, name: str | None) -> bool:
+        """🗑 Smaže obrázek z knihy – po potvrzení; zmizí ze všech panelů komiksu i scén filmu."""
+        if not name or not self.project:
+            return False
+        uses = sum(it.get("image") == name for it in book_images._panels_and_scenes(self.project))
+        text = book_images.in_text(self.project, name)
+        msg = tr("Smazat obrázek {} z knihy?").format(name)
+        if uses:
+            msg += "\n\n" + tr("Je použitý na {} místech (panely komiksu, scény filmu) – všude zmizí.").format(uses)
+        if text:
+            msg += "\n\n" + tr("Je i v textu knihy ({}) – tam zůstane, z textu ho smažete v editoru.").format(
+                ", ".join(text))
+        if QtWidgets.QMessageBox.question(self, tr("Smazat obrázek"), msg) != QtWidgets.QMessageBox.Yes:
+            return False
+        book_images.delete_image(self.project, name)
+        for items in [*self._undo, self._snap or []]:  # ↶ Zpět už smazaný obrázek nevrátí
+            for it in items:
+                if it.get("image") == name:
+                    it["image"] = None
+        self._thumbs.clear()
+        self._set_items(self._draw_items(), max(0, self._list_widget().currentRow()))
+        return True
 
     def _item_image_name(self, k: int, suffix: str = "") -> str:
         import audiobook as ab
