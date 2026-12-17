@@ -808,23 +808,76 @@ def needs_english(text: str) -> bool:
     return bool(words) and sum(w in CZECH_WORDS for w in words) >= max(2, len(words) // 8)
 
 
-def to_english(text: str, log=print) -> str:
-    """Přeloží popis obrázku do angličtiny (Google Překladač zdarma). Bez internetu vrátí text beze změny."""
+_EN_CACHE: dict[str, str] = {}   # už přeložené popisy (opakované kreslení, přepnutí grafika ↔ procesor)
+_GOOGLE_PAUSED_UNTIL = 0.0        # Google omezil požadavky (HTTP 429) – chvíli ho nezkoušet
+GOOGLE_PAUSE = 600                 # s
+
+
+def _google_en(text: str) -> str:
     import free_engines
 
-    try:
-        out = free_engines.GoogleFreeEngine("angličtina")._translate_one(text).strip()
-    except Exception as e:  # noqa: BLE001
-        log(f"   ⚠ popis se nepodařilo přeložit do angličtiny ({e}) – kreslím s původním textem")
-        return text
-    return out or text
+    class Quick(free_engines.GoogleFreeEngine):  # u popisu obrázku nečekat minuty – raději jiná cesta
+        BACKOFF = (5,)
+        PAUSE = 0.2
+
+    return Quick("angličtina")._translate_one(text).strip()
 
 
-def sd_prompt(prompt: str, log=print) -> str:
+def _offline_en(text: str) -> str:
+    import offline_mt
+
+    src = offline_mt.detect_language(text, ["cs", "sk"]) or "cs"
+    for s in dict.fromkeys((src, "cs")):
+        if offline_mt.route(s, "en"):
+            return offline_mt.OfflineTranslator().translate([text], s, "en")[0].strip()
+    raise RuntimeError("offline balíček čeština → angličtina není stažený")
+
+
+def _gemini_en(text: str, cfg: dict | None) -> str:
+    import free_engines
+
+    key = (((cfg or {}).get("engines") or {}).get("gemini") or {}).get("api_key", "")
+    if not key:
+        raise RuntimeError("bez klíče Gemini")
+    return free_engines.GeminiEngine("angličtina", key).translate_batch([text], False, "")[0].strip()
+
+
+def to_english(text: str, log=print, cfg: dict | None = None) -> str:
+    """Přeloží popis obrázku do angličtiny: Google Překladač zdarma; když omezí požadavky (HTTP 429) nebo
+    není internet, offline překlad v počítači (je-li stažený) a pak Gemini (s klíčem). Když nic nejde,
+    vrátí text beze změny. Po omezení se Google 10 minut nezkouší, ať se na každý obrázek nečeká."""
+    import time
+
+    global _GOOGLE_PAUSED_UNTIL
+    if text in _EN_CACHE:
+        return _EN_CACHE[text]
+    errors = []
+    ways = [("Google", _google_en)] if time.monotonic() >= _GOOGLE_PAUSED_UNTIL else []
+    ways += [("offline v počítači", _offline_en), ("Gemini", lambda t: _gemini_en(t, cfg))]
+    for name, fn in ways:
+        try:
+            out = fn(text)
+        except Exception as e:  # noqa: BLE001
+            if name == "Google" and ("429" in str(e) or "omezila" in str(e)):
+                _GOOGLE_PAUSED_UNTIL = time.monotonic() + GOOGLE_PAUSE
+                e = "omezil počet požadavků – 10 minut zkouším jiný překlad"
+            errors.append(f"{name}: {e}")
+            continue
+        if out:
+            if errors:
+                log(f"   ℹ popis přeložil {name} ({'; '.join(errors)})")
+            _EN_CACHE[text] = out
+            return out
+    log(f"   ⚠ popis se nepodařilo přeložit do angličtiny ({'; '.join(errors)}) – kreslím s původním textem. "
+        "Pomůže stáhnout offline překlad čeština → angličtina (Nastavení → Součásti), nebo psát popis anglicky.")
+    return text
+
+
+def sd_prompt(prompt: str, log=print, cfg: dict | None = None) -> str:
     """Popis pro Stable Diffusion: když není anglicky, přeloží se (uživatel může psát česky)."""
     if not needs_english(prompt):
         return prompt
-    en = to_english(prompt, log)
+    en = to_english(prompt, log, cfg)
     if en != prompt:
         log(f"   🌐 {en}")
     return en
@@ -839,7 +892,7 @@ def draw(prompt: str, engine: str, cfg: dict, log=print, cancel=None) -> tuple[b
         data, used = gemini_generate(prompt, g.get("api_key", ""), cfg.get("gemini_image_model", ""), log=log)
         cfg["gemini_image_model"] = used
     elif engine in SD_ASSET:
-        data = sd_generate(sd_prompt(prompt, log), engine, cfg, log, cancel)
+        data = sd_generate(sd_prompt(prompt, log, cfg), engine, cfg, log, cancel)
     else:
         raise ImageError(f"Neznámý způsob kreslení: {engine}")
     return book_images.shrink(data)

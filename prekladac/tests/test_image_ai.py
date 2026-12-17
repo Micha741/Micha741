@@ -153,6 +153,9 @@ def test_download_resumes(tmp_path):
 def test_czech_prompt_translated_for_stable_diffusion(monkeypatch):
     import free_engines
 
+    monkeypatch.setattr(iai, "_EN_CACHE", {})
+    monkeypatch.setattr(iai, "_GOOGLE_PAUSED_UNTIL", 0.0)
+
     assert iai.needs_english("Dívka stojí v lese u starého hradu")
     assert not iai.needs_english("a girl standing in a forest, watercolor")
     calls = []
@@ -169,8 +172,27 @@ def test_czech_prompt_translated_for_stable_diffusion(monkeypatch):
         raise OSError("bez internetu")
 
     monkeypatch.setattr(free_engines.GoogleFreeEngine, "_translate_one", offline)
+    monkeypatch.setattr(iai, "_offline_en", lambda t: (_ for _ in ()).throw(RuntimeError("není stažený")))
     msgs = []
     assert iai.sd_prompt("Kočka na střeše", log=msgs.append) == "Kočka na střeše" and "⚠" in msgs[0]
+    assert iai.sd_prompt("Dívka stojí v lese", log=msgs.append) == "A girl stands in the forest"  # z paměti
+
+    # Google omezil (429): offline překlad v počítači, Google se pak chvíli nezkouší
+    def limited(self, text):
+        calls.append("429")
+        raise free_engines.EngineError("Google Překladač: služba dočasně omezila počet požadavků (HTTP 429)")
+
+    monkeypatch.setattr(free_engines.GoogleFreeEngine, "_translate_one", limited)
+    monkeypatch.setattr(iai, "_offline_en", lambda t: "A dragon over the castle")
+    msgs = []
+    assert iai.sd_prompt("Drak nad hradem, žlutá obloha", log=msgs.append) == "A dragon over the castle"
+    assert any("offline" in m for m in msgs) and calls.count("429") == 1
+    assert iai.sd_prompt("Drak nad řekou, večer", log=msgs.append) == "A dragon over the castle"
+    assert calls.count("429") == 1                                          # Google se 10 minut nezkouší
+    monkeypatch.setattr(iai, "_offline_en", lambda t: (_ for _ in ()).throw(RuntimeError("není stažený")))
+    monkeypatch.setattr(free_engines.GeminiEngine, "translate_batch", lambda self, t, m, c: ["A dragon at night"])
+    cfg = {"engines": {"gemini": {"api_key": "k"}}}
+    assert iai.sd_prompt("Drak v noci, měsíc", log=msgs.append, cfg=cfg) == "A dragon at night"   # nakonec Gemini
 
 
 def test_gemini_image_overloaded_tries_other_model(monkeypatch):
