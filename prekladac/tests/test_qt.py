@@ -3163,3 +3163,29 @@ def test_voice_studio_delete_voice(qapp, monkeypatch):
     assert "smazat" not in vs.voice_names() and dlg.name.findText("smazat") < 0
     assert dlg.ds.name == "jiny" and dlg.name.currentText() == "jiny" and "odstraněný" in dlg.quality.text()
     dlg.close()
+
+
+def test_text_and_prompt_tabs(qapp, tmp_path):
+    """Scénář panelu / text scény a popis obrázku jsou na dvou záložkách (celé místo pro dlouhý popis);
+    záložka popisu ukáže ✓, volba záložky platí v komiksu i filmu."""
+    import qt_main
+    import test_film as tf
+    from qt_editor import BookEditor
+
+    win = qt_main.MainWindow()
+    proj, _a, _b = tf.book()
+    ed = BookEditor(proj, tmp_path / "f.kniha.json", None, text_assist={}, save_options=lambda: None, app_cfg=win.cfg)
+    win.show_editor(ed)
+    win.nav.setCurrentRow(win.COMIC_ROW)
+    comic, film = win.media_page.comic, win.media_page.film
+    assert comic.text_tabs.widget(0) is comic.text and comic.text_tabs.widget(1) is comic.prompt_edit
+    assert film.text_tabs.widget(0) is film.scene_info and film.text_tabs.widget(1) is film.prompt_edit
+    comic.panel_list.setCurrentRow(0)
+    comic.text_tabs.setCurrentIndex(1)
+    assert film.text_tabs.currentIndex() == 1 and win.cfg["draw_text_tab"] == 1
+    comic.prompt_edit.setPlainText("drak nad hradem")
+    assert comic.text_tabs.tabText(1).endswith("✓") and comic.panels[0]["prompt"] == "drak nad hradem"
+    comic.prompt_edit.setPlainText("")
+    assert not comic.text_tabs.tabText(1).endswith("✓")
+    ed.dirty = False
+    win.close()

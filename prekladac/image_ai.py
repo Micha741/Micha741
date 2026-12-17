@@ -800,12 +800,24 @@ CZECH_WORDS = {"je", "se", "na", "ve", "od", "pod", "nad", "ktery", "ktera", "kt
                "chlapec", "les", "lese", "dum", "hrad", "noc", "stoji", "sedi", "drzi", "jde", "velky", "mala", "stary"}
 
 
+# anglická slova, která v češtině nejsou (ne „a“, „on“, „to“) – podle nich se pozná anglický popis
+ENGLISH_WORDS = {"the", "with", "in", "of", "and", "is", "are", "her", "his", "their", "standing", "sitting",
+                 "wearing", "holding", "under", "near", "from", "by", "an", "at", "looking", "behind", "front",
+                 "dark", "light", "old", "young", "woman", "man", "girl", "boy", "forest", "castle", "night"}
+
+
 def needs_english(text: str) -> bool:
-    """Popis není anglicky (čeština, slovenština…) – Stable Diffusion rozumí jen angličtině."""
-    if any(c in CZECH_LETTERS for c in text):
-        return True
-    words = re.findall(r"[a-zA-Z]+", text.lower())
-    return bool(words) and sum(w in CZECH_WORDS for w in words) >= max(2, len(words) // 8)
+    """Popis není anglicky (čeština, slovenština…) – Stable Diffusion rozumí jen angličtině.
+    Anglický popis od AI s českými jmény postav („Šárka“, „Jiří“) se nepřekládá – dřív se kvůli jedinému
+    háčku posílal každý popis Googlu a ten po chvíli omezil požadavky (HTTP 429)."""
+    words = re.findall(r"[^\W\d_]+", text.lower())
+    if not words:
+        return False
+    english = sum(w in ENGLISH_WORDS for w in words)
+    czech = sum(any(c in CZECH_LETTERS for c in w) or w in CZECH_WORDS for w in words)
+    if english >= 3 and english >= czech:
+        return False
+    return czech >= 1 if any(c in CZECH_LETTERS for c in text) else czech >= max(2, len(words) // 8)
 
 
 _EN_CACHE: dict[str, str] = {}   # už přeložené popisy (opakované kreslení, přepnutí grafika ↔ procesor)

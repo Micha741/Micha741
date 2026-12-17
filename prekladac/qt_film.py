@@ -454,10 +454,41 @@ class AiDraw:
                                  "při kreslení."))
         ed.setToolTip(tr("Popis obrázku vybrané položky: co má být na obrázku. Ukládá se samo; ✏ Popis… nabídne "
                          "text z knihy a popis od AI."))
-        ed.setMaximumHeight(80)
         ed.textChanged.connect(self._prompt_edited)
         self.prompt_edit = ed
         return ed
+
+    def _text_and_prompt_tabs(self, text_widget: QtWidgets.QWidget, text_title: str) -> QtWidgets.QTabWidget:
+        """Text (scénář panelu / text scény) a popis obrázku na dvou záložkách – každý má celé místo,
+        i dlouhý popis jde pohodlně psát a číst. Na záložce popisu je vidět, jestli popis je (✓)."""
+        tabs = QtWidgets.QTabWidget()
+        tabs.setDocumentMode(True)
+        tabs.addTab(text_widget, tr(text_title))
+        tabs.addTab(self._make_prompt_edit(), tr("🖼 Popis obrázku"))
+        tabs.setTabToolTip(1, tr("Co má být na obrázku – pište i česky; prázdné = popis napíše AI při kreslení"))
+        self.text_tabs = tabs
+        self.prompt_edit.textChanged.connect(self._prompt_tab_title)
+        try:
+            tabs.setCurrentIndex(int(self.win.cfg.get("draw_text_tab", 0) or 0))
+        except (AttributeError, ValueError):
+            pass
+        tabs.currentChanged.connect(self._text_tab_changed)
+        return tabs
+
+    def _prompt_tab_title(self):
+        tabs = getattr(self, "text_tabs", None)
+        if tabs is not None:
+            have = bool(self.prompt_edit.toPlainText().strip())
+            tabs.setTabText(1, tr("🖼 Popis obrázku") + (" ✓" if have else ""))
+
+    def _text_tab_changed(self, i: int):
+        self.win.cfg["draw_text_tab"] = i  # komiks i film otevřou stejnou záložku
+        for p in (getattr(getattr(self.win, "media_page", None), n, None) for n in ("film", "comic")):
+            tabs = getattr(p, "text_tabs", None)
+            if p is not self and tabs is not None and tabs.currentIndex() != i:
+                tabs.blockSignals(True)
+                tabs.setCurrentIndex(i)
+                tabs.blockSignals(False)
 
     # ------------------------------------------------------------ prostředí příběhu (pro všechny obrázky knihy)
     def _show_setting(self):
@@ -526,6 +557,7 @@ class AiDraw:
         self.prompt_edit.setPlainText(self._prompt_of(sc) if sc else "")
         self.prompt_edit.blockSignals(False)
         self.prompt_edit.setEnabled(sc is not None)
+        self._prompt_tab_title()
 
     def _prompt_of(self, sc: dict, kind: str | None = None) -> str:
         """Popis obrázku pro zvolený způsob kreslení. Vlastní (ručně napsaný) popis platí pro všechny způsoby –
@@ -1265,9 +1297,8 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         right = QtWidgets.QWidget()
         rl = QtWidgets.QVBoxLayout(right)
         rl.setContentsMargins(0, 0, 0, 0)
-        rl.addWidget(self._make_prompt_edit())
-        rl.addWidget(self.scene_info, 1)
         self.scene_info.setMaximumHeight(16777215)
+        rl.addWidget(self._text_and_prompt_tabs(self.scene_info, "📖 Text scény"), 1)
         self.body.addWidget(right)
         self.body.setStretchFactor(1, 3)
         self.body.setStretchFactor(2, 2)

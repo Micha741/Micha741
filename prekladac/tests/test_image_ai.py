@@ -158,6 +158,10 @@ def test_czech_prompt_translated_for_stable_diffusion(monkeypatch):
 
     assert iai.needs_english("Dívka stojí v lese u starého hradu")
     assert not iai.needs_english("a girl standing in a forest, watercolor")
+    # anglický popis od AI s českými jmény postav se nepřekládá (dřív kvůli háčku šel každý do Googlu)
+    assert not iai.needs_english("Šárka and Jiří standing in the dark forest at night, holding a lantern, watercolor")
+    assert iai.needs_english("Šárka stojí v temném lese s lucernou a dívá se na hrad")
+    assert iai.needs_english("Kočka na střeše")
     calls = []
 
     def fake(self, text):
