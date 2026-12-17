@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.264 (17. 12. 2026)**
 - Kreslení Stable Diffusion: anglický popis od AI s českými jmény postav (Šárka, Jiří…) se už nepřekládá – dřív kvůli jedinému háčku šel každý popis do Google Překladače, ten po asi 10 obrázcích omezil požadavky (HTTP 429), kreslení čekalo a obrázky pak byly mimo scénář.
 - Komiks a obrázkový film: scénář panelu / text scény a popis obrázku jsou na dvou záložkách vpravo – každý má celé místo, i dlouhý popis jde pohodlně psát a číst; záložka popisu ukazuje ✓, když popis je, a zvolená záložka se pamatuje.
 
