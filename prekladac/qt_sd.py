@@ -32,6 +32,9 @@ class SdBox(QtWidgets.QGroupBox):
         for k in ("sd-gpu", "sd-cpu"):
             self.engine.addItem(iai.ENGINES[k][0], k)
             self.engine.setItemData(self.engine.count() - 1, iai.ENGINES[k][1], QtCore.Qt.ToolTipRole)
+        start = win.cfg.get("draw_engine", "sd-gpu")
+        self.engine.setCurrentIndex(max(0, self.engine.findData(start if start in iai.SD_ASSET else "sd-gpu")))
+        self.engine.currentIndexChanged.connect(self._engine_changed)
         g.addWidget(self.engine, 2, 1)
         g.addWidget(QtWidgets.QLabel("Model:"), 3, 0)
         mrow = QtWidgets.QHBoxLayout()
@@ -114,6 +117,20 @@ class SdBox(QtWidgets.QGroupBox):
         if flux and not self.machine.text():
             self.machine.setText(iai.machine_note(cfg))
         self.machine.setVisible(flux and bool(self.machine.text()))
+
+    def set_engine(self, engine: str):
+        """Změna v komiksu nebo filmu (bez dalšího šíření)."""
+        i = self.engine.findData(engine)
+        if i >= 0:
+            self.engine.blockSignals(True)
+            self.engine.setCurrentIndex(i)
+            self.engine.blockSignals(False)
+
+    def _engine_changed(self, *_):
+        """Grafická karta / procesor: platí hned pro kreslení v komiksu i filmu."""
+        from qt_film import share_draw_engine
+
+        share_draw_engine(self.win, self.engine.currentData(), source=self)
 
     def _auto_changed(self, on: bool):
         self.win.cfg["flux_auto"] = on

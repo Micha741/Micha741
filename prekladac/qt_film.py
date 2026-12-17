@@ -33,6 +33,30 @@ def _pixmap(im) -> QtGui.QPixmap:
     return pm
 
 
+def share_draw_engine(win, engine: str, source=None) -> None:
+    """Na čem kreslit (grafická karta / procesor / Gemini) je jedno nastavení pro komiks, film i Nastavení:
+    změna jinde se hned projeví všude. Běží-li kreslení Stable Diffusion a přepne se grafická karta ↔ procesor,
+    rozkreslený obrázek se přeruší a nakreslí znovu na nové volbě (ne až po restartu programu)."""
+    cfg = win.cfg
+    old = cfg.get("draw_engine", "sd-gpu")
+    cfg["draw_engine"] = engine
+    win.save_cfg()
+    media = getattr(win, "media_page", None)
+    pages = [p for p in (getattr(media, "film", None), getattr(media, "comic", None)) if p is not None]
+    for p in pages:
+        if p is not source:
+            p.set_draw_engine(engine)
+    box = getattr(getattr(win, "settings", None), "sd_box", None)
+    if box is not None and box is not source and engine in iai.SD_ASSET:
+        box.set_engine(engine)
+    if old != engine and old in iai.SD_ASSET and engine in iai.SD_ASSET:
+        busy = [p for p in pages if p.busy]
+        for p in busy:
+            p._engine_switch = True
+        if busy:
+            iai.stop_all()  # rozkreslený obrázek se nakreslí znovu na nové volbě
+
+
 class AiDraw:
     """Kreslení obrázků AI (Stable Diffusion / Gemini) – společné pro obrázkový film a komiks.
     Třída stránky dodá háčky _draw_items, _draw_current, _draw_text, _draw_missing, _draw_key, _draw_save
@@ -234,8 +258,25 @@ class AiDraw:
         self._model_tip()
         self.append(tr("🧩 Model pro kreslení: {}").format(iai.model_label(cfg)))
 
+    def set_draw_engine(self, engine: str):
+        """Změna z jiné stránky nebo z Nastavení (bez dalšího šíření)."""
+        i = self.draw_engine.findData(engine)
+        if i >= 0 and i != self.draw_engine.currentIndex():
+            self._engine_syncing = True
+            try:
+                self.draw_engine.setCurrentIndex(i)
+            finally:
+                self._engine_syncing = False
+
     def _engine_changed(self, *_):
         self.b_model.setVisible(self.draw_engine.currentData() in iai.SD_ASSET)
+        if not getattr(self, "_engine_syncing", False) and hasattr(self, "win"):
+            new = self.draw_engine.currentData()
+            if new != self.win.cfg.get("draw_engine", "sd-gpu"):
+                if self.busy and new in iai.SD_ASSET:
+                    self.append(tr("↪ Přepnuto na {} – rozkreslený obrázek se nakreslí znovu.").format(
+                        self.draw_engine.currentText()))
+                share_draw_engine(self.win, new, source=self)
         try:
             k = self._draw_current()
         except AttributeError:  # stránka se ještě staví
@@ -745,9 +786,11 @@ class AiDraw:
         wishes = {j: (item(j).get("prompt") if own(j) else "") for j in todo}
         readies = {j: (item(j).get("prompt") if ready(j) else "") for j in todo}
         many = len(chapters) > 1
+        self._engine_switch = False
         self._busy(True)
 
         def work():
+            engine_now = engine
             for n, (ci, k) in enumerate(todo, 1):
                 if self.cancel.is_set():
                     raise iai.ImageError(tr("Zastaveno."))
@@ -773,7 +816,20 @@ class AiDraw:
                             prompt = iai.with_style(wish, style)
                     if kind == "sd":
                         self.append("   " + prompt)
-                data, ext = iai.draw(prompt, engine, cfg, self.append, self.cancel)
+                while True:
+                    cur = cfg.get("draw_engine", engine_now)
+                    if cur != engine_now and cur in iai.SD_ASSET and engine_now in iai.SD_ASSET:
+                        engine_now = cur  # přepnuto grafická karta ↔ procesor během kreslení
+                        self.append(tr("   ↪ kreslí {}").format(iai.ENGINES[cur][0]))
+                    try:
+                        data, ext = iai.draw(prompt, engine_now, cfg, self.append, self.cancel)
+                        break
+                    except iai.ImageError:
+                        switched = getattr(self, "_engine_switch", False)
+                        self._engine_switch = False
+                        if self.cancel.is_set() or not switched or cfg.get("draw_engine") == engine_now:
+                            raise
+                        self.append(tr("   ↻ přepnuto – kreslím obrázek znovu"))
                 keep = wish or prompt  # vlastní popis (přání) zůstane v poli, jinak hotové zadání od AI
                 bridge().later(lambda ci=ci, k=k, data=data, ext=ext, keep=keep, ai=not wish:
                                self._drawn(proj, ci, lists[ci], k, data, ext, keep, kind, ai))

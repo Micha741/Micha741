@@ -222,6 +222,10 @@ def test_update_notice_bar_and_lazy_components(qapp, monkeypatch, tmp_path):
     win.settings.tabs.setCurrentIndex(0)
     win.settings.tabs.setCurrentWidget(win.settings.components_page)
     assert called == [1]                                      # jen jednou, po otevření karty
+    assert not win.settings.comp_log.isVisible()               # prázdný záznam se neukazuje
+    win.settings.comp_log.log("Stahuji…")
+    qapp.processEvents()
+    assert win.settings.comp_log.isVisible()
     monkeypatch.setattr(QtWidgets.QMessageBox, "exec", lambda box: (_ for _ in ()).throw(AssertionError("dialog")))
     win.offer_update({"version": "1.0.99", "setup_url": "x"}, auto=True)
     assert win.notice.isVisible() and "1.0.99" in win.notice.text.text()
@@ -2584,6 +2588,10 @@ def test_settings_stable_diffusion_box(qapp, monkeypatch, tmp_path):
     w = qt_main.MainWindow()
     box = w.settings.sd_box
     assert "nestaženo" in box.status.text() and "sd-turbo" in box.model_name.text()
+    box.engine.setCurrentIndex(box.engine.findData("sd-cpu"))       # procesor – platí hned i v komiksu a filmu
+    assert w.cfg["draw_engine"] == "sd-cpu" and w.media_page.comic.draw_engine.currentData() == "sd-cpu"
+    w.media_page.film.draw_engine.setCurrentIndex(w.media_page.film.draw_engine.findData("sd-gpu"))
+    assert box.engine.currentData() == "sd-gpu" and w.media_page.comic.draw_engine.currentData() == "sd-gpu"
     own = tmp_path / "dreamshaper_8.safetensors"
     own.write_bytes(b"x" * 1000)
     box.set_model(str(own))
@@ -3050,5 +3058,61 @@ def test_comic_text_format_size_and_panel_count(qapp, tmp_path):
     with m.patch.object(W.QMessageBox, "question", return_value=W.QMessageBox.Yes):
         page.auto_script()
     assert len(page.panels) == 1 and win.cfg["comic_panel_count"] == 1
+    ed.dirty = False
+    win.close()
+
+
+def test_draw_engine_shared_and_switch_while_drawing(qapp, tmp_path, monkeypatch):
+    """Grafická karta / procesor: jedno nastavení pro komiks, film i Nastavení. Přepnutí během kreslení
+    platí hned – rozkreslený obrázek se nakreslí znovu na nové volbě (dřív až po restartu programu)."""
+    import threading
+
+    import image_ai as iai
+    import qt_main
+    import test_film as tf
+    from qt_editor import BookEditor
+
+    win = qt_main.MainWindow()
+    proj, _a, _b = tf.book()
+    ed = BookEditor(proj, tmp_path / "f.kniha.json", None, text_assist={}, save_options=lambda: None, app_cfg=win.cfg)
+    win.show_editor(ed)
+    win.nav.setCurrentRow(win.COMIC_ROW)
+    page, film = win.media_page.comic, win.media_page.film
+    page.draw_engine.setCurrentIndex(page.draw_engine.findData("sd-cpu"))
+    assert win.cfg["draw_engine"] == "sd-cpu" and film.draw_engine.currentData() == "sd-cpu"  # hned všude
+    started, switched, engines = threading.Event(), threading.Event(), []
+    killed = []
+    monkeypatch.setattr(iai, "stop_all", lambda: killed.append(1) or 1)
+
+    def draw(prompt, engine, cfg, log=None, cancel=None):
+        engines.append(engine)
+        if len(engines) == 1:
+            started.set()
+            switched.wait(10)
+            raise iai.ImageError("Stable Diffusion skončil chybou: ukončeno")  # proces ukončen přepnutím
+        return tf._img((0, 200, 0), (96, 54)), "jpg"
+
+    monkeypatch.setattr(iai, "draw", draw)
+    monkeypatch.setattr(page, "_confirm_downloads", lambda engine: True)
+    monkeypatch.setattr(page, "_ai_complete", lambda: (lambda s, u, schema, m: {"prompt": "a dragon"}))
+    monkeypatch.setattr(page, "_ask_chapters", lambda title: [0])
+    monkeypatch.setattr(page, "_missing_script", lambda chapters: [])
+    page.ch_list.setCurrentRow(0)
+    page.draw_items(all_missing=True)
+    for _ in range(500):
+        qapp.processEvents()
+        if started.is_set():
+            break
+        QtCore.QThread.msleep(10)
+    film.draw_engine.setCurrentIndex(film.draw_engine.findData("sd-gpu"))  # přepnuto jinde (ve filmu)
+    assert page.draw_engine.currentData() == "sd-gpu" and killed == [1]
+    switched.set()
+    for _ in range(800):
+        qapp.processEvents()
+        if not page.busy:
+            break
+        QtCore.QThread.msleep(10)
+    assert engines[0] == "sd-cpu" and set(engines[1:]) == {"sd-gpu"} and len(engines) > 1
+    assert all(p.get("image") for p in page.panels)
     ed.dirty = False
     win.close()

@@ -61,6 +61,10 @@
 # Historie verzí
 
 **Nová verze**
+- Kreslení AI: přepnutí „grafická karta / jen procesor“ platí hned – v komiksu, filmu i v Nastavení je to jedna volba a rozkreslený obrázek se nakreslí znovu na nové volbě (dřív se grafická karta zapnula až po restartu programu).
+- Nastavení → Součásti: prázdné okno se záznamem pod balíčky se ukáže, až když se něco stahuje.
+
+**1.0.254 (16. 12. 2026)**
 - Nahrávací studio: tlačítko mute na mikrofonu Maono se pozná – LED zhasne a studio upozorní „ZTLUMENO“, že se nic nenahraje.
 - Nahrávací studio: v „Barvy…“ lze zapnout, aby tlačítko mute ovládalo nahrávání jako mezerník (odtlumit = nahrávat, ztlumit = stop a uložit).
 - Nahrávací studio – LED mikrofonu Maono: nastavení „💡 LED mikrofonu“ (zapnuto / vypnuto) a „Barvy…“ pro nenahrávám / nahrávám / přehrávám (výchozí zhasnuto / červená / zelená); šipky ↑ ↓ mění barvu toho, co se právě děje. Nastavení platí pro všechny hlasy.
