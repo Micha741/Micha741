@@ -351,22 +351,13 @@ class AiDraw:
         d = QtWidgets.QDialog(self)
         d.setWindowTitle(title)
         lay = QtWidgets.QVBoxLayout(d)
-        r_one = QtWidgets.QRadioButton(tr("Jen tato kapitola ({})").format(self.ci + 1))
-        r_range = QtWidgets.QRadioButton(tr("Kapitoly od:"))
-        group = QtWidgets.QButtonGroup(d)
-        group.addButton(r_one)
-        group.addButton(r_range)
-        r_one.setChecked(True)
-        lay.addWidget(r_one)
         row = QtWidgets.QHBoxLayout()
         a, b = QtWidgets.QSpinBox(), QtWidgets.QSpinBox()
         for w in (a, b):
             w.setRange(1, n)
-            w.valueChanged.connect(lambda _v: r_range.setChecked(True))
         a.setValue(self.ci + 1)
         b.setValue(n)
-        r_one.setChecked(True)
-        row.addWidget(r_range)
+        row.addWidget(QtWidgets.QLabel(tr("Kapitoly od:")))
         row.addWidget(a)
         row.addWidget(QtWidgets.QLabel(tr("do")))
         row.addWidget(b)
@@ -374,15 +365,30 @@ class AiDraw:
         lay.addLayout(row)
         lay.addWidget(label(tr("Program jde kapitolu po kapitole a přeskočí, co už je hotové – po zastavení stačí "
                                "spustit znovu a pokračuje, kde skončil."), "Hint"))
-        bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        # dvě jasná tlačítka místo přepínače (dřív zůstalo „jen tato kapitola“, i když se vyplnilo od–do)
+        bb = QtWidgets.QDialogButtonBox()
+        b_range = bb.addButton("", QtWidgets.QDialogButtonBox.AcceptRole)
+        b_one = bb.addButton(tr("Jen kapitola {}").format(self.ci + 1), QtWidgets.QDialogButtonBox.ActionRole)
+        bb.addButton(QtWidgets.QDialogButtonBox.Cancel)
+        b_range.setDefault(True)
+
+        def show_range(*_):
+            lo, hi = sorted((a.value(), b.value()))
+            b_range.setText(tr("Kapitoly {}–{}").format(lo, hi) if lo != hi else tr("Kapitola {}").format(lo))
+
+        a.valueChanged.connect(show_range)
+        b.valueChanged.connect(show_range)
+        show_range()
+        choice = []
+        b_one.clicked.connect(lambda: (choice.append("one"), d.accept()))
         bb.accepted.connect(d.accept)
         bb.rejected.connect(d.reject)
         lay.addWidget(bb)
         self._chapters_dialog = d  # pro testy
-        self._chapters_widgets = (r_one, r_range, a, b)
+        self._chapters_widgets = (b_one, b_range, a, b)
         if d.exec() != QtWidgets.QDialog.Accepted:
             return None
-        if r_one.isChecked():
+        if choice:
             return [self.ci]
         lo, hi = sorted((a.value(), b.value()))
         return list(range(lo - 1, hi))

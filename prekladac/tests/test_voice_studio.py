@@ -180,3 +180,12 @@ def test_pitch_and_reading_speed():
     assert sp == {"wpm": 162, "sps": 5.0, "verdict": "přirozeně"}
     assert vs.reading_speed("Bylo jednou jedno malé město u řeky.", 6.0)["verdict"] == "pomalu"
     assert vs.reading_speed("Bylo jednou jedno malé město u řeky.", 1.6)["verdict"] == "rychle"
+
+
+def test_delete_voice(tmp_path):
+    """Hlas jde odstranit ze seznamu (složka s větami a nahrávkami)."""
+    vs.Dataset("prvni")
+    vs.Dataset("druhy")
+    assert vs.voice_names() == ["druhy", "prvni"]
+    assert vs.delete_voice("druhy") and vs.voice_names() == ["prvni"]
+    assert not vs.delete_voice("neni")

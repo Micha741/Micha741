@@ -83,12 +83,19 @@ class StudioDialog(QtWidgets.QDialog):
         top.addWidget(QtWidgets.QLabel(tr("Hlas:")))
         self.name = QtWidgets.QComboBox()
         self.name.setEditable(True)
-        names = sorted(p.name for p in vs.voices_root().iterdir() if p.is_dir()) or [self.ds.name]
+        names = vs.voice_names() or [self.ds.name]
         self.name.addItems(names)
         self.name.setCurrentText(self.ds.name)
         self.name.lineEdit().editingFinished.connect(self.switch)
         self.name.activated.connect(lambda _i: self.switch())
         top.addWidget(self.name, 1)
+        self.b_del_voice = QtWidgets.QToolButton()
+        self.b_del_voice.setText("🗑")
+        self.b_del_voice.setToolTip(tr("Odstranit tento hlas ze seznamu (jeho věty a nahrávky; jdou do koše). "
+                                       "Natrénovaný hlas pro čtení zůstane."))
+        self.b_del_voice.setFocusPolicy(Qt.NoFocus)  # mezerník dál nahrává
+        self.b_del_voice.clicked.connect(self.delete_voice)
+        top.addWidget(self.b_del_voice)
         self.progress = QtWidgets.QLabel()
         top.addWidget(self.progress)
         lay.addLayout(top)
@@ -462,6 +469,37 @@ class StudioDialog(QtWidgets.QDialog):
             self.norm.blockSignals(False)
             self.i = max(0, self.ds.next_missing())
             self.show_sentence()
+
+    def delete_voice(self):
+        """🗑 Odstranit hlas ze seznamu – po potvrzení; pak se otevře jiný hlas (nebo nový prázdný)."""
+        if self.rec is not None:
+            return
+        name, n = self.ds.name, len(self.ds.recorded())
+        if QtWidgets.QMessageBox.question(
+                self, tr("Odstranit hlas"),
+                tr("Odstranit hlas „{}“ ze seznamu? Smaže se i {} nahraných vět (přesunou se do koše). "
+                   "Natrénovaný hlas pro čtení zůstane.").format(name, n),
+                QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
+                QtWidgets.QMessageBox.No) != QtWidgets.QMessageBox.Yes:
+            return
+        if not vs.delete_voice(name):
+            QtWidgets.QMessageBox.warning(self, tr("Odstranit hlas"),
+                                          tr("Hlas se nepodařilo odstranit – nejsou jeho nahrávky otevřené jinde?"))
+            return
+        rest = vs.voice_names()
+        self.ds = vs.Dataset(rest[0] if rest else "muj_hlas")
+        self.name.blockSignals(True)
+        self.name.clear()
+        self.name.addItems(vs.voice_names())
+        self.name.setCurrentText(self.ds.name)
+        self.name.blockSignals(False)
+        self.norm.blockSignals(True)
+        self.norm.setChecked(self.ds.normalize)
+        self.norm.blockSignals(False)
+        self.i = max(0, self.ds.next_missing())
+        self.quality.setText(tr("🗑 Hlas „{}“ je odstraněný.").format(name))
+        self.show_sentence()
+        self.text.setFocus()
 
     def go(self, i: int):
         if i < 0 or i >= len(self.ds.sentences) or self.rec:
