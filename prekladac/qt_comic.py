@@ -89,6 +89,12 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         self.b_down.setToolTip(tr("Posunout vybraný panel o jedno místo níž"))
         self.b_up.clicked.connect(lambda: self.move_panel(-1))
         self.b_down.clicked.connect(lambda: self.move_panel(1))
+        self.b_save_img = QtWidgets.QPushButton(tr("💾 Uložit obrázek"))
+        self.b_save_img.setToolTip(tr("Vybraný panel do souboru: jen nakreslený obrázek, nebo i s textem a bublinami"))
+        m = QtWidgets.QMenu(self.b_save_img)
+        m.addAction(tr("🖼 Jen obrázek…"), lambda: self.save_item_image(self.panel_list.currentRow()))
+        m.addAction(tr("💬 Panel s textem a bublinami…"), lambda: self.save_panel_picture(self.panel_list.currentRow()))
+        self.b_save_img.setMenu(m)
         self.b_preview = QtWidgets.QPushButton(tr("👁 Náhled"))
         self.b_preview.setToolTip(tr("Stránka komiksu s vybraným panelem"))
         self.b_preview.clicked.connect(self.preview)
@@ -155,7 +161,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
             rb.group(tr("Scénář"), [self.b_ai, self.b_split], [tr("Okýnek:"), self.panel_count]),
             rb.group(tr("Písmo"), [self.b_bold, self.b_italic, self.text_size], [None, None, self.b_size_all]),
             rb.group(tr("Panely"), [self.b_add, self.b_del, self.b_undo], [self.b_up, self.b_down]),
-            rb.group(tr("Obrázek"), [self.b_image, self.b_preview], [self.b_photos])))]
+            rb.group(tr("Obrázek"), [self.b_image, self.b_preview], [self.b_photos, self.b_save_img])))]
         tabs += self._ai_tabs(cfg)
         tabs.append((tr("💾 Uložit"), rb.row(
             rb.group(tr("Formát"), [tr("Uložit jako:"), self.fmt]),
@@ -164,7 +170,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         top, self.ribbon = rb.bar(tabs, tr("Uložit"), [self.b_start, self.b_open])
         self._book_parts = [self.ribbon.widget(i) for i in range(1, self.ribbon.count())] + [
             self.b_ai, self.b_split, self.panel_count, self.b_bold, self.b_italic, self.text_size, self.b_size_all, self.b_add, self.b_del, self.b_up, self.b_down, self.b_undo, self.b_image,
-            self.b_preview, self.b_photos, self.b_start]
+            self.b_preview, self.b_photos, self.b_save_img, self.b_start]
 
         # ---------- pracovní plocha: kapitoly | panely | text a popis obrázku
         self.book_info = label("", None)
@@ -505,7 +511,29 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
 
     def _image_actions(self, menu, k: int):
         self._image_menu(menu, k, tr("🗑 Odebrat obrázek"))
+        menu.addAction(tr("💬 Uložit panel s textem a bublinami…"), lambda: self.save_panel_picture(k))
+        menu.addSeparator()
         menu.addAction(tr("📁 Fotky ze složky od tohoto panelu…"), self.photos_to_panels)
+
+    def save_panel_picture(self, k: int):
+        """💬 Panel jako jeden obrázek i s rámečkem vypravěče a bublinami (jako v komiksu)."""
+        import io
+
+        from PIL import Image
+
+        if not 0 <= k < len(self.panels):
+            return None
+        panel = self.panels[k]
+        data = book_images.get_image(self.project, panel["image"]) if panel.get("image") else None
+        w, h = 1600, 900
+        if data:
+            with Image.open(io.BytesIO(data)) as im:
+                w, h = 1600, max(400, round(1600 * im.height / max(1, im.width)))
+        page = Image.new("RGB", (w, h), (255, 255, 255))
+        comic.draw_panel(page, (0, 0, w, h), panel, data, scale=w / comic.PAGE[0])  # písmo jako na stránce
+        buf = io.BytesIO()
+        page.save(buf, "PNG")
+        return self._save_bytes_as(buf.getvalue(), "png", self._item_image_name(k, " s textem"))
 
     def _item_actions(self, menu, k: int):
         menu.addAction(tr("➕ Nový panel za tímto"), self.add_panel)

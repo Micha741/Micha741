@@ -3189,3 +3189,37 @@ def test_text_and_prompt_tabs(qapp, tmp_path):
     assert not comic.text_tabs.tabText(1).endswith("✓")
     ed.dirty = False
     win.close()
+
+
+def test_comic_save_single_picture(qapp, tmp_path, monkeypatch):
+    """Komiks: pravé tlačítko na panelu → 💾 Uložit obrázek (nakreslený obrázek) a 💬 panel s textem a bublinami."""
+    from PIL import Image
+
+    import book_images
+    import qt_main
+    import test_film as tf
+    from qt_editor import BookEditor
+
+    win = qt_main.MainWindow()
+    proj, _a, _b = tf.book()
+    ed = BookEditor(proj, tmp_path / "f.kniha.json", None, text_assist={}, save_options=lambda: None, app_cfg=win.cfg)
+    win.show_editor(ed)
+    win.nav.setCurrentRow(win.COMIC_ROW)
+    page = win.media_page.comic
+    page.panels[0]["image"] = book_images.add_image(ed.project, tf._img((0, 200, 0), (320, 180)), "jpg")
+    page.panels[0]["bubbles"] = [{"who": "Marie", "text": "Pozor, drak!"}]
+    page.panel_list.setCurrentRow(0)
+    menu = page.context_menu(0)
+    texts = [a.text() for a in menu.actions()] + [a.text() for m in menu.findChildren(QtWidgets.QMenu)
+                                                    for a in m.actions()]
+    assert any("Uložit obrázek" in t for t in texts) and any("s textem" in t for t in texts)
+    target = tmp_path / "obr.jpg"
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *a, **k: (str(target), ""))
+    assert page.save_item_image(0) == target and Image.open(target).size == (320, 180)
+    png = tmp_path / "panel.png"
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *a, **k: (str(png), ""))
+    assert page.save_panel_picture(0) == png
+    with Image.open(png) as im:
+        assert im.size == (1600, 900)
+    ed.dirty = False
+    win.close()
