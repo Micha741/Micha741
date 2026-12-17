@@ -1,9 +1,31 @@
 # Překladač knih a dokumentů
 
 Program pro Windows, který přeloží e-knihy a dokumenty do češtiny (nebo jiného jazyka) a zachová formátování.
-Má moderní okno (Qt) s postranní nabídkou **Překlad · Napsat knihu · Nastavení**.
+Má moderní okno (Qt) s postranní nabídkou **Překlad · Napsat knihu · Čtečka · Média · Nastavení · Nápověda**
+a pásy karet jako ve Wordu.
 Překládat umí **zdarma** (Google Překladač, DeepL Free, Microsoft, Gemini, Ollama, LibreTranslate) i placeně
-přes **Claude API** (nejlepší kvalita). Umí také jen převádět formáty a přepisovat text z fotek a skenů do DOCX.
+přes **Claude API** (nejlepší kvalita). Umí také jen převádět formáty a přepisovat text z fotek a skenů do DOCX,
+s AI **napsat knihu**, knihy **číst** (i nahlas) a udělat z nich **audioknihu, obrázkový film nebo komiks**.
+
+## Co je nového
+
+Celá historie verzí je v programu (*⚙ Nastavení → Info*, nebo *Nápověda → Co program umí*) a v souboru
+[`assets/changelog.md`](assets/changelog.md). Novinky z prosince 2026:
+
+- **🎙 Nahrávací studio (vlastní hlas):** ovládání klávesami (mezerník nahrát / stop, ← → věty, Enter přehrát,
+  + − písmo), velký nápis stavu, okno jde zvětšit, hlasy jde odstranit (🗑). S mikrofonem **Maono PD200X**
+  svítí LED podle stavu (výchozí: nenahrávám zhasnuto, nahrávám červená, přehrávám zelená; *Barvy…* a ↑ ↓ ji
+  mění) a program pozná **tlačítko mute** – LED zhasne, studio upozorní a volitelně mute nahrávání ovládá místo
+  mezerníku.
+- **💬 Komiks:** tučné a kurzíva v textu panelu (Ctrl+B / Ctrl+I), velikost písma panelu, pevný počet okýnek
+  v kapitole; scénář od AI pro víc kapitol najednou a po něm se samo kreslí.
+- **🎬 Obrázkový film:** pevný počet scén v kapitole, „Navrhnout znovu“ pro kapitoly od–do.
+- **🖌 Kreslení obrázků:** pás karet *Kreslení AI* a *Prostředí*; kreslení víc kapitol najednou (tlačítka
+  *Kapitoly od–do* / *Jen tato kapitola*), během kreslení jde listovat v kapitolách; přepnutí
+  *grafická karta / jen procesor* platí hned, i během kreslení.
+- **🎞 Média** jsou v levém panelu (Audiokniha, Obrázkový film, Hotový film, Komiks) místo záložek; stránky bez
+  nadpisů a šedých popisů – víc místa (vysvětlení je v bublině po najetí myší).
+- **🚀 Rychlejší spuštění** a **🔔 nová verze** jen jako upozornění nahoře v okně.
 
 ## Překladače
 
@@ -145,11 +167,10 @@ vygeneruje `assets/lang/*.json`).
 
 ### Aktualizace na novou verzi
 
-Při spuštění se program (nejvýš jednou, na pozadí) podívá na GitHub. Pokud je venku novější verze, zobrazí okno
-**Je k dispozici nová verze** s tlačítky *Stáhnout novou verzi*, *Později* a *Tuto verzi přeskočit*.
-Instalátor se stáhne v prohlížeči. Program ho záměrně sám nespouští, protože antivirus by to vyhodnotil
-jako podezřelé chování. Zavřete Překladač a stažený `Prekladac-Setup.exe` spusťte: nainstaluje se přes
-stávající verzi a nastavení, klíče i rozepsané knihy zůstanou zachované. Odinstalovávat není potřeba.
+Asi 10 s po spuštění se program na pozadí podívá na GitHub. Pokud je venku novější verze, nic nevyskakuje –
+nahoře v okně se ukáže **upozornění** s tlačítky *Aktualizovat teď*, *Stáhnout v prohlížeči* a *Přeskočit*.
+Stažená verze se nainstaluje sama **po zavření programu** (nebo hned tlačítkem *Nainstalovat teď*); nastavení,
+klíče i rozepsané knihy zůstanou zachované a odinstalovávat není potřeba.
 Ručně lze kontrolu spustit v *⚙ Nastavení → Obecné → Zkontrolovat novou verzi*, kde ji jde i vypnout.
 
 ## Použití
@@ -256,6 +277,71 @@ rozsahu a uprostřed bílá stránka s popisem knihy a osnovou. Průběh psaní 
 
 Formátování z editoru (tučné, barvy, zarovnání, odrážky, nadpisy…) se zachová v DOCX, EPUB, PDF i AZW3.
 Export vloží na začátek **obsah s odkazy** na kapitoly.
+
+## 🎞 Média – audiokniha, obrázkový film, střih a komiks
+
+V levém panelu se **🎞 Média** rozbalí na čtyři části (každá má pás karet jako Word). Pracují s knihou
+otevřenou v okně knihy.
+
+- **🎧 Audiokniha** – namluví knihu po kapitolách (vypravěč a postavy různými hlasy, MP3 / M4B s kapitolami).
+  Hotovou audioknihu jde upravit (pořadí, názvy, obálka, namluvit kapitolu znovu, zvuky na pozadí) a audioknihu
+  bez textu program přepíše zpět na text (Whisper, bez internetu).
+- **🎬 Obrázkový film** – z knihy navrhne scény (podle textu, nebo pevný počet), AI napíše popisy obrázků
+  a obrázky se nakreslí; k obrazu se přidá namluvená audiokniha. Film jde udělat i z vlastních fotek.
+- **✂ Hotový film** – střih na časové ose myší: vystřihnout úsek, titulky, políčka s textem či obrázkem,
+  zvuky, přechody, filtry, hudba na pozadí, jazykové stopy, náhled a návrat úprav (Ctrl+Z).
+- **💬 Komiks** – AI napíše scénář kapitoly (panely, vypravěč, bubliny), nebo text rozdělí program sám;
+  počet okýnek podle textu nebo pevný, text tučně / kurzívou a velikost písma. Uložit jako PDF, CBZ nebo
+  obrázky, z komiksu jde udělat i film.
+
+### Kreslení obrázků (Stable Diffusion, FLUX, Gemini)
+
+Obrázky do komiksu a filmu kreslí **Stable Diffusion ve vašem počítači** (zdarma, bez internetu, program
+stable-diffusion.cpp přes Vulkan – NVIDIA, AMD i Intel), nebo **Google Gemini** (s klíčem). Nastavení je
+v *⚙ Nastavení → Součásti → Stable Diffusion* (stažení, model, **✔ Otestovat** ukáže, na čem kreslí a jak
+rychle) a v kartě **🖌 Kreslení AI** u komiksu a filmu – volba *grafická karta / jen procesor / Gemini* je
+jedna pro všechno a platí hned.
+
+| Model | Velikost | Jeden obrázek (grafika 8 GB, např. RTX 3050) |
+|---|---|---|
+| **sd-turbo** (výchozí, 4 kroky) | asi 2 GB | asi 5–15 s |
+| vlastní model SD 1.5 (např. DreamShaper) | 2–4 GB | asi 20–40 s |
+| SDXL | asi 7 GB | asi 1–2 min (8 GB je na hraně) |
+| **⚡ FLUX.1 schnell** (lepší kvalita, drží popis i postavy) | asi 12 GB ke stažení | asi 1–2 min |
+
+Na procesoru je kreslení mnohonásobně pomalejší (minuty na obrázek). Přesný čas každého obrázku je v záznamu
+(„✓ nakresleno za … s“) a řádek „🖥 Stable Diffusion: grafická karta … – 100 % v grafické kartě ✓“ ukazuje,
+že kreslí grafika. **Úsporný FLUX** (menší textový kodér) je pro počítače s méně než 16 GB paměti; když na FLUX
+zrovna nestačí paměť, obrázek nakreslí sd-turbo. Kreslení a **Ollama** se o grafickou kartu střídají – nikdy
+neběží naráz. Karta **🌍 Prostředí** drží postavy a místa na všech obrázcích stejné.
+
+Kreslení víc kapitol: **🖌 Nakreslit chybějící** a **🤖 Napsat popisy** nabídnou *Kapitoly od–do* nebo *Jen tato
+kapitola*; hotové se přeskočí a po zastavení stačí spustit znovu. S *Pak rovnou kreslit* se po scénáři nebo
+popisech od AI samo kreslí.
+
+## 🎙 Vlastní hlas – nahrávací studio
+
+*⚙ Nastavení → Součásti → Vlastní hlas → 🎙 Nahrávací studio…*: program ukazuje věty (i z vaší knihy)
+a vy je načtete – pro dobrý hlas asi 300 a více vět (30–60 minut). Hlas se pak natrénuje **v tomto počítači**
+(grafika NVIDIA přes WSL, *🖥 Trénovat v tomto počítači…*) nebo zdarma v Google Colab, importuje se a čte knihy
+a namlouvá audioknihy bez internetu.
+
+| Klávesa | Co dělá |
+|---|---|
+| Mezerník | nahrát / stop a uložit |
+| ← / → | předchozí / další věta |
+| Enter | přehrát nahranou větu |
+| + / − | větší / menší písmo (nebo posuvník) |
+| ↑ / ↓ | barva LED mikrofonu Maono pro to, co se právě děje |
+
+Kontrola kvality ukáže hlasitost, ticho a výšku hlasu. Nový hlas = napsat jméno do seznamu nahoře, **🗑** hlas
+odstraní (nahrávky jdou do koše).
+
+**Mikrofon Maono PD200X:** program ho najde přes USB a ovládá jeho **LED** – *💡 LED mikrofonu* (zapnuto /
+vypnuto) a *Barvy…* pro nenahrávám / nahrávám / přehrávám (výchozí zhasnuto / červená / zelená), šipky ↑ ↓.
+Pozná i **tlačítko mute**: LED zhasne a studio ukáže „🔇 ZTLUMENO“; v *Barvy…* jde zapnout, aby mute ovládalo
+nahrávání jako mezerník (odtlumit = nahrávat, ztlumit = stop). Po odpojení mikrofonu nic nespadne a po
+připojení se sám najde; při zavření studia se vrátí původní světlo.
 
 ### Microsoft: dvě API
 

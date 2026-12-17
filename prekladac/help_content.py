@@ -54,6 +54,18 @@ SHORTCUTS: list[tuple[str, list[tuple[str, str]]]] = [
         ("Esc", "Ukončit celou obrazovku"),
         ("F6", "Přepnout zpět na úpravy"),
     ]),
+    ("Média – komiks", [
+        ("Ctrl+B / Ctrl+I", "Označený text panelu tučně / kurzívou (v textu jako **…** a *…*)"),
+    ]),
+    ("Nahrávací studio (vlastní hlas)", [
+        ("Mezerník", "Nahrát větu / Stop a uložit"),
+        ("← / →", "Předchozí / další věta"),
+        ("Enter", "Přehrát nahranou větu"),
+        ("+ / −", "Větší / menší písmo věty"),
+        ("↑ / ↓", "Další / předchozí barva LED mikrofonu Maono pro to, co se právě děje"),
+        ("Tlačítko mute na mikrofonu", "Ztlumit (LED zhasne); volitelně místo mezerníku – odtlumit = nahrávat, "
+                                       "ztlumit = stop (Barvy…)"),
+    ]),
     ("Média – střih filmu (✂ Hotový film)", [
         ("Tažení levým tlačítkem na časové ose", "Označit úsek"),
         ("Delete / Backspace", "Vystřihnout označený úsek, nebo smazat vybraný titulek / políčko / zvuk"),
@@ -128,13 +140,46 @@ jako jeden soubor s kapitolami, s titulky v obraze, v jiném rozlišení…</li>
 <li><b>💬 Komiks</b> – AI napíše scénář kapitoly (panely, vypravěč v rámečku, repliky v bublinách),
 nebo text rozdělí program sám bez AI. Obrázky panelů se nakreslí stejně jako u filmu nebo se vloží
 vlastní fotky. Uložit jako PDF, CBZ nebo obrázky; z komiksu jde udělat i film.</li>
+<li>Komiks: <b>počet okýnek</b> v kapitole „podle textu“ nebo pevné číslo (např. 20); text panelu
+<b>tučně</b> a <i>kurzívou</i> (Ctrl+B / Ctrl+I) a velikost písma panelu (Malé – Obří, „Všem panelům“).
+Obrázkový film: <b>počet scén</b> v kapitole „podle textu“ nebo pevné číslo.</li>
+<li><b>Kreslení víc kapitol najednou</b> (karta 🖌 Kreslení AI): 🖌 Nakreslit chybějící, 🤖 Napsat popisy
+a scénář nabídnou tlačítko <b>Kapitoly od–do</b> nebo <b>Jen tato kapitola</b>; hotové se přeskočí, po zastavení
+stačí spustit znovu. Se zaškrtnutým <b>Pak rovnou kreslit</b> se po scénáři / popisech od AI samo kreslí.
+Během kreslení jde listovat v kapitolách.</li>
+<li><b>Na čem kreslit</b> (grafická karta / jen procesor / Gemini) je jedna volba pro komiks, film
+i Nastavení. Přepnutí platí hned, i během kreslení. Karta 🌍 <b>Prostředí</b> drží postavy a místa
+na všech obrázcích stejné.</li>
+<li>Kreslení a Ollama (AI v počítači) se o grafickou kartu střídají – nikdy neběží naráz.
+Doba obrázku na grafice s 8 GB: sd-turbo asi 5–15 s, FLUX asi 1–2 minuty; přesný čas je v záznamu
+(„✓ nakresleno za … s“).</li>
+</ul>
+
+<h3>🎙 Vlastní hlas – nahrávací studio</h3>
+<ul>
+<li><b>⚙ Nastavení → Součásti → 🎙 Nahrávací studio…</b>: program ukazuje věty a vy je načtete
+(asi 300 a více vět). Klávesy: <b>mezerník</b> nahrát / stop, <b>← →</b> předchozí / další věta,
+<b>Enter</b> přehrát, <b>+ −</b> písmo (nebo posuvník). Kontrola kvality ukáže hlasitost, ticho a výšku hlasu.</li>
+<li>Seznam hlasů nahoře: nový hlas = napsat nové jméno, <b>🗑</b> hlas odstraní (nahrávky do koše).</li>
+<li><b>💡 LED mikrofonu</b> (Maono PD200X): barva podle toho, co se děje (výchozí: nenahrávám zhasnuto,
+nahrávám červená, přehrávám zelená), <b>Barvy…</b> a šipky ↑ ↓ ji mění. Tlačítko <b>mute</b> na mikrofonu
+program pozná (LED zhasne, „🔇 ZTLUMENO“) a v Barvy… může nahrávání ovládat místo mezerníku.</li>
+<li>Natrénovat hlas jde v <b>🖥 tomto počítači</b> (grafika NVIDIA přes WSL) nebo zdarma v Google Colab;
+hotový hlas (.onnx) se importuje a pak čte knihy a namlouvá audioknihy bez internetu.</li>
 </ul>
 
 <h3>⚙️ Nastavení</h3>
 <ul>
 <li><b>Služby a klíče</b> – klíče k překladačům a hlasům, tlačítka 📘 Návod a ✔ Otestovat.</li>
-<li><b>Součásti</b> – Calibre (volitelně pro AZW3/KFX), Tesseract a jazyky OCR, offline překlad.</li>
-<li><b>Obecné</b> – výstupní složka, automatické ukládání, čtečka, jazyk programu, kontrola nových verzí.</li>
+<li><b>Součásti</b> – Calibre (volitelně pro AZW3/KFX), Tesseract a jazyky OCR, offline překlad,
+<b>Stable Diffusion</b> (grafická karta / procesor, model sd-turbo, FLUX nebo vlastní, úsporný FLUX
+pro počítače s méně pamětí, ✔ Otestovat ukáže, na čem kreslí a jak rychle) a vlastní hlas (nahrávací studio,
+trénink, import hlasu Piper).</li>
+<li><b>Obecné</b> – výstupní složka, automatické ukládání, čtečka, jazyk programu, kontrola nových verzí
+a <b>záloha nastavení</b> pro nový počítač.</li>
+<li><b>☁ Knihy a čtení i v telefonu</b>: v Služby a klíče se přihlásíte ke Google Disku nebo Synology
+(nastavení jde přenést do telefonu QR kódem); knihy na Disku a pokračování ve čtení jsou v 📖 Čtečka → Moje knihy.</li>
+<li><b>Info</b> – verze, co program umí, historie verzí a vlastní poznámky.</li>
 <li><b>Vzhled</b> – skiny (vlastní vzhled programu, jdou doinstalovat jako soubor .skin).</li>
 </ul>
 
@@ -142,7 +187,11 @@ vlastní fotky. Uložit jako PDF, CBZ nebo obrázky; z komiksu jde udělat i fil
 <ul>
 <li>Na celé knihy je nejspolehlivější Google Cloud, DeepL Free nebo Gemini; Google zdarma může při velkém
 množství textu dočasně omezit přístup – program pak počká a pokračuje.</li>
-<li>Nová verze programu: Nastavení → Obecné → <i>Zkontrolovat novou verzi</i>.</li>
+<li>Nová verze: program se po spuštění sám podívá na GitHub a nahoře v okně ukáže upozornění
+(Aktualizovat teď / Přeskočit); stažená verze se nainstaluje po zavření programu. Ručně:
+Nastavení → Obecné → <i>Zkontrolovat novou verzi</i>.</li>
+<li>Levý panel: <b>🎞 Média</b> se rozbalí na Audiokniha, Obrázkový film, Hotový film a Komiks;
+každá část má nahoře pás karet jako Word.</li>
 </ul>
 """
 

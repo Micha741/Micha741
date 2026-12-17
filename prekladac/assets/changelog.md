@@ -38,6 +38,18 @@
 - Čtečka na celou obrazovku (⛶ v kartě Čtení nebo F11, návrat Esc); v Nastavení → Obecné → Čtečka volba jedné nebo dvou stránek a čtení rovnou na celé obrazovce.
 - Čtečka → Hledat knihy: Project Gutenberg a Google Books přímo v programu (našeptávač, obálky, stažení volných knih a otevření ve čtečce, ukázky, odkaz na koupi), obchody a knihovny (Amazon, Alza, Kosmas, Martinus, Palmknihy, Google Play, knihovny Praha, Brno, Plzeň, České Budějovice…). Moje knihy: otevřít z odkazu, knihy ze složky Stažené soubory, odkazy na „moje knihy“ v obchodech.
 
+**Média**
+- 🎧 Audiokniha po kapitolách (vypravěč a postavy různými hlasy, MP3 / M4B), úpravy hotové audioknihy, přepis audioknihy bez textu zpět na text (Whisper).
+- 🎬 Obrázkový film: scény z knihy (podle textu nebo pevný počet), popisy obrázků od AI, kreslení, namluvená audiokniha; film i z vlastních fotek.
+- ✂ Hotový film: střih na časové ose myší, titulky, políčka, zvuky, přechody, filtry, hudba, jazykové stopy.
+- 💬 Komiks: scénář od AI nebo bez AI, počet okýnek, tučné / kurzíva a velikost písma, export PDF / CBZ / obrázky.
+- Kreslení obrázků: Stable Diffusion v počítači (sd-turbo, FLUX, vlastní model; grafická karta nebo procesor) nebo Gemini; víc kapitol najednou, prostředí příběhu pro jednotné postavy.
+
+**Vlastní hlas**
+- 🎙 Nahrávací studio: klávesy (mezerník, šipky, Enter, + −), kontrola kvality, více hlasů (přidat, odstranit).
+- LED mikrofonu Maono PD200X podle stavu (barvy jdou nastavit) a tlačítko mute (LED zhasne, volitelně místo mezerníku).
+- Trénink hlasu v tomto počítači (NVIDIA přes WSL) nebo v Google Colab, import hlasů Piper.
+
 **Editor knihy (jako Word)**
 - Pás karet (písmo, odstavec, styly, úpravy), kapitoly, najít a nahradit v celé knize, statistiky.
 - Automatické ukládání (po větě, slově, znacích, čase) se zálohou, pravítka, tisk a náhled tisku.
@@ -61,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- Nápověda a popis programu na GitHubu doplněny: Média, kreslení obrázků (doba obrázku, grafická karta / procesor), nahrávací studio a LED mikrofonu, novinky z prosince.
 - Kreslení a popisy víc kapitol: výběr kapitol má dvě jasná tlačítka – „Kapitoly 2–5“ (výchozí, od této kapitoly do konce) a „Jen kapitola 2“. Dřív zůstal přepínač na jedné kapitole, i když se vyplnilo od–do, a nakreslila se jen otevřená kapitola.
 - Nahrávací studio: tlačítkem 🗑 vedle seznamu hlasů jde hlas odstranit (věty a nahrávky jdou do koše, natrénovaný hlas pro čtení zůstane).
 
