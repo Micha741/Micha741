@@ -42,7 +42,8 @@ STYLES = {  # český název: anglický popis stylu pro Stable Diffusion
     "Anime": "anime style illustration, clean lines, vibrant colors",
     "Kresba tužkou": "pencil sketch, graphite drawing, cross-hatching",
 }
-NEGATIVE = "nsfw, nude, text, letters, watermark, signature, blurry, deformed, extra fingers, extra limbs, ugly, low quality"
+SAFE_NEGATIVE = "nsfw, nude"  # kniha pro všechny; u dětí a mladistvých vždy
+NEGATIVE = "text, letters, watermark, signature, blurry, deformed, extra fingers, extra limbs, ugly, low quality"
 
 SD_REPO_API = "https://api.github.com/repos/leejet/stable-diffusion.cpp/releases/latest"
 SD_ASSET = {"sd-gpu": "-bin-win-vulkan-x64.zip", "sd-cpu": "-bin-win-cpu-x64.zip"}
@@ -430,7 +431,7 @@ def sd_command(exe: Path, model: Path, prompt: str, out: Path, engine: str, seed
         return cmd
     turbo = is_turbo(model)
     size = size or (SD_SIZE_XL if is_xl(model) and not turbo else SD_SIZE)
-    cmd = [str(exe), "-m", str(model), "-p", prompt, "-n", NEGATIVE, "-W", str(size[0]), "-H", str(size[1]),
+    cmd = [str(exe), "-m", str(model), "-p", prompt, "-n", (cfg or {}).get("sd_negative") or f"{SAFE_NEGATIVE}, {NEGATIVE}", "-W", str(size[0]), "-H", str(size[1]),
            "--steps", "4" if turbo else "24", "--cfg-scale", "1.0" if turbo else "7.0",
            "--sampling-method", "euler_a", "-s", str(seed), "-o", str(out)]
     if engine == "sd-cpu":
@@ -769,8 +770,28 @@ LOOKS_HINT = (
     "[Marie: hooded dark cloak] = the scene changes the clothes (coat, armour, nightgown, wrapped in a blanket, "
     "veiled…). Never describe their face, hair, age or body yourself. Right after the bracket describe the pose "
     "and movement – what the arms, hands, legs and body do, head and facial expression – e.g. \"[Marie: wet "
-    "raincoat] running, arms raised over her head, [Jan] kneeling behind her, reaching out his hand\". Keep "
-    "people decently dressed (no nudity).")
+    "raincoat] running, arms raised over her head, [Jan] kneeling behind her, reaching out his hand\".")
+DRESS_ALL = "Keep people decently dressed (no nudity)."
+DRESS_ADULTS = ("The book is for adults: adult characters may be shown as the scene says, also undressed, but "
+                "never sexually explicit. Children and teenagers are always fully clothed.")
+AUDIENCES = {"all": "Pro všechny – bez nahoty", "adults": "Pro dospělé – nahota dospělých postav povolena"}
+MINOR_RE = re.compile(r"\b(child|children|kid|kids|girl|girls|boy|boys|teen\w*|toddler|baby|infant|schoolgirl|"
+                      r"schoolboy|little|young|youth|minor|underage|adolescent|preteen|"
+                      r"(?:[1-9]|1[0-7])[- ]?(?:years?|yrs?)\b|(?:of|aged|age)\s+(?:about\s+)?(?:[1-9]|1[0-7])\b)",
+                      re.I)
+
+
+def audience(project: dict | None) -> str:
+    """Pro koho je kniha (obrázky): all = pro všechny (bez nahoty), adults = pro dospělé."""
+    return "adults" if (project or {}).get("audience") == "adults" else "all"
+
+
+def sd_negative(prompt: str, project: dict | None) -> str:
+    """Negativní zadání pro Stable Diffusion: u knihy pro všechny bez nahoty; u knihy pro dospělé taky, jakmile
+    je na obrázku dítě nebo mladistvý (podle popisu – i vloženého vzhledu postavy)."""
+    if audience(project) == "adults" and not MINOR_RE.search(prompt):
+        return NEGATIVE
+    return f"{SAFE_NEGATIVE}, {NEGATIVE}"
 LOOK_RE = re.compile(r"\[([^\[\]:|]{1,60})(?:[:|]([^\[\]]{0,200}))?\]")
 
 
@@ -812,7 +833,8 @@ def looks_prompt_part(project: dict | None) -> str:
     lk = looks(project)
     if not lk:
         return ""
-    return LOOKS_HINT + "\nFixed looks:\n" + "\n".join(
+    dress = DRESS_ADULTS if audience(project) == "adults" else DRESS_ALL
+    return LOOKS_HINT + " " + dress + "\nFixed looks:\n" + "\n".join(
         f"- [{k}]: {v['look']}" + (f"; usual clothes: {v['clothes']}" if v["clothes"] else "") for k, v in lk.items())
 
 

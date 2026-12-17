@@ -160,6 +160,13 @@ class AiDraw:
         self.b_looks_ai.setToolTip(tr("AI (zvolená u „popis píše“) přečte knihu a určí přesný vzhled každé postavy "
                                       "(věk, postava, vlasy, oči, oblečení) – nahradí ten současný"))
         self.b_looks_ai.clicked.connect(self.looks_from_book)
+        self.audience = QtWidgets.QComboBox()
+        for key, text in iai.AUDIENCES.items():
+            self.audience.addItem(tr(text), key)
+        self.audience.setToolTip(tr("Pro koho jsou obrázky této knihy. Pro všechny = Stable Diffusion nekreslí nahotu. "
+                                    "Pro dospělé = dospělé postavy smí být podle scény i svlečené (ne sexuálně "
+                                    "explicitní). Děti a mladiství jsou vždy oblečení."))
+        self.audience.currentIndexChanged.connect(self._audience_changed)
         self._engine_changed()
         draw_tab = rb.row(
             rb.group(tr("Kreslí"), [tr("🖌 Kreslit AI:"), self.draw_engine, self.b_model],
@@ -173,7 +180,8 @@ class AiDraw:
             rb.group(tr("Obnovit"), [self.b_setting]))
         looks_tab = rb.row(
             rb.group(tr("Vzhled postav (stejný na všech obrázcích)"), [lab_l, self.looks_edit],
-                     [None, self.b_looks_ai]))
+                     [None, self.b_looks_ai]),
+            rb.group(tr("Pro koho"), [self.audience]))
         return [(tr("🖌 Kreslení AI"), draw_tab), (tr("🌍 Prostředí"), setting_tab), (tr("👤 Postavy"), looks_tab)]
 
     def _enable(self, on: bool):
@@ -582,6 +590,28 @@ class AiDraw:
             edit.blockSignals(False)
         edit.setEnabled(bool(self.project))
         self.b_looks_ai.setEnabled(bool(self.project) and not self.busy)
+        i = self.audience.findData(iai.audience(self.project))
+        if self.audience.currentIndex() != i:
+            self.audience.blockSignals(True)
+            self.audience.setCurrentIndex(i)
+            self.audience.blockSignals(False)
+        self.audience.setEnabled(bool(self.project))
+
+    def _audience_changed(self):
+        proj = self.project
+        if not proj:
+            return
+        key = self.audience.currentData()
+        if key == iai.audience(proj):
+            return
+        if key == "all":
+            proj.pop("audience", None)
+        else:
+            proj["audience"] = key
+        ed = getattr(self, "ed", None)
+        if ed is not None:
+            ed.mark_changed()
+        self._looks_to_others()
 
     def _looks_edited(self):
         proj = self.project
@@ -953,8 +983,10 @@ class AiDraw:
                         engine_now = cur  # přepnuto grafická karta ↔ procesor během kreslení
                         self.append(tr("   ↪ kreslí {}").format(iai.ENGINES[cur][0]))
                     try:
-                        data, ext = iai.draw(iai.prepare_prompt(prompt, engine_now, cfg, proj, self.append),
-                                             engine_now, cfg, self.append, self.cancel)
+                        final = iai.prepare_prompt(prompt, engine_now, cfg, proj, self.append)
+                        dcfg = cfg if engine_now not in iai.SD_ASSET else {
+                            **cfg, "sd_negative": iai.sd_negative(final, proj)}  # pro koho je kniha
+                        data, ext = iai.draw(final, engine_now, dcfg, self.append, self.cancel)
                         break
                     except iai.ImageError:
                         switched = getattr(self, "_engine_switch", False)

@@ -3243,6 +3243,11 @@ def test_character_looks_tab(qapp, tmp_path, monkeypatch):
     comic_page.looks_edit.setPlainText("Petr: a tall young man, black curly hair | red scarf")
     assert ed.project["looks"] == {"Petr": {"look": "a tall young man, black curly hair", "clothes": "red scarf"}}
     assert "red scarf" in film_page.looks_edit.toPlainText()
+    assert comic_page.audience.currentData() == "all"
+    comic_page.audience.setCurrentIndex(comic_page.audience.findData("adults"))
+    assert ed.project["audience"] == "adults" and film_page.audience.currentData() == "adults"
+    comic_page.audience.setCurrentIndex(comic_page.audience.findData("all"))
+    assert "audience" not in ed.project
     monkeypatch.setattr(type(comic_page), "_ai_complete", lambda self: lambda *a: {
         "characters": [{"name": "Petr", "look": "a short boy, blond hair", "clothes": "grey hoodie"}]})
     comic_page.looks_from_book()

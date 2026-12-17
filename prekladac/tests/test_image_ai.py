@@ -477,7 +477,18 @@ def test_fixed_character_looks(monkeypatch):
     out = iai.prepare_prompt("[Rozárka] reading a book", "sd-gpu", {}, proj, lambda *_: None)
     assert out == "(a slim girl of 12, long red braids, wearing green dress) reading a book"
     assert iai.prepare_prompt("a forest", "sd-gpu", {}, proj) == "a forest"
-    assert "nude" in iai.NEGATIVE
+    # pro koho je kniha: pro všechny bez nahoty; pro dospělé povoleno, ale ne u dětí a mladistvých
+    assert "nude" in iai.sd_negative("a woman bathing", proj) and "decently dressed" in iai.looks_prompt_part(proj)
+    proj["audience"] = "adults"
+    assert "nude" not in iai.sd_negative("an old man bathing in a river", proj)
+    assert "Children and teenagers are always fully clothed" in iai.looks_prompt_part(proj)
+    for p in (out, "a boy swimming", "a woman aged 16", "a teenager", "a 15-year-old"):
+        assert "nude" in iai.sd_negative(p, proj), p
+    exe, model = Path("sd.exe"), Path("sd_turbo.safetensors")
+    cmd = iai.sd_command(exe, model, "x", Path("o.png"), "sd-gpu", 1, cfg={"sd_negative": iai.NEGATIVE})
+    assert cmd[cmd.index("-n") + 1] == iai.NEGATIVE
+    cmd = iai.sd_command(exe, model, "x", Path("o.png"), "sd-gpu", 1)
+    assert "nude" in cmd[cmd.index("-n") + 1]
     # vzhled smazaný čtenářem → už se sám neurčuje
     proj["looks"] = {}
     assert not iai.ensure_looks(complete, proj, lambda *_: None)
