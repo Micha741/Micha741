@@ -74,6 +74,7 @@
 
 **Nová verze**
 - Komiks: jednotlivý obrázek jde uložit do souboru – Domů → Obrázek → 💾 Uložit obrázek, nebo pravé tlačítko na panelu: jen nakreslený obrázek (JPG / PNG), nebo panel i s rámečkem vypravěče a bublinami. Obrázkový film: pravé tlačítko na scéně → 💾 Uložit obrázek.
+- Komiks → 👁 Náhled: bublinu i rámeček vypravěče jde myší přetáhnout jinam a ocásek bubliny natočit k postavě (modré kolečko na konci ocásku); pravé tlačítko vrátí automatické umístění (bublinu, nebo celou stránku). Posunutí zůstane, i když text bubliny pak upravíte.
 
 **1.0.264 (17. 12. 2026)**
 - Kreslení Stable Diffusion: anglický popis od AI s českými jmény postav (Šárka, Jiří…) se už nepřekládá – dřív kvůli jedinému háčku šel každý popis do Google Překladače, ten po asi 10 obrázcích omezil požadavky (HTTP 429), kreslení čekalo a obrázky pak byly mimo scénář.

@@ -317,7 +317,11 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         if not 0 <= k < len(self.panels):
             return
         p = self.panels[k]
+        old = p.get("bubbles") or []
         p["caption"], p["bubbles"] = comic.parse_panel_text(self.text.toPlainText())
+        for i, b in enumerate(p["bubbles"]):  # posunutí bubliny a ocásek z náhledu zůstanou při psaní textu
+            if i < len(old):
+                b.update({f: old[i][f] for f in ("pos", "tail") if f in old[i]})
         comic.save_panels(self.project, self.ci, self.panels)
         self.ed.mark_changed()
         self._snap = copy.deepcopy(self.panels)  # psaní textu vrací Ctrl+Z v textovém poli
@@ -761,7 +765,159 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         self.with_ffmpeg(go)
 
 
-class ComicPreview(QtWidgets.QDialog):
+class _PreviewEdit:
+    """Ladění bublin v náhledu: přetáhnout bublinu / rámeček, natočit ocásek k postavě, vrátit automaticky."""
+    HANDLE = 22  # px na obrazovce – kolečko na konci ocásku
+
+    def _show_pix(self, overlay=None):
+        pm = QtGui.QPixmap(self.pix)
+        p = QtGui.QPainter(pm)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        for h in self.hits:  # kolečka na koncích ocásků – za ně se bublina natočí
+            if h["tip"] is not None:
+                c = QtCore.QPointF(h["tip"][0] * self.ratio, h["tip"][1] * self.ratio)
+                p.setPen(QtGui.QPen(QtGui.QColor(30, 120, 220), 2))
+                p.setBrush(QtGui.QColor(255, 255, 255, 170))
+                p.drawEllipse(c, self.HANDLE / 3, self.HANDLE / 3)
+        if overlay is not None:
+            p.setPen(QtGui.QPen(QtGui.QColor(30, 120, 220), 3, Qt.DashLine))
+            p.setBrush(Qt.NoBrush)
+            if isinstance(overlay, QtCore.QRectF):
+                p.drawRect(overlay)
+            else:
+                a, b = overlay
+                p.drawLine(a, b)
+                p.drawEllipse(b, self.HANDLE / 3, self.HANDLE / 3)
+        p.end()
+        self.image.setPixmap(pm)
+
+    def _to_page(self, pos) -> QtCore.QPointF:
+        """Bod v okně → bod na stránce (pixely stránky komiksu)."""
+        pm = self.image.pixmap()
+        ox = (self.image.width() - pm.width()) / 2
+        oy = (self.image.height() - pm.height()) / 2
+        return QtCore.QPointF((pos.x() - ox) / self.ratio, (pos.y() - oy) / self.ratio)
+
+    def _hit(self, pt: QtCore.QPointF):
+        for h in reversed(self.hits):  # bublina sama (výš leží poslední kreslená)
+            x, y, w, hh = h["rect"]
+            if x <= pt.x() <= x + w and y <= pt.y() <= y + hh:
+                return h, "move"
+        r = self.HANDLE / 2 / self.ratio
+        best = None
+        for h in self.hits:  # konec ocásku (nejbližší kolečko)
+            if h["tip"] is not None:
+                dist = max(abs(pt.x() - h["tip"][0]), abs(pt.y() - h["tip"][1]))
+                if dist <= r and (best is None or dist < best[0]):
+                    best = (dist, h)
+        return (best[1], "tail") if best else (None, None)
+
+    def eventFilter(self, obj, ev):
+        if obj is not self.image or not getattr(self, "hits", None):
+            return super().eventFilter(obj, ev)
+        t = ev.type()
+        if t == QtCore.QEvent.MouseButtonPress and ev.button() == Qt.RightButton:
+            h, _what = self._hit(self._to_page(ev.position()))
+            self._reset_menu(h, ev.globalPosition().toPoint())
+            return True
+        if t == QtCore.QEvent.MouseButtonPress and ev.button() == Qt.LeftButton:
+            pt = self._to_page(ev.position())
+            h, what = self._hit(pt)
+            if h is not None:
+                self.drag = {"hit": h, "what": what, "start": pt, "now": pt}
+                return True
+        if t == QtCore.QEvent.MouseMove:
+            pt = self._to_page(ev.position())
+            if self.drag is None:
+                _h, what = self._hit(pt)
+                self.image.setCursor(Qt.CrossCursor if what == "tail" else
+                                     Qt.OpenHandCursor if what else Qt.ArrowCursor)
+                return False
+            self.drag["now"] = pt
+            h, r = self.drag["hit"], self.ratio
+            if self.drag["what"] == "move":
+                x, y, w, hh = h["rect"]
+                dx, dy = pt.x() - self.drag["start"].x(), pt.y() - self.drag["start"].y()
+                self._show_pix(QtCore.QRectF((x + dx) * r, (y + dy) * r, w * r, hh * r))
+            else:
+                x, y, w, hh = h["rect"]
+                self._show_pix((QtCore.QPointF((x + w / 2) * r, (y + hh / 2) * r), QtCore.QPointF(pt.x() * r, pt.y() * r)))
+            return True
+        if t == QtCore.QEvent.MouseButtonRelease and self.drag is not None:
+            d, self.drag = self.drag, None
+            d["now"] = self._to_page(ev.position())  # puštěno tady (i bez pohybu myši mezi tím)
+            if d["now"] != d["start"]:
+                self._apply_drag(d)
+            return True
+        return super().eventFilter(obj, ev)
+
+    def _target_of(self, h) -> tuple[list[dict], dict, dict | None]:
+        panels = self._panels(self.ci)
+        p = panels[h["panel"]]
+        b = (p.get("bubbles") or [])[h["k"]] if h["kind"] == "b" else None
+        return panels, p, b
+
+    def _apply_drag(self, d):
+        h = d["hit"]
+        x0, y0, x1, y1 = h["box"]
+        W, H = max(1, x1 - x0), max(1, y1 - y0)
+        panels, p, b = self._target_of(h)
+        pt = d["now"]
+        if d["what"] == "move":
+            x, y, _w, _h = h["rect"]
+            nx = x + pt.x() - d["start"].x()
+            ny = y + pt.y() - d["start"].y()
+            pos = [round((nx - x0) / W, 4), round((ny - y0) / H, 4)]
+            if b is None:
+                p["caption_pos"] = pos
+            else:
+                b["pos"] = pos
+        elif b is not None:
+            b["tail"] = [round(min(max((pt.x() - x0) / W, 0), 1), 4), round(min(max((pt.y() - y0) / H, 0), 1), 4)]
+        self._store(panels, h["panel"])
+
+    def _reset_menu(self, h, where):
+        menu = QtWidgets.QMenu(self)
+        if h is not None:
+            menu.addAction(tr("↺ Tuto bublinu umístit automaticky"), lambda: self._reset(h["panel"], h))
+        menu.addAction(tr("↺ Celý panel automaticky"), lambda: self._reset(h["panel"]) if h else None) \
+            .setEnabled(h is not None)
+        menu.addAction(tr("↺ Celou stránku automaticky"), lambda: self._reset_page())
+        self._menu = menu  # pro testy
+        menu.exec(where)
+
+    def _clear(self, p: dict, h=None):
+        if h is None or h["kind"] == "c":
+            p.pop("caption_pos", None)
+        for i, b in enumerate(p.get("bubbles") or []):
+            if h is None or (h["kind"] == "b" and h["k"] == i):
+                b.pop("pos", None)
+                b.pop("tail", None)
+
+    def _reset(self, k: int, h=None):
+        panels = self._panels(self.ci)
+        self._clear(panels[k], h)
+        self._store(panels, k)
+
+    def _reset_page(self):
+        panels = self._panels(self.ci)
+        for k in sorted({h["panel"] for h in self.hits}):
+            self._clear(panels[k])
+        if self.hits:
+            self._store(panels, self.hits[0]["panel"])
+
+    def _store(self, panels: list[dict], k: int):
+        page = self.page
+        if self.ci == page.ci:
+            page._save(k)  # otevřená kapitola – i náhledy v seznamu panelů
+        else:
+            comic.save_panels(page.project, self.ci, panels)
+            page.ed.mark_changed()
+            self._cache = (self.ci, panels)
+        self.show_page()
+
+
+class ComicPreview(_PreviewEdit, QtWidgets.QDialog):
     """Náhled stránek komiksu: ◀ ▶ (i šipky na klávesnici) listují stránkami, na konci kapitoly přejde na další."""
 
     def __init__(self, page: ComicPage, ci: int, n: int):
@@ -775,6 +931,11 @@ class ComicPreview(QtWidgets.QDialog):
         self.b_next = self._arrow("›", tr("Další stránka (→, mezerník)"), 1)
         self.image = QtWidgets.QLabel()
         self.image.setAlignment(Qt.AlignCenter)
+        self.image.setMouseTracking(True)
+        self.image.installEventFilter(self)  # bubliny jde přetáhnout myší a ocásek natočit k postavě
+        self.image.setToolTip(tr("Bublinu nebo rámeček přetáhněte myší kam patří. Za konec ocásku (kolečko) bublinu "
+                                 "natočíte k postavě, která mluví. Pravé tlačítko = vrátit automatické umístění."))
+        self.hits, self.drag = [], None
         book.addWidget(self.b_prev, 0, Qt.AlignVCenter)
         book.addWidget(self.image, 1)
         book.addWidget(self.b_next, 0, Qt.AlignVCenter)
@@ -782,6 +943,9 @@ class ComicPreview(QtWidgets.QDialog):
         row = QtWidgets.QHBoxLayout()
         self.where = QtWidgets.QLabel()
         self.where.setAlignment(Qt.AlignCenter)
+        tip = label(tr("✋ Bublinu přetáhněte myší · ⚪ za kolečko na konci ocásku ji natočte k postavě · "
+                       "pravé tlačítko = automaticky"), "Hint")
+        lay.addWidget(tip)
         b_close = QtWidgets.QPushButton(tr("Zavřít"))
         b_close.clicked.connect(self.accept)
         row.addWidget(self.where, 1)
@@ -808,7 +972,13 @@ class ComicPreview(QtWidgets.QDialog):
         return b
 
     def _panels(self, ci: int) -> list[dict]:
-        return self.page.panels if ci == self.page.ci else comic.panels_for(self.page.project, ci)
+        if ci == self.page.ci:
+            return self.page.panels
+        cache = getattr(self, "_cache", None)
+        if cache and cache[0] == ci:
+            return cache[1]
+        self._cache = (ci, comic.panels_for(self.page.project, ci))
+        return self._cache[1]
 
     def _pages(self, ci: int):
         return comic.layout(self._panels(ci))
@@ -843,8 +1013,13 @@ class ComicPreview(QtWidgets.QDialog):
         else:
             first = sum(len(r) for rows in pages[:self.n] for r in rows)
             count = sum(len(r) for r in pages[self.n])
-            im = comic.render_pages(self.page.project, panels[first:first + count], start_number=self.n + 1)[0]
-            self.image.setPixmap(_pixmap(im).scaledToHeight(self.h, Qt.SmoothTransformation))
+            hits = []
+            im = comic.render_pages(self.page.project, panels[first:first + count], start_number=self.n + 1,
+                                    hits=hits)[0]
+            self.hits = [dict(h, panel=h["panel"] + first) for h in hits]
+            self.pix = _pixmap(im).scaledToHeight(self.h, Qt.SmoothTransformation)
+            self.ratio = self.pix.height() / im.height
+            self._show_pix()
         title = ab.chapter_texts(self.page.project)[self.ci][0]
         self.where.setText(tr("Kapitola {} – {} · stránka {} z {}").format(self.ci + 1, title, self.n + 1,
                                                                           max(1, len(pages))))

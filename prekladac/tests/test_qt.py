@@ -3223,3 +3223,75 @@ def test_comic_save_single_picture(qapp, tmp_path, monkeypatch):
         assert im.size == (1600, 900)
     ed.dirty = False
     win.close()
+
+
+def test_comic_preview_move_bubble_and_tail(qapp, tmp_path):
+    """Náhled komiksu: bublinu jde přetáhnout myší, ocásek natočit k postavě a vrátit automaticky; při psaní
+    textu panelu se posunutí neztratí."""
+    import comic
+    import qt_main
+    import test_film as tf
+    from qt_editor import BookEditor
+
+    win = qt_main.MainWindow()
+    proj, _a, _b = tf.book()
+    ed = BookEditor(proj, tmp_path / "f.kniha.json", None, text_assist={}, save_options=lambda: None, app_cfg=win.cfg)
+    win.show_editor(ed)
+    win.nav.setCurrentRow(win.COMIC_ROW)
+    page = win.media_page.comic
+    page.panel_list.setCurrentRow(0)
+    page.text.setPlainText("Marie: Pozor, drak!")
+
+    def mouse(dlg, kind, pt, button=QtCore.Qt.LeftButton):
+        pm = dlg.image.pixmap()
+        ox, oy = (dlg.image.width() - pm.width()) / 2, (dlg.image.height() - pm.height()) / 2
+        pos = QtCore.QPointF(ox + pt[0] * dlg.ratio, oy + pt[1] * dlg.ratio)
+        ev = QtGui.QMouseEvent(kind, pos, dlg.image.mapToGlobal(pos.toPoint()).toPointF(), button,
+                               button if kind != QtCore.QEvent.MouseButtonRelease else QtCore.Qt.NoButton,
+                               QtCore.Qt.NoModifier)
+        return dlg.eventFilter(dlg.image, ev)
+
+    done = []
+
+    def work():
+        dlg = page._preview
+        try:
+            _work(dlg)
+        except BaseException as e:  # noqa: BLE001 – okno se musí zavřít, jinak test visí
+            done.append(e)
+            dlg.reject()
+
+    def _work(dlg):
+        dlg.resize(900, dlg.h + 120)
+        qapp.processEvents()
+        b = next(h for h in dlg.hits if h["kind"] == "b" and h["panel"] == 0)
+        x, y, w, h = b["rect"]
+        start = (x + w / 2, y + h / 2)
+        assert mouse(dlg, QtCore.QEvent.MouseButtonPress, start)
+        assert dlg.drag["what"] == "move"
+        mouse(dlg, QtCore.QEvent.MouseMove, (start[0] + 200, start[1] + 150))
+        mouse(dlg, QtCore.QEvent.MouseButtonRelease, (start[0] + 200, start[1] + 150))
+        pos = page.panels[0]["bubbles"][0]["pos"]
+        moved = next(h for h in dlg.hits if h["kind"] == "b" and h["panel"] == 0)
+        assert abs(moved["rect"][0] - (x + 200)) <= 2 and abs(moved["rect"][1] - (y + 150)) <= 2 and pos
+        tip = moved["tip"]                                           # ocásek k postavě vlevo dole
+        x0, y0, x1, y1 = moved["box"]
+        assert mouse(dlg, QtCore.QEvent.MouseButtonPress, tip)
+        mouse(dlg, QtCore.QEvent.MouseButtonRelease, (x0 + 30, y1 - 30))
+        tail = page.panels[0]["bubbles"][0]["tail"]
+        assert tail[0] < 0.2 and tail[1] > 0.8
+        done.append(pos)
+        dlg._reset(0, next(h for h in dlg.hits if h["kind"] == "b" and h["panel"] == 0))
+        assert "pos" not in page.panels[0]["bubbles"][0] and "tail" not in page.panels[0]["bubbles"][0]
+        page.panels[0]["bubbles"][0].update(pos=pos, tail=tail)
+        dlg.accept()
+
+    QtCore.QTimer.singleShot(0, work)
+    page.preview()
+    assert done and not isinstance(done[0], BaseException), done
+    page.text.setPlainText("Marie: Pozor, drak letí!")          # psaní textu posunutí nesmaže
+    b = page.panels[0]["bubbles"][0]
+    assert b["text"] == "Pozor, drak letí!" and b["pos"] == done[0] and "tail" in b
+    assert comic.has_script(ed.project, 0)
+    ed.dirty = False
+    win.close()

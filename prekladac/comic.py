@@ -421,8 +421,19 @@ def _cover_fit(im, size):
     return im.crop((left, top, left + W, top + H))
 
 
-def draw_panel(page, box: tuple[int, int, int, int], panel: dict, image: bytes | None, scale: float = 1.0) -> None:
-    """Jeden panel do stránky: obrázek, rámeček s vyprávěním nahoře, bubliny pod ním (střídavě vlevo a vpravo)."""
+def _placed(pos, x0: int, y0: int, W: int, H: int, bw: int, h: int) -> tuple[int, int] | None:
+    """Ručně posunutá bublina / rámeček (pos = levý horní roh 0–1 v panelu) – celá zůstane v panelu."""
+    try:
+        fx, fy = float(pos[0]), float(pos[1])
+    except (TypeError, ValueError, IndexError):
+        return None
+    return (round(min(max(x0 + fx * W, x0), x0 + W - bw)), round(min(max(y0 + fy * H, y0), y0 + H - h)))
+
+
+def draw_panel(page, box: tuple[int, int, int, int], panel: dict, image: bytes | None, scale: float = 1.0) -> list:
+    """Jeden panel do stránky: obrázek, rámeček s vyprávěním nahoře, bubliny pod ním (střídavě vlevo a vpravo).
+    Bublinu i rámeček jde v náhledu posunout (pos) a ocásek bubliny natočit k postavě (tail = bod 0–1 v panelu).
+    Vrátí, kde co je: [{"kind": "c"/"b", "k": číslo bubliny, "rect": (x, y, w, h), "tip": (x, y) | None}]."""
     from PIL import Image, ImageDraw, ImageOps
 
     x0, y0, x1, y1 = box
@@ -444,18 +455,23 @@ def draw_panel(page, box: tuple[int, int, int, int], panel: dict, image: bytes |
         if caption:
             lines = _wrap_rich(d, rich_words(caption, bold=True), size, int(W * 0.86) - 2 * pad)
             h = len(lines) * lh + 2 * pad
-            items.append(("c", x0 + pad, y, int(W * 0.86), h, lines))
+            items.append(("c", x0 + pad, y, int(W * 0.86), h, lines, -1))
             y += h + pad
         for k, b in enumerate(bubbles):
             lines = _wrap_rich(d, rich_words(b["text"]), size, int(W * 0.62) - 3 * pad)
             bw = min(int(W * 0.62), round(max(_line_width(d, ln, size) for ln in lines)) + 3 * pad) if lines else 0
             h = len(lines) * lh + 2 * pad
             bx = x0 + pad * 2 if k % 2 == 0 else x1 - pad * 2 - bw
-            items.append(("b", bx, y, bw, h, lines))
+            items.append(("b", bx, y, bw, h, lines, k))
             y += h + pad * 3  # místo na ocásek bubliny
         if y <= y1 - pad or size <= small:
             break
-    for kind, bx, by, bw, h, lines in items:
+    hits = []
+    for kind, bx, by, bw, h, lines, k in items:
+        own = panel.get("caption_pos") if kind == "c" else bubbles[k].get("pos")
+        if own is not None:
+            bx, by = _placed(own, x0, y0, W, H, bw, h) or (bx, by)
+        tip = None
         if kind == "c":
             d.rectangle([bx, by, bx + bw, by + h], fill=CAPTION_BG, outline=INK, width=max(2, round(3 * scale)))
         else:
@@ -463,13 +479,25 @@ def draw_panel(page, box: tuple[int, int, int, int], panel: dict, image: bytes |
             w = max(2, round(3 * scale))
             left = bx < x0 + W / 2
             tail_x = bx + bw // 3 if left else bx + bw * 2 // 3
+            tip = (tail_x + (-8 if left else 8) * scale, by + h + 30 * scale)
+            t = bubbles[k].get("tail")
+            if t is not None:  # ocásek natočený k postavě (bod v panelu)
+                try:
+                    tip = (x0 + min(max(float(t[0]), 0), 1) * W, y0 + min(max(float(t[1]), 0), 1) * H)
+                except (TypeError, ValueError, IndexError):
+                    pass
+                half = 14 * scale
+                tail_x = min(max(tip[0], bx + r + half), bx + bw - r - half) if bw > 2 * (r + half) else bx + bw / 2
             d.rounded_rectangle([bx, by, bx + bw, by + h], radius=r, fill="white", outline=INK, width=w)
-            base = by + h - w // 2
-            d.polygon([(tail_x - 14 * scale, base), (tail_x + 14 * scale, base),
-                       (tail_x + (-8 if left else 8) * scale, by + h + 30 * scale)],
-                      fill="white", outline=INK, width=w)
-            d.line([(tail_x - 14 * scale + w, base - w), (tail_x + 14 * scale - w, base - w)], fill="white",
-                   width=w * 2)  # spoj ocásku s bublinou bez čáry
+            below = tip[1] >= by + h / 2
+            base = by + h - w // 2 if below else by + w // 2
+            if not (by <= tip[1] <= by + h and bx <= tip[0] <= bx + bw):  # bod uvnitř bubliny = bez ocásku
+                d.polygon([(tail_x - 14 * scale, base), (tail_x + 14 * scale, base), tip],
+                          fill="white", outline=INK, width=w)
+                d.line([(tail_x - 14 * scale + w, base + (-w if below else w)),
+                        (tail_x + 14 * scale - w, base + (-w if below else w))], fill="white",
+                       width=w * 2)  # spoj ocásku s bublinou bez čáry
+        hits.append({"kind": kind, "k": k, "rect": (bx, by, bw, h), "tip": tip})
         ty = by + pad
         for ln in lines:
             if kind == "c":
@@ -478,11 +506,13 @@ def draw_panel(page, box: tuple[int, int, int, int], panel: dict, image: bytes |
                 _draw_line(d, bx + bw / 2 - _line_width(d, ln, size) / 2, ty, ln, size, INK)
             ty += lh
     d.rectangle([x0, y0, x1, y1], outline=INK, width=max(3, round(6 * scale)))
+    return hits
 
 
 def render_pages(project: dict, panels: list[dict], size: tuple[int, int] = PAGE, page_numbers: bool = True,
-                 start_number: int = 1) -> list:
-    """Panely → stránky (obrázky PIL)."""
+                 start_number: int = 1, hits: list | None = None) -> list:
+    """Panely → stránky (obrázky PIL). hits (náhled): kam se doplní, kde je na stránce který panel a bublina –
+    {"page", "panel", "box", "kind", "k", "rect", "tip"}."""
     from PIL import Image, ImageDraw
 
     W, H = size
@@ -499,7 +529,9 @@ def render_pages(project: dict, panels: list[dict], size: tuple[int, int] = PAGE
                 x = m + c * (cw + g)
                 p = panels[idx]
                 img = book_images.get_image(project, p["image"]) if p.get("image") else None
-                draw_panel(page, (x, y, x + cw, y + rh), p, img, scale)
+                where = draw_panel(page, (x, y, x + cw, y + rh), p, img, scale)
+                if hits is not None:
+                    hits += [dict(h, page=n, panel=idx, box=(x, y, x + cw, y + rh)) for h in where]
         if page_numbers:
             ImageDraw.Draw(page).text((W / 2, H - m / 2), str(start_number + n), font=_font(round(26 * scale)),
                                       fill=(90, 90, 90), anchor="mm")

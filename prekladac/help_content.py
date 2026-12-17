@@ -56,6 +56,9 @@ SHORTCUTS: list[tuple[str, list[tuple[str, str]]]] = [
     ]),
     ("Média – komiks", [
         ("Ctrl+B / Ctrl+I", "Označený text panelu tučně / kurzívou (v textu jako **…** a *…*)"),
+        ("Náhled: táhnout bublinu myší", "Posunout bublinu nebo rámeček vypravěče"),
+        ("Náhled: táhnout ⚪ na ocásku", "Natočit ocásek bubliny k postavě"),
+        ("Náhled: pravé tlačítko", "Vrátit automatické umístění (bublina / celá stránka)"),
     ]),
     ("Nahrávací studio (vlastní hlas)", [
         ("Mezerník", "Nahrát větu / Stop a uložit"),
