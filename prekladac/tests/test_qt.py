@@ -2770,11 +2770,11 @@ def test_draw_and_describe_continue_to_next_chapters(qapp, tmp_path, monkeypatch
         def go():
             d = getattr(page, "_chapters_dialog", None)
             if d is not None and d.isVisible():
-                r_one, r_range, a, b = page._chapters_widgets
+                b_one, b_range, a, b = page._chapters_widgets
                 a.setValue(rng[0])
                 b.setValue(rng[1])
-                r_range.setChecked(True)
-                d.accept()
+                assert b_range.text() == f"Kapitoly {rng[0]}–{rng[1]}" and b_range.isDefault()
+                b_range.click()
         t = QtCore.QTimer()
         t.timeout.connect(go)
         t.start(20)
@@ -3116,3 +3116,50 @@ def test_draw_engine_shared_and_switch_while_drawing(qapp, tmp_path, monkeypatch
     assert all(p.get("image") for p in page.panels)
     ed.dirty = False
     win.close()
+
+
+def test_ask_chapters_buttons(qapp, tmp_path):
+    """Výběr kapitol: tlačítko „Kapitoly od–do“ (výchozí, Enter) a „Jen kapitola N“ – žádný přepínač,
+    který by zůstal na jedné kapitole, i když se vyplnilo od–do."""
+    import qt_main
+    import test_film as tf
+    from qt_editor import BookEditor
+
+    win = qt_main.MainWindow()
+    proj, _a, _b = tf.book()
+    for n in (2, 3, 4):
+        proj["chapters"].append({"text": f"Kapitola {n}. Drak.", "html": ""})
+        proj["outline"]["chapters"].append({"title": f"Díl {n}"})
+    ed = BookEditor(proj, tmp_path / "f.kniha.json", None, text_assist={}, save_options=lambda: None, app_cfg=win.cfg)
+    win.show_editor(ed)
+    win.nav.setCurrentRow(win.COMIC_ROW)
+    page = win.media_page.comic
+    page.ch_list.setCurrentRow(1)
+    QtCore.QTimer.singleShot(0, lambda: page._chapters_widgets[1].click())
+    assert page._ask_chapters("x") == [1, 2, 3]                 # výchozí: od této kapitoly do konce
+    QtCore.QTimer.singleShot(0, lambda: page._chapters_widgets[0].click())
+    assert page._ask_chapters("x") == [1]
+    QtCore.QTimer.singleShot(0, lambda: (page._chapters_widgets[3].setValue(3), page._chapters_dialog.accept()))
+    assert page._ask_chapters("x") == [1, 2]
+    QtCore.QTimer.singleShot(0, lambda: page._chapters_dialog.reject())
+    assert page._ask_chapters("x") is None
+    ed.dirty = False
+    win.close()
+
+
+def test_voice_studio_delete_voice(qapp, monkeypatch):
+    """Nahrávací studio: 🗑 odstraní hlas ze seznamu (po potvrzení) a otevře jiný."""
+    import voice_studio as vs
+    from qt_voice_studio import StudioDialog
+
+    vs.Dataset("jiny")
+    dlg = StudioDialog(name="smazat")
+    assert dlg.name.findText("smazat") >= 0 and dlg.b_del_voice.focusPolicy() == QtCore.Qt.NoFocus
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: QtWidgets.QMessageBox.No)
+    dlg.delete_voice()
+    assert "smazat" in vs.voice_names()                         # bez potvrzení nic
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: QtWidgets.QMessageBox.Yes)
+    dlg.delete_voice()
+    assert "smazat" not in vs.voice_names() and dlg.name.findText("smazat") < 0
+    assert dlg.ds.name == "jiny" and dlg.name.currentText() == "jiny" and "odstraněný" in dlg.quality.text()
+    dlg.close()

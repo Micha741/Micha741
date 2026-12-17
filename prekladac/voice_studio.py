@@ -73,6 +73,31 @@ def voices_root() -> Path:
     return d
 
 
+def voice_names(root: Path | None = None) -> list[str]:
+    """Hlasy v nahrávacím studiu (složky s nahrávkami)."""
+    root = root or voices_root()
+    return sorted(p.name for p in root.iterdir() if p.is_dir())
+
+
+def delete_voice(name: str, root: Path | None = None) -> bool:
+    """Smaže hlas z nahrávacího studia (jeho věty a nahrávky) – do koše, když to jde. Natrénovaný hlas
+    (model pro čtení) zůstane."""
+    import shutil
+
+    d = (root or voices_root()) / safe(name)
+    if not d.is_dir():
+        return False
+    try:
+        from PySide6.QtCore import QFile
+
+        if QFile.moveToTrash(str(d)) and not d.exists():
+            return True
+    except Exception:  # noqa: BLE001 – bez Qt nebo bez koše smazat rovnou
+        pass
+    shutil.rmtree(d, ignore_errors=True)
+    return not d.exists()
+
+
 def safe(name: str) -> str:
     return re.sub(r"[^\w-]+", "_", name.strip(), flags=re.UNICODE).strip("_")[:40] or "muj_hlas"
 

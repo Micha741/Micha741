@@ -61,6 +61,8 @@
 # Historie verzí
 
 **Nová verze**
+- Kreslení a popisy víc kapitol: výběr kapitol má dvě jasná tlačítka – „Kapitoly 2–5“ (výchozí, od této kapitoly do konce) a „Jen kapitola 2“. Dřív zůstal přepínač na jedné kapitole, i když se vyplnilo od–do, a nakreslila se jen otevřená kapitola.
+- Nahrávací studio: tlačítkem 🗑 vedle seznamu hlasů jde hlas odstranit (věty a nahrávky jdou do koše, natrénovaný hlas pro čtení zůstane).
 
 **1.0.256 (17. 12. 2026)**
 - Kreslení AI: přepnutí „grafická karta / jen procesor“ platí hned – v komiksu, filmu i v Nastavení je to jedna volba a rozkreslený obrázek se nakreslí znovu na nové volbě (dřív se grafická karta zapnula až po restartu programu).
