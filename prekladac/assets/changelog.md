@@ -61,6 +61,7 @@
 # Historie verzí
 
 **Nová verze**
+- Kreslení AI: přepnutí „grafická karta / jen procesor“ platí hned – v komiksu, filmu i v Nastavení je to jedna volba a rozkreslený obrázek se nakreslí znovu na nové volbě (dřív se grafická karta zapnula až po restartu programu).
 - Nastavení → Součásti: prázdné okno se záznamem pod balíčky se ukáže, až když se něco stahuje.
 
 **1.0.254 (16. 12. 2026)**
