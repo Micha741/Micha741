@@ -56,6 +56,9 @@ SHORTCUTS: list[tuple[str, list[tuple[str, str]]]] = [
     ]),
     ("Média – komiks", [
         ("Ctrl+B / Ctrl+I", "Označený text panelu tučně / kurzívou (v textu jako **…** a *…*)"),
+        ("Náhled: táhnout bublinu myší", "Posunout bublinu nebo rámeček vypravěče"),
+        ("Náhled: táhnout ⚪ na ocásku", "Natočit ocásek bubliny k postavě"),
+        ("Náhled: pravé tlačítko", "Vrátit automatické umístění (bublina / celá stránka)"),
     ]),
     ("Nahrávací studio (vlastní hlas)", [
         ("Mezerník", "Nahrát větu / Stop a uložit"),
@@ -143,6 +146,9 @@ vlastní fotky. Uložit jako PDF, CBZ nebo obrázky; z komiksu jde udělat i fil
 <li>Komiks: <b>počet okýnek</b> v kapitole „podle textu“ nebo pevné číslo (např. 20); text panelu
 <b>tučně</b> a <i>kurzívou</i> (Ctrl+B / Ctrl+I) a velikost písma panelu (Malé – Obří, „Všem panelům“).
 Obrázkový film: <b>počet scén</b> v kapitole „podle textu“ nebo pevné číslo.</li>
+<li><b>Pravé tlačítko na panelu / scéně:</b> 💾 Uložit obrázek (u komiksu i panel s bublinami),
+🗑 Odebrat obrázek (jen z tohoto panelu), 🗑 Smazat obrázek z knihy (zmizí ze všech panelů, scén i z nabídky).
+V <b>👁 Náhledu</b> komiksu jde bubliny přetáhnout myší a ocásek natočit k postavě (⚪ na konci ocásku).</li>
 <li><b>Kreslení víc kapitol najednou</b> (karta 🖌 Kreslení AI): 🖌 Nakreslit chybějící, 🤖 Napsat popisy
 a scénář nabídnou tlačítko <b>Kapitoly od–do</b> nebo <b>Jen tato kapitola</b>; hotové se přeskočí, po zastavení
 stačí spustit znovu. Se zaškrtnutým <b>Pak rovnou kreslit</b> se po scénáři / popisech od AI samo kreslí.

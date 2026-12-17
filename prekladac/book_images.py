@@ -43,6 +43,34 @@ def used_names(project: dict) -> set[str]:
     return names
 
 
+def _panels_and_scenes(project: dict):
+    for v in ((project.get("film") or {}).get("scenes") or {}).values():
+        yield from v.get("list") or []
+    for v in ((project.get("comic") or {}).get("chapters") or {}).values():
+        yield from v.get("panels") or []
+
+
+def in_text(project: dict, name: str) -> list[str]:
+    """Kde je obrázek v samotné knize (text kapitol, obálka) – odtud ho smaže jen editor."""
+    where = [ch.get("title") or f"{i + 1}." for i, ch in enumerate(project.get("chapters", []))
+             if name in IMG_RE.findall(ch.get("html") or "")]
+    return where + (["obálka"] if project.get("cover") == name else [])
+
+
+def delete_image(project: dict, name: str) -> int:
+    """🗑 Smaže obrázek z komiksu i z filmu (všechny kapitoly); z knihy úplně, když není v textu ani na obálce.
+
+    Vrátí počet panelů / scén, ze kterých zmizel."""
+    n = 0
+    for item in _panels_and_scenes(project):
+        if item.get("image") == name:
+            item["image"] = None
+            n += 1
+    if not in_text(project, name):
+        (project.get("images") or {}).pop(name, None)
+    return n
+
+
 def prune(project: dict) -> None:
     """Smaže z knihy obrázky, které už nikde nejsou (po smazání v editoru)."""
     imgs = project.get("images")

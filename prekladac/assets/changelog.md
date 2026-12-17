@@ -73,6 +73,11 @@
 # Historie verzí
 
 **Nová verze**
+- Komiks: jednotlivý obrázek jde uložit do souboru – Domů → Obrázek → 💾 Uložit obrázek, nebo pravé tlačítko na panelu: jen nakreslený obrázek (JPG / PNG), nebo panel i s rámečkem vypravěče a bublinami. Obrázkový film: pravé tlačítko na scéně → 💾 Uložit obrázek.
+- Komiks → 👁 Náhled: bublinu i rámeček vypravěče jde myší přetáhnout jinam a ocásek bubliny natočit k postavě (modré kolečko na konci ocásku); pravé tlačítko vrátí automatické umístění (bublinu, nebo celou stránku). Posunutí zůstane, i když text bubliny pak upravíte.
+- Komiks a obrázkový film: obrázek jde smazat z knihy – pravé tlačítko na panelu / scéně → 🗑 Smazat tento obrázek z knihy, nebo 🗑 Smazat obrázek z knihy a vybrat kterýkoli. Po potvrzení zmizí ze všech panelů komiksu, scén filmu i z nabídky „Obrázek z knihy“ (obrázek vložený v textu kapitoly zůstane – ten se maže v editoru). „Odebrat obrázek“ dál jen sundá obrázek z panelu.
+
+**1.0.264 (17. 12. 2026)**
 - Kreslení Stable Diffusion: anglický popis od AI s českými jmény postav (Šárka, Jiří…) se už nepřekládá – dřív kvůli jedinému háčku šel každý popis do Google Překladače, ten po asi 10 obrázcích omezil požadavky (HTTP 429), kreslení čekalo a obrázky pak byly mimo scénář.
 - Komiks a obrázkový film: scénář panelu / text scény a popis obrázku jsou na dvou záložkách vpravo – každý má celé místo, i dlouhý popis jde pohodlně psát a číst; záložka popisu ukazuje ✓, když popis je, a zvolená záložka se pamatuje.
 

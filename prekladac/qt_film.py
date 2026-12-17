@@ -979,7 +979,85 @@ class ItemEditMixin:
             sub.addAction(self._thumb(name), name).triggered.connect(lambda _=False, n=name: self._set_image(k, n))
         menu.addAction(tr("📄 Ze souboru…"), lambda: self._image_from_file(k))
         a = menu.addAction(none_text, lambda: self._set_image(k, None))
-        a.setEnabled(bool(self._draw_items()[k].get("image")))
+        cur = self._draw_items()[k].get("image")
+        have = bool(cur)
+        a.setEnabled(have)
+        a = menu.addAction(tr("🗑 Smazat tento obrázek z knihy…"), lambda: self.delete_book_image(cur))
+        a.setToolTip(tr("Obrázek zmizí ze všech panelů komiksu i scén filmu a z nabídky „Obrázek z knihy“"))
+        a.setEnabled(have)
+        dsub = menu.addMenu(tr("🗑 Smazat obrázek z knihy"))
+        dsub.setEnabled(bool(imgs))
+        for name in imgs:
+            dsub.addAction(self._thumb(name), name).triggered.connect(
+                lambda _=False, n=name: self.delete_book_image(n))
+        menu.addSeparator()
+        a = menu.addAction(tr("💾 Uložit obrázek…"), lambda: self.save_item_image(k))
+        a.setToolTip(tr("Uloží nakreslený obrázek do souboru (JPG / PNG)"))
+        a.setEnabled(have)
+
+    def delete_book_image(self, name: str | None) -> bool:
+        """🗑 Smaže obrázek z knihy – po potvrzení; zmizí ze všech panelů komiksu i scén filmu."""
+        if not name or not self.project:
+            return False
+        uses = sum(it.get("image") == name for it in book_images._panels_and_scenes(self.project))
+        text = book_images.in_text(self.project, name)
+        msg = tr("Smazat obrázek {} z knihy?").format(name)
+        if uses:
+            msg += "\n\n" + tr("Je použitý na {} místech (panely komiksu, scény filmu) – všude zmizí.").format(uses)
+        if text:
+            msg += "\n\n" + tr("Je i v textu knihy ({}) – tam zůstane, z textu ho smažete v editoru.").format(
+                ", ".join(text))
+        if QtWidgets.QMessageBox.question(self, tr("Smazat obrázek"), msg) != QtWidgets.QMessageBox.Yes:
+            return False
+        book_images.delete_image(self.project, name)
+        for items in [*self._undo, self._snap or []]:  # ↶ Zpět už smazaný obrázek nevrátí
+            for it in items:
+                if it.get("image") == name:
+                    it["image"] = None
+        self._thumbs.clear()
+        self._set_items(self._draw_items(), max(0, self._list_widget().currentRow()))
+        return True
+
+    def _item_image_name(self, k: int, suffix: str = "") -> str:
+        import audiobook as ab
+
+        book = (self.project.get("outline") or {}).get("title") or tr("kniha")
+        return ab.safe_name(f"{book} – kapitola {self.ci + 1} – {tr(self.DRAW_WHAT)} {k + 1}{suffix}")
+
+    def _save_bytes_as(self, data: bytes, ext: str, name: str) -> Path | None:
+        """Okno Uložit jako… (složka exportu knihy) a zápis souboru; vrátí cestu."""
+        ed = getattr(self, "ed", None)
+        folder = Path(ed.export_dir()) if ed is not None else Path(self.win.cfg.get("last_dir", "") or Path.home())
+        f, _ = QtWidgets.QFileDialog.getSaveFileName(
+            self, tr("Uložit obrázek"), str(folder / f"{name}.{ext}"),
+            tr("Obrázek JPG (*.jpg);;Obrázek PNG (*.png)") if ext == "jpg" else tr("Obrázek PNG (*.png);;Obrázek JPG (*.jpg)"))
+        if not f:
+            return None
+        path = Path(f)
+        want = path.suffix.lower().lstrip(".").replace("jpeg", "jpg")
+        if want in ("jpg", "png") and want != ext:  # převést na zvolený formát
+            from PIL import Image
+            import io
+
+            with Image.open(io.BytesIO(data)) as im:
+                buf = io.BytesIO()
+                (im.convert("RGB") if want == "jpg" else im).save(buf, "JPEG" if want == "jpg" else "PNG", quality=92)
+                data = buf.getvalue()
+        elif want not in ("jpg", "png"):
+            path = path.with_suffix("." + ext)
+        path.write_bytes(data)
+        self.append(tr("💾 Obrázek uložen: {}").format(path))
+        return path
+
+    def save_item_image(self, k: int) -> Path | None:
+        """💾 Uložit nakreslený obrázek scény / panelu (bez textu) do souboru."""
+        items = self._draw_items()
+        name = items[k].get("image") if 0 <= k < len(items) else None
+        data = book_images.get_image(self.project, name) if name else None
+        if not data:
+            return None
+        ext = name.rsplit(".", 1)[-1].lower().replace("jpeg", "jpg") if "." in name else "png"
+        return self._save_bytes_as(data, ext if ext in ("jpg", "png") else "png", self._item_image_name(k))
 
     def _context_menu(self, pos):
         if self.busy or not self.project:
