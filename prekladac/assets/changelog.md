@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- 👤 Postavy vypadají na všech obrázcích stejně: na začátku prvního scénáře komiksu / popisů obrázků AI jednou určí přesný vzhled každé postavy (věk, postava, obličej, vlasy, oči) a její obvyklé oblečení. Popisy obrázků pak píšou jen [Jméno] a co postava dělá – pohyb rukou a nohou, postoj, výraz; když scéna mění oblečení (plášť, kapuce, zahalená…), napíše se [Jméno: oblečení]. Program před kreslením vloží vždy stejný vzhled. Vzhled jde upravit na nové kartě 👤 Postavy (komiks i obrázkový film), 🤖 Z knihy ho určí znovu.
 
 **1.0.267 (17. 12. 2026)**
 - Komiks: jednotlivý obrázek jde uložit do souboru – Domů → Obrázek → 💾 Uložit obrázek, nebo pravé tlačítko na panelu: jen nakreslený obrázek (JPG / PNG), nebo panel i s rámečkem vypravěče a bublinami. Obrázkový film: pravé tlačítko na scéně → 💾 Uložit obrázek.

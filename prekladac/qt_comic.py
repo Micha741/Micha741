@@ -435,6 +435,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         self._busy(True)
 
         def work():
+            self._ensure_looks(complete, proj)
             for n, ci in enumerate(chapters, 1):
                 if self.cancel.is_set():
                     raise iai.ImageError(tr("Zastaveno."))

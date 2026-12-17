@@ -42,7 +42,7 @@ STYLES = {  # český název: anglický popis stylu pro Stable Diffusion
     "Anime": "anime style illustration, clean lines, vibrant colors",
     "Kresba tužkou": "pencil sketch, graphite drawing, cross-hatching",
 }
-NEGATIVE = "text, letters, watermark, signature, blurry, deformed, extra fingers, extra limbs, ugly, low quality"
+NEGATIVE = "nsfw, nude, text, letters, watermark, signature, blurry, deformed, extra fingers, extra limbs, ugly, low quality"
 
 SD_REPO_API = "https://api.github.com/repos/leejet/stable-diffusion.cpp/releases/latest"
 SD_ASSET = {"sd-gpu": "-bin-win-vulkan-x64.zip", "sd-cpu": "-bin-win-cpu-x64.zip"}
@@ -674,7 +674,7 @@ PROMPT_SYSTEM = (
     "moment. Start with the main subject and what they do (e.g. \"a young girl with red braids running through a "
     "dark forest\"), then the place, time of day, light and mood. Describe people by their look from the character "
     "descriptions (age, hair, clothes) so they look the same in every picture. Only things a camera can see – no "
-    "names, no feelings or story explanations, no dialogue, no text or letters. Return JSON {\"prompt\": ...}: "
+    "names (except [Name] for characters with a fixed look, when listed), no feelings or story explanations, no dialogue, no text or letters. Return JSON {\"prompt\": ...}: "
     "one English line, at most 40 words, comma separated visual phrases, most important first. If the reader "
     "gives a wish for the picture, follow it exactly (it wins over the scene text) and add the rest – people, "
     "place, light – from the scene and the story context.")
@@ -746,6 +746,164 @@ def write_setting(complete, project: dict) -> str:
     return text[:SETTING_CHARS * 2]
 
 
+# ------------------------------------------------------------------ 👤 pevný vzhled postav
+LOOK_WORDS = 30
+LOOKS_SCHEMA = {"type": "object", "properties": {"characters": {"type": "array", "items": {
+    "type": "object", "properties": {"name": {"type": "string"}, "look": {"type": "string"},
+                                     "clothes": {"type": "string"}},
+    "required": ["name", "look", "clothes"]}}}, "required": ["characters"]}
+LOOKS_SYSTEM = (
+    "You are a character designer preparing a book for illustration. From the book text decide ONE fixed, exact "
+    "look for every character that appears in it (main characters first, at most 12). The look is pasted into "
+    "every picture prompt unchanged, so the person is recognisable in every picture whatever the scene. "
+    "\"look\" = only what never changes: gender and age, body build and height, face, hair (colour, length, style), "
+    "eye colour, skin, one or two distinctive marks (scar, glasses, beard…). \"clothes\" = the usual outfit with "
+    "colours (scenes may change it). Follow everything the text says; what it does not say, choose so it fits "
+    "the era, place and genre. English, comma separated visual phrases, no name, no story, at most "
+    f"{LOOK_WORDS} words each, e.g. look \"a slim girl of about 12, freckled face, long red hair in two braids, "
+    "green eyes\", clothes \"blue linen dress, brown leather boots\". Keep the names exactly as in the text (Czech "
+    "names with diacritics). Return JSON {\"characters\": [{\"name\": ..., \"look\": ..., \"clothes\": ...}]}.")
+LOOKS_HINT = (
+    "Characters with a FIXED LOOK (the program pastes their face, hair, age and body in): when one of them is in "
+    "the picture, write their name in square brackets exactly as listed – [Marie] = in the usual clothes, "
+    "[Marie: hooded dark cloak] = the scene changes the clothes (coat, armour, nightgown, wrapped in a blanket, "
+    "veiled…). Never describe their face, hair, age or body yourself. Right after the bracket describe the pose "
+    "and movement – what the arms, hands, legs and body do, head and facial expression – e.g. \"[Marie: wet "
+    "raincoat] running, arms raised over her head, [Jan] kneeling behind her, reaching out his hand\". Keep "
+    "people decently dressed (no nudity).")
+LOOK_RE = re.compile(r"\[([^\[\]:|]{1,60})(?:[:|]([^\[\]]{0,200}))?\]")
+
+
+def _look_of(v) -> tuple[str, str]:
+    if isinstance(v, dict):
+        return (v.get("look") or "").strip(), (v.get("clothes") or "").strip()
+    return (v or "").strip(), ""
+
+
+def looks(project: dict | None) -> dict[str, dict]:
+    """👤 Pevný vzhled postav pro všechny obrázky knihy: {jméno: {"look": postava, "clothes": obvyklé oblečení}}."""
+    out = {}
+    for k, v in ((project or {}).get("looks") or {}).items():
+        look, clothes = _look_of(v)
+        if k.strip() and (look or clothes):
+            out[k] = {"look": look, "clothes": clothes}
+    return out
+
+
+def looks_text(project: dict | None) -> str:
+    """Vzhled postav jako text k úpravě: „Jméno: postava | oblečení“ po řádcích."""
+    return "\n".join(f"{k}: {v['look']}" + (f" | {v['clothes']}" if v["clothes"] else "")
+                     for k, v in looks(project).items())
+
+
+def parse_looks(text: str) -> dict[str, dict]:
+    out = {}
+    for line in text.splitlines():
+        name, sep, rest = line.partition(":")
+        name = name.strip(" -•*\t[]")
+        look, _bar, clothes = rest.partition("|")
+        if sep and name and (look.strip() or clothes.strip()):
+            out[name] = {"look": look.strip(), "clothes": clothes.strip()}
+    return out
+
+
+def looks_prompt_part(project: dict | None) -> str:
+    """Část zadání pro AI, která píše popisy obrázků: seznam postav s pevným vzhledem + pravidlo [Jméno]."""
+    lk = looks(project)
+    if not lk:
+        return ""
+    return LOOKS_HINT + "\nFixed looks:\n" + "\n".join(
+        f"- [{k}]: {v['look']}" + (f"; usual clothes: {v['clothes']}" if v["clothes"] else "") for k, v in lk.items())
+
+
+def _norm(name: str) -> str:
+    import unicodedata
+
+    return "".join(c for c in unicodedata.normalize("NFD", name.casefold()) if not unicodedata.combining(c)).strip()
+
+
+def apply_looks(prompt: str, project: dict | None) -> str:
+    """[Jméno] v popisu obrázku → pevný vzhled postavy a obvyklé oblečení; [Jméno: oblečení] → vzhled a jiné
+    oblečení té scény. Neznámé jméno → jen bez závorek. Stačí i bez háčků nebo jen křestní jméno."""
+    lk = looks(project)
+    by = {_norm(k): v for k, v in lk.items()}
+    first: dict = {}
+    for k, v in lk.items():
+        first.setdefault(_norm(k).split(" ")[0], v)
+
+    def sub(m):
+        key = _norm(m.group(1))
+        v = by.get(key) or first.get(key.split(" ")[0] if key else "")
+        other = (m.group(2) or "").strip()
+        if not v:
+            return m.group(1).strip() + (f", {other}" if other else "")
+        parts = [v["look"], (f"wearing {other}" if other and not other.lower().startswith(("wearing", "in ", "with"))
+                             else other) or (f"wearing {v['clothes']}" if v["clothes"] else "")]
+        return "(" + ", ".join(p for p in parts if p) + ")"
+
+    return LOOK_RE.sub(sub, prompt)
+
+
+def known_characters(project: dict) -> list[str]:
+    """Jména postav knihy – z osnovy i z vícehlasé audioknihy."""
+    import cast as cs
+
+    return list(cs.state(project)["chars"])
+
+
+def write_looks(complete, project: dict) -> dict[str, dict]:
+    """🤖 Pevný vzhled postav napsaný AI z textu knihy."""
+    sample = setting_sample(project)
+    if not sample.strip():
+        raise ImageError("Kniha nemá žádný text, ze kterého by šlo postavy popsat.")
+    o = project.get("outline") or {}
+    user = (f"Book: {o.get('title', '')}\n"
+            + (f"Summary (may be Czech): {o.get('synopsis')}\n" if o.get("synopsis") else "")
+            + "Known characters (may be Czech):\n"
+            + f"{characters_text(project) or ', '.join(known_characters(project)) or '-'}\n\n"
+            + (f"Story setting (may be Czech):\n{story_setting(project)}\n\n" if story_setting(project) else "")
+            + f"Book text samples (may be Czech):\n{sample}")
+    res = complete(LOOKS_SYSTEM, user, LOOKS_SCHEMA, 6000) or {}
+    out = {}
+    for c in res.get("characters") or []:
+        name = (c.get("name") or "").strip()
+        look, clothes = ((c.get(f) or "").strip().rstrip(".") for f in ("look", "clothes"))
+        if name and (look or clothes):
+            out[name] = {"look": " ".join(look.split()[:LOOK_WORDS + 10]),
+                         "clothes": " ".join(clothes.split()[:LOOK_WORDS + 10])}
+    if not out:
+        raise ImageError("AI nevrátila vzhled postav.")
+    return out
+
+
+def ensure_looks(complete, project: dict, log=print) -> bool:
+    """Na začátku (první scénář / popisy obrázků knihy se známými postavami): AI jednou určí pevný vzhled postav.
+    True = napsáno teď. Když už vzhled je (i prázdný – čtenář ho smazal), nic se nedělá."""
+    if complete is None or "looks" in project or not known_characters(project):
+        return False
+    log("👤 Nejdřív určuji pevný vzhled postav (aby vypadaly na všech obrázcích stejně)…")
+    try:
+        project["looks"] = write_looks(complete, project)
+    except Exception as e:  # noqa: BLE001 – bez vzhledu se kreslí jako dřív
+        log(f"   ⚠ vzhled postav se nepodařilo určit ({e}) – kreslím bez něj")
+        return False
+    for k, v in looks(project).items():
+        log(f"   👤 {k}: {v['look']}" + (f" | {v['clothes']}" if v["clothes"] else ""))
+    return True
+
+
+def prepare_prompt(prompt: str, engine: str, cfg: dict | None, project: dict | None, log=print) -> str:
+    """Před kreslením: [Jméno] → pevný vzhled postav. Pro Stable Diffusion se popis nejdřív přeloží (vzhled je
+    anglicky a do překladače nejde)."""
+    if not LOOK_RE.search(prompt) or not looks(project):
+        return prompt
+    if engine in SD_ASSET:
+        prompt = sd_prompt(prompt, log, cfg)
+    out = apply_looks(prompt, project)
+    log(f"   👤 {out}")
+    return out
+
+
 def with_style(prompt: str, style: str) -> str:
     """Styl až za popis: Stable Diffusion dbá nejvíc na začátek zadání, tam patří postava a děj."""
     return f"{prompt.strip().rstrip('.,')}, {STYLES.get(style, '')}".strip(", ")
@@ -764,6 +922,7 @@ def scene_prompt(complete, scene_text: str, project: dict, style: str, context: 
     setting = story_setting(project)
     user = (f"Book: {(project.get('outline') or {}).get('title', '')}\n"
             f"Characters:\n{characters_text(project) or '-'}\n\n"
+            + (f"{lp}\n\n" if (lp := looks_prompt_part(project)) else "")
             + (f"Story setting and summary (may be Czech) – keep the time period, place, season, clothing and mood "
                f"consistent with it; draw only what happens in the CURRENT scene:\n{setting}\n\n" if setting else "")
             + (f"Story context before this scene (do not draw, only for place and people):\n{context[-2500:]}\n\n"
@@ -785,6 +944,8 @@ def gemini_scene_prompt(scene_text: str, project: dict, style: str, context: str
             f"„{(project.get('outline') or {}).get('title', '')}“. Vyber jeden výrazný okamžik. Styl: {style} "
             f"({STYLES.get(style, '')}). Na obrázku nesmí být žádný text ani písmena. Obrázek na šířku 16:9."
             + (f"\nPostavy (ať vypadají na všech obrázcích stejně):\n{chars}" if chars else "")
+            + (f"\nPřesný vzhled postav (dodrž ho na každém obrázku, ať je scéna jakákoli):\n{lt}"
+               if (lt := looks_text(project)) else "")
             + (f"\n\nProstředí příběhu (dodrž dobu, místo, roční období, oblečení a atmosféru; kresli jen to, co se "
                f"děje v této scéně):\n{setting}" if (setting := story_setting(project)) else "")
             + (f"\n\nPředchozí děj (jen pro představu, kde a s kým se scéna odehrává – nekresli ho):\n"

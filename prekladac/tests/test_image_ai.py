@@ -441,3 +441,43 @@ def test_flux_falls_back_to_sd_turbo_when_memory_is_short(tmp_path, monkeypatch)
     monkeypatch.setattr(iai, "ram_free_gb", lambda: None)
     monkeypatch.setattr(iai, "vram_gb", lambda: (None, None))              # nejde zjistit → FLUX
     assert iai.flux_fits(cfg, "sd-gpu")[0]
+
+
+def test_fixed_character_looks(monkeypatch):
+    """👤 Pevný vzhled postav: AI ho určí jednou na začátku (postava + obvyklé oblečení), popisy obrázků pak píšou
+    jen [Jméno] nebo [Jméno: jiné oblečení] a pohyb; program při kreslení vloží vždy stejnou postavu."""
+    calls = []
+    proj = {"outline": {"title": "Les", "characters": [{"name": "Rozárka", "description": "dívka"}]},
+            "chapters": [{"text": "Rozárka šla lesem s dědou Matějem."}]}
+
+    def complete(system, user, schema, max_tokens):
+        calls.append((system, user))
+        if system == iai.LOOKS_SYSTEM:
+            return {"characters": [
+                {"name": "Rozárka", "look": "a slim girl of 12, long red braids.", "clothes": "green dress"},
+                {"name": "Matěj Novák", "look": "an old man, grey beard", "clothes": "brown coat"}]}
+        return {"prompt": "[Rozárka: hooded dark cloak] running, arms raised, [Matej] kneeling"}
+
+    assert not iai.ensure_looks(complete, {"chapters": proj["chapters"]}, lambda *_: None)  # bez známých postav
+    assert iai.ensure_looks(complete, proj, lambda *_: None)
+    assert iai.looks(proj)["Rozárka"] == {"look": "a slim girl of 12, long red braids", "clothes": "green dress"}
+    assert not iai.ensure_looks(complete, proj, lambda *_: None) and len(calls) == 1  # jen jednou
+    p = iai.scene_prompt(complete, "Rozárka šla lesem.", proj, "Komiks")
+    assert "[Rozárka]" in calls[-1][1] and "long red braids" in calls[-1][1] and "arms" in calls[-1][1]
+    full = iai.apply_looks(p, proj)  # jiné oblečení scény; i bez háčků a jen křestní jméno
+    assert full.startswith("(a slim girl of 12, long red braids, wearing hooded dark cloak) running, arms raised")
+    assert "green dress" not in full and "(an old man, grey beard, wearing brown coat) kneeling" in full
+    assert iai.apply_looks("[Nikdo] sits", proj) == "Nikdo sits"
+    assert "long red braids" in iai.gemini_scene_prompt("Rozárka šla lesem.", proj, "Akvarel")
+    # úprava textem: Jméno: postava | oblečení
+    text = iai.looks_text(proj)
+    assert "Rozárka: a slim girl of 12, long red braids | green dress" in text
+    assert iai.parse_looks(text + "\nšpatně\n- Jan: boy") == {**iai.looks(proj), "Jan": {"look": "boy", "clothes": ""}}
+    # kreslení: [Jméno] → vzhled, do Stable Diffusion jde celý anglický popis
+    out = iai.prepare_prompt("[Rozárka] reading a book", "sd-gpu", {}, proj, lambda *_: None)
+    assert out == "(a slim girl of 12, long red braids, wearing green dress) reading a book"
+    assert iai.prepare_prompt("a forest", "sd-gpu", {}, proj) == "a forest"
+    assert "nude" in iai.NEGATIVE
+    # vzhled smazaný čtenářem → už se sám neurčuje
+    proj["looks"] = {}
+    assert not iai.ensure_looks(complete, proj, lambda *_: None)

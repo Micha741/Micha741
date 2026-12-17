@@ -3225,6 +3225,39 @@ def test_comic_save_single_picture(qapp, tmp_path, monkeypatch):
     win.close()
 
 
+def test_character_looks_tab(qapp, tmp_path, monkeypatch):
+    """Karta 👤 Postavy: vzhled postav jde upravit (Jméno: popis), komiks i film ho sdílejí; 🤖 Z knihy ho určí AI."""
+    import image_ai as iai
+    import qt_main
+    import test_film as tf
+    from qt_editor import BookEditor
+
+    win = qt_main.MainWindow()
+    proj, _a, _b = tf.book()
+    ed = BookEditor(proj, tmp_path / "f.kniha.json", None, text_assist={}, save_options=lambda: None, app_cfg=win.cfg)
+    win.show_editor(ed)
+    win.nav.setCurrentRow(win.COMIC_ROW)
+    comic_page, film_page = win.media_page.comic, win.media_page.film
+    tabs = [comic_page.ribbon.tabText(i) for i in range(comic_page.ribbon.count())]
+    assert any("Postavy" in t for t in tabs)
+    comic_page.looks_edit.setPlainText("Petr: a tall young man, black curly hair | red scarf")
+    assert ed.project["looks"] == {"Petr": {"look": "a tall young man, black curly hair", "clothes": "red scarf"}}
+    assert "red scarf" in film_page.looks_edit.toPlainText()
+    monkeypatch.setattr(type(comic_page), "_ai_complete", lambda self: lambda *a: {
+        "characters": [{"name": "Petr", "look": "a short boy, blond hair", "clothes": "grey hoodie"}]})
+    comic_page.looks_from_book()
+    for _ in range(100):
+        qapp.processEvents()
+        if not comic_page.busy:
+            break
+        QtCore.QThread.msleep(20)
+    assert ed.project["looks"] == {"Petr": {"look": "a short boy, blond hair", "clothes": "grey hoodie"}}
+    assert "blond" in comic_page.looks_edit.toPlainText() and "blond" in film_page.looks_edit.toPlainText()
+    assert iai.apply_looks("[Petr] waves", ed.project) == "(a short boy, blond hair, wearing grey hoodie) waves"
+    ed.dirty = False
+    win.close()
+
+
 def test_comic_delete_book_image(qapp, tmp_path, monkeypatch):
     """Pravé tlačítko na panelu → 🗑 Smazat obrázek z knihy: zmizí ze všech panelů, scén filmu i z nabídky;
     obrázek v textu kapitoly v knize zůstane (smaže ho jen editor)."""

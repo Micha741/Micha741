@@ -168,7 +168,7 @@ AI_SYSTEM = (
     "vyprávění do rámečku (nejvýš 25 slov, smí být prázdné), bubbles = repliky postav v bublinách (who = jméno "
     "postavy, text = zkrácená replika, nejvýš 3 bubliny po 20 slovech), prompt = anglický popis obrazu pro generátor "
     "obrázků (začni hlavní postavou a tím, co dělá – jak vypadá podle popisu postav –, pak prostředí, denní doba, "
-    "světlo a nálada; jen to, co je vidět, bez jmen a bez textu, nejvýš 40 slov). Zachovej děj i důležité repliky, vynech popisy, které ukáže obrázek. Asi jeden panel na "
+    "světlo a nálada; jen to, co je vidět, bez jmen (kromě [Jméno] u postav s pevným vzhledem, jsou-li uvedené) a bez textu, nejvýš 40 slov). Zachovej děj i důležité repliky, vynech popisy, které ukáže obrázek. Asi jeden panel na "
     "80–150 slov textu. Texty piš v jazyce knihy. Přímá řeč (v uvozovkách „…“ nebo po pomlčce –) patří VŽDY do "
     "bubbles, nikdy do caption; caption je jen vyprávění. Když úryvek obsahuje rozhovor, musí mít panely bubliny.")
 AI_CHARS = 6000
@@ -200,6 +200,7 @@ def ai_panels(paras: list[str], project: dict, complete, style: str = "", log=pr
             raise ab.AudiobookError("Zastaveno.")
         log(f"   🤖 část {n}/{len(chunks)}…")
         user = (f"Kniha: {(project.get('outline') or {}).get('title', '')}\nPostavy:\n{chars or '-'}\n\n"
+                + (f"Pro prompt (anglicky): {lp}\n\n" if (lp := iai.looks_prompt_part(project)) else "")
                 + (f"Prostředí příběhu (pro popisy obrázků – doba, místo, roční období, atmosféra):\n{setting}\n\n"
                    if setting else "")
                 + "Úryvek:\n" + "\n\n".join(part))
