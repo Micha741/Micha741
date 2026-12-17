@@ -73,6 +73,10 @@
 # Historie verzí
 
 **Nová verze**
+- Kreslení Stable Diffusion: český popis obrázku se do angličtiny přeloží i když Google omezí požadavky (HTTP 429) – pak offline překlad v počítači (je-li stažený balíček čeština → angličtina), nebo Gemini s klíčem. Google se po omezení 10 minut nezkouší a na obrázek se nečeká minuty; stejný popis se nepřekládá znovu.
+- Kreslení Stable Diffusion: načítání modelu z disku se v záznamu ukazuje jako „načítá model z disku 25 / 50 / 75 / 100 %“ – dřív vypadalo jako „krok 114 z 140“, i když se ještě nekreslilo.
+
+**1.0.259 (17. 12. 2026)**
 - Nápověda a popis programu na GitHubu doplněny: Média, kreslení obrázků (doba obrázku, grafická karta / procesor), nahrávací studio a LED mikrofonu, novinky z prosince.
 - Kreslení a popisy víc kapitol: výběr kapitol má dvě jasná tlačítka – „Kapitoly 2–5“ (výchozí, od této kapitoly do konce) a „Jen kapitola 2“. Dřív zůstal přepínač na jedné kapitole, i když se vyplnilo od–do, a nakreslila se jen otevřená kapitola.
 - Nahrávací studio: tlačítkem 🗑 vedle seznamu hlasů jde hlas odstranit (věty a nahrávky jdou do koše, natrénovaný hlas pro čtení zůstane).

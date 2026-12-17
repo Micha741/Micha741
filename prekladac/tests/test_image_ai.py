@@ -38,7 +38,8 @@ def test_sd_generate_runs_program(tmp_path, monkeypatch):
     exe.parent.mkdir(parents=True)
     src = tmp_path / "hotovo.png"
     src.write_bytes(png())
-    exe.write_text(f'#!/bin/sh\nprintf "  |==>   | 1/4 - 1.0s/it\\r"\nsleep 1\nprintf "  |====> | 4/4 - 1.0s/it\\n"\n'
+    exe.write_text(f'#!/bin/sh\nprintf "  |=====> | 140/140 - 300it/s\\n"\nsleep 0.7\n'
+                   f'printf "  |==>   | 1/4 - 1.0s/it\\r"\nsleep 1\nprintf "  |====> | 4/4 - 1.0s/it\\n"\n'
                    f'while [ "$1" != "-o" ]; do shift; done\ncp "{src}" "$2"\necho hotovo\n')
     exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
     model = iai.model_path()
@@ -47,6 +48,7 @@ def test_sd_generate_runs_program(tmp_path, monkeypatch):
     logs = []
     assert iai.sd_generate("a cat", "sd-cpu", {}, log=logs.append) == png()
     assert any("krok" in m and "z 4" in m for m in logs) and "nakresleno" in logs[-1]  # průběh je vidět
+    assert not any("z 140" in m for m in logs) and any("načítá model z disku 100 %" in m for m in logs)
     data, ext = iai.draw("a cat", "sd-cpu", {})
     assert ext in ("jpg", "png") and data
     exe.write_text("#!/bin/sh\necho 'ggml_vulkan: no device'\nexit 1\n")
@@ -151,6 +153,9 @@ def test_download_resumes(tmp_path):
 def test_czech_prompt_translated_for_stable_diffusion(monkeypatch):
     import free_engines
 
+    monkeypatch.setattr(iai, "_EN_CACHE", {})
+    monkeypatch.setattr(iai, "_GOOGLE_PAUSED_UNTIL", 0.0)
+
     assert iai.needs_english("Dívka stojí v lese u starého hradu")
     assert not iai.needs_english("a girl standing in a forest, watercolor")
     calls = []
@@ -167,8 +172,27 @@ def test_czech_prompt_translated_for_stable_diffusion(monkeypatch):
         raise OSError("bez internetu")
 
     monkeypatch.setattr(free_engines.GoogleFreeEngine, "_translate_one", offline)
+    monkeypatch.setattr(iai, "_offline_en", lambda t: (_ for _ in ()).throw(RuntimeError("není stažený")))
     msgs = []
     assert iai.sd_prompt("Kočka na střeše", log=msgs.append) == "Kočka na střeše" and "⚠" in msgs[0]
+    assert iai.sd_prompt("Dívka stojí v lese", log=msgs.append) == "A girl stands in the forest"  # z paměti
+
+    # Google omezil (429): offline překlad v počítači, Google se pak chvíli nezkouší
+    def limited(self, text):
+        calls.append("429")
+        raise free_engines.EngineError("Google Překladač: služba dočasně omezila počet požadavků (HTTP 429)")
+
+    monkeypatch.setattr(free_engines.GoogleFreeEngine, "_translate_one", limited)
+    monkeypatch.setattr(iai, "_offline_en", lambda t: "A dragon over the castle")
+    msgs = []
+    assert iai.sd_prompt("Drak nad hradem, žlutá obloha", log=msgs.append) == "A dragon over the castle"
+    assert any("offline" in m for m in msgs) and calls.count("429") == 1
+    assert iai.sd_prompt("Drak nad řekou, večer", log=msgs.append) == "A dragon over the castle"
+    assert calls.count("429") == 1                                          # Google se 10 minut nezkouší
+    monkeypatch.setattr(iai, "_offline_en", lambda t: (_ for _ in ()).throw(RuntimeError("není stažený")))
+    monkeypatch.setattr(free_engines.GeminiEngine, "translate_batch", lambda self, t, m, c: ["A dragon at night"])
+    cfg = {"engines": {"gemini": {"api_key": "k"}}}
+    assert iai.sd_prompt("Drak v noci, měsíc", log=msgs.append, cfg=cfg) == "A dragon at night"   # nakonec Gemini
 
 
 def test_gemini_image_overloaded_tries_other_model(monkeypatch):
