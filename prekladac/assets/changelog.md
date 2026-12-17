@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.259 (17. 12. 2026)**
 - Nápověda a popis programu na GitHubu doplněny: Média, kreslení obrázků (doba obrázku, grafická karta / procesor), nahrávací studio a LED mikrofonu, novinky z prosince.
 - Kreslení a popisy víc kapitol: výběr kapitol má dvě jasná tlačítka – „Kapitoly 2–5“ (výchozí, od této kapitoly do konce) a „Jen kapitola 2“. Dřív zůstal přepínač na jedné kapitole, i když se vyplnilo od–do, a nakreslila se jen otevřená kapitola.
 - Nahrávací studio: tlačítkem 🗑 vedle seznamu hlasů jde hlas odstranit (věty a nahrávky jdou do koše, natrénovaný hlas pro čtení zůstane).
