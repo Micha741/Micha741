@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- Kreslení Stable Diffusion: načítání modelu z disku se v záznamu ukazuje jako „načítá model z disku 25 / 50 / 75 / 100 %“ – dřív vypadalo jako „krok 114 z 140“, i když se ještě nekreslilo.
 
 **1.0.259 (17. 12. 2026)**
 - Nápověda a popis programu na GitHubu doplněny: Média, kreslení obrázků (doba obrázku, grafická karta / procesor), nahrávací studio a LED mikrofonu, novinky z prosince.

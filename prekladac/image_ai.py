@@ -547,7 +547,8 @@ def _sd_generate(exe: Path, model: Path, prompt: str, engine: str, log, cancel, 
         reader = threading.Thread(target=read, daemon=True)
         reader.start()
         start = last_note = time.monotonic()
-        last_step, shown_device = None, False
+        last_step, shown_device, load_pct = None, False, -1
+        steps = int(cmd[cmd.index("--steps") + 1]) if "--steps" in cmd else 0  # kroky kreslení
         try:
             while proc.poll() is None:
                 if cancel is not None and cancel.is_set():
@@ -564,7 +565,14 @@ def _sd_generate(exe: Path, model: Path, prompt: str, engine: str, log, cancel, 
                         shown_device = True
                         log(dev)
                 step = sd_progress(b"".join(chunks)[-2000:].decode("utf-8", "replace"))
-                if step and step != last_step:
+                if step and step != last_step and steps and step[1] != steps:
+                    # stejný ukazatel průběhu má i načítání modelu z disku (stovky „kroků“) – ne kreslení
+                    pct = step[0] * 100 // step[1]
+                    if pct // 25 != load_pct // 25 or pct == 100 and load_pct < 100:
+                        log(f"   načítá model z disku {pct} % ({int(now - start)} s)")
+                        load_pct = pct
+                    last_step, last_note = step, now
+                elif step and step != last_step:
                     last_step, last_note = step, now
                     log(f"   krok {step[0]} z {step[1]} ({int(now - start)} s)")
                 elif now - last_note >= 15:
