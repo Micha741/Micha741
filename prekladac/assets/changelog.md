@@ -73,6 +73,9 @@
 # Historie verzí
 
 **Nová verze**
+- 📜 Licenční podmínky, verze 2: nové body 7 a 8 – licence modelů pro kreslení (SD-Turbo, FLUX.1 schnell, FLUX.1 Kontext jen nekomerčně, Gemini) a co z nich plyne pro prodej programu a prodej nakresleného obsahu; shrnutí i v Nápovědě → O programu, licence modelů doplněné v THIRD_PARTY.txt.
+
+**1.0.273 (18. 12. 2026)**
 - 🖼 Karty postav a míst (Komiks / Obrázkový film → 👤 Postavy nebo 🏠 Místa → 🖼 Karty postav a míst…): každá postava se nakreslí jednou – zepředu, z boku a zezadu – a každé místo jednou, prázdné. Kartu můžete nechat, nakreslit znovu, ✏ upravit slovy (např. jiné oblečení), 💾 uložit jako obrázek nebo vložit vlastní ze souboru. Obrázky se pak kreslí podle karet – postava i místnost zůstanou stejné, mění se postoj a úhel pohledu. Umí Gemini a nově i FLUX.1 Kontext v počítači.
 - 🏠 Místa děje: AI spolu se vzhledem postav určí i místa, kde se děj opakuje (pokoj, dům, ulice…); v popisu obrázku stačí {Místo} nebo {Místo: pohled od dveří, večer}. Nová karta 🏠 Místa, kde jde popis upravit.
 - 🧩 Model… → 🖼 FLUX.1 Kontext: kreslí podle karet postav a míst zdarma v počítači (asi 7 GB navíc, kodéry sdílí s FLUX.1 schnell; asi 1–3 minuty na obrázek; licence jen pro nekomerční použití).

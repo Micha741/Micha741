@@ -214,6 +214,13 @@ trestná i jako kresba nebo obrázek od AI (§ 192 TZ).</li>
 <li>Skutečné osoby (podoba, jméno, hlas) jen s jejich souhlasem; překlad, audiokniha, komiks či film z cizí knihy
 potřebuje ke zveřejnění svolení držitele práv; obsah od AI je dobré při zveřejnění označit (AI Act).
 Při pochybnostech se poraďte s právníkem.</li>
+<li><b>Licence modelů</b> (stahují se zvlášť, každý uživatel přijímá licenci sám): <b>FLUX.1 schnell</b> – zdarma
+i komerčně (Apache 2.0); <b>SD-Turbo</b> – komerčně do obratu 1 mil. USD s registrací u Stability AI;
+<b>Gemini</b> – podle podmínek Google (práva k obrázkům si nenárokuje; před prodejem ověřit); <b>FLUX.1 Kontext</b> – jen nekomerčně (osobní potřeba,
+koníček); obrázky sice smíte použít i komerčně, ale kreslit jím obsah na prodej je šedá zóna – na prodej
+raději schnell, SD-Turbo, Gemini, nebo komerční licence u Black Forest Labs.</li>
+<li><b>Prodej programu</b> licence modelů neomezují (modely nejsou jeho součástí); nesmí se ale přibalit
+a je třeba dodržet licence přibalených součástí (THIRD_PARTY.txt). Podrobně LICENCE.txt, body 7 a 8.</li>
 </ul>
 
 <h3>💡 Tipy</h3>

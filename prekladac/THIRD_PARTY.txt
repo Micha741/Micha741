@@ -48,7 +48,13 @@ FFmpeg (výroba videa pro obrázkový film) – nepřibaluje se, Překladač ho 
 
 stable-diffusion.cpp (kreslení obrázků AI ve vašem počítači) – nepřibaluje se, stáhne se na vaši žádost
   jako samostatný program sd-cli.exe: https://github.com/leejet/stable-diffusion.cpp (MIT License)
-  Model SD-Turbo: https://huggingface.co/stabilityai/sd-turbo – licence Stability AI (viz stránka modelu)
+  Model SD-Turbo: https://huggingface.co/stabilityai/sd-turbo – Stability AI Community License (zdarma i komerčně
+    při ročním obratu do 1 mil. USD; při komerčním použití registrace u Stability AI)
+  Model FLUX.1 schnell (GGUF): https://huggingface.co/leejet/FLUX.1-schnell-gguf – Apache License 2.0
+  Model FLUX.1 Kontext dev (GGUF): https://huggingface.co/QuantStack/FLUX.1-Kontext-dev-GGUF –
+    FLUX.1 [dev] Non-Commercial License (jen nekomerční použití; viz LICENCE.txt, bod 7)
+  Kodéry a dekodér FLUX (CLIP-L, T5-XXL, ae): https://huggingface.co/comfyanonymous/flux_text_encoders
+    a https://huggingface.co/second-state/FLUX.1-schnell-GGUF – licence uvedené u nich
 
 whisper.cpp (přepis audioknihy na text ve vašem počítači) – nepřibaluje se, stáhne se na vaši žádost jako
   samostatný program whisper-cli.exe: https://github.com/ggml-org/whisper.cpp (MIT License)
