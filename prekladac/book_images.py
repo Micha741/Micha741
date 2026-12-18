@@ -40,6 +40,8 @@ def used_names(project: dict) -> set[str]:
         names.update(s["image"] for s in v.get("list") or [] if s.get("image"))
     for v in ((project.get("comic") or {}).get("chapters") or {}).values():  # obrázky panelů komiksu
         names.update(p["image"] for p in v.get("panels") or [] if p.get("image"))
+    for kind in ("char_refs", "place_refs"):  # 🖼 karty postav a míst
+        names.update(v for v in (project.get(kind) or {}).values() if v)
     return names
 
 

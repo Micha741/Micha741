@@ -492,3 +492,65 @@ def test_fixed_character_looks(monkeypatch):
     # vzhled smazaný čtenářem → už se sám neurčuje
     proj["looks"] = {}
     assert not iai.ensure_looks(complete, proj, lambda *_: None)
+
+
+def test_places_and_reference_cards(monkeypatch):
+    """🏠 Místa ({Místo: úhel}) a 🖼 karty postav a míst: Gemini dostane karty jako obrázky, FLUX Kontext jako
+    jeden obrázek vedle sebe (-r); jiný model karty přeskočí."""
+    import book_images
+
+    proj = {"looks": {"Marie": {"look": "a tall woman, black bob hair", "clothes": "red coat"}},
+            "places": {"Kuchyně": {"look": "a small rustic kitchen, wooden table, blue tiles"}}, "images": {}}
+    assert iai.parse_places("Kuchyně: small kitchen\nLes: dark forest") == {"Kuchyně": {"look": "small kitchen"},
+                                                                         "Les": {"look": "dark forest"}}
+    part = iai.looks_prompt_part(proj)
+    assert "{Kuchyně}" in part and "[Marie]" in part and "camera angle" in part
+    out = iai.apply_looks("[Marie] sitting at the table, {kuchyne: seen from the window, evening}", proj)
+    assert out == ("(a tall woman, black bob hair, wearing red coat) sitting at the table, "
+                   "(a small rustic kitchen, wooden table, blue tiles, seen from the window, evening)")
+    assert iai.prepare_prompt("{Kuchyně} empty", "gemini", {}, proj).startswith("(a small rustic kitchen")
+    # karty: bez obrázku žádné; pak podle [Jméno] / {Místo}, jinak podle jmen v textu scény
+    assert iai.ref_targets("[Marie] waves", "", proj) == []
+    iai.set_ref(proj, "char", "Marie", book_images.add_image(proj, png((200, 0, 0)), "png"))
+    iai.set_ref(proj, "place", "Kuchyně", book_images.add_image(proj, png((0, 0, 200), (96, 54)), "png"))
+    assert set(proj["images"]) == book_images.used_names(proj)  # karty se při ukládání nesmažou
+    assert iai.ref_targets("[Marie] waves, {Kuchyně}", "", proj) == [("char", "Marie"), ("place", "Kuchyně")]
+    assert iai.ref_targets("a woman cooks", "Marii bylo v kuchyni teplo.", proj) == [("char", "Marie"),
+                                                                                     ("place", "Kuchyně")]
+    assert iai.ref_targets("a dog", "Pes spal.", proj) == []
+    imgs = iai.ref_images(proj, iai.ref_targets("[Marie]", "", proj))
+    assert [(k, n) for k, n, _d in imgs] == [("char", "Marie")]
+    assert "back view" in iai.ref_prompt("char", "Marie", proj, "Komiks") and "black bob" in \
+        iai.ref_prompt("char", "Marie", proj, "Komiks")
+    assert "no people" in iai.ref_prompt("place", "Kuchyně", proj, "Komiks")
+    # Gemini: karty jako obrázky před textem
+    sent = {}
+
+    def fake_http(url, data=None, **k):
+        sent["body"] = data
+        return {"candidates": [{"content": {"parts": [{"inlineData": {"data": base64.b64encode(png()).decode()}}]}}]}
+
+    import free_engines
+    monkeypatch.setattr(free_engines, "http_json", fake_http)
+    cfg = {"engines": {"gemini": {"api_key": "x"}}, "refs": iai.ref_images(proj, [("char", "Marie"),
+                                                                                  ("place", "Kuchyně")])}
+    iai.draw("a woman cooking", "gemini", cfg, lambda *_: None)
+    parts = sent["body"]["contents"][0]["parts"]
+    assert parts[0]["inline_data"]["mime_type"] == "image/png" and len(parts) == 3
+    assert "Image 1: character „Marie“" in parts[2]["text"] and "Image 2: place „Kuchyně“" in parts[2]["text"]
+    iai.draw("make the coat green", "gemini", {**cfg, "refs_edit": True}, lambda *_: None)
+    assert sent["body"]["contents"][0]["parts"][-1]["text"] == "make the coat green"
+    # FLUX Kontext: model, kroky, referenční obrázek
+    kcfg = {"sd_model": iai.KONTEXT_KEY}
+    assert iai.is_kontext(iai.model_path(kcfg)) and iai.can_use_refs("sd-gpu", kcfg)
+    assert not iai.can_use_refs("sd-gpu", {}) and iai.can_use_refs("gemini", {})
+    assert iai.flux_files(kcfg)["model"] == iai.KONTEXT_FILE and "Kontext" in iai.model_label(kcfg)
+    cmd = iai.sd_command(Path("sd.exe"), iai.model_path(kcfg), "p", Path("o.png"), "sd-gpu", 1,
+                         cfg={**kcfg, "ref_path": "karty.png"})
+    assert cmd[cmd.index("-r") + 1] == "karty.png" and cmd[cmd.index("--steps") + 1] == str(iai.KONTEXT_STEPS)
+    assert "-r" not in iai.sd_command(Path("sd.exe"), iai.model_path({"sd_model": iai.FLUX_KEY}), "p",
+                                      Path("o.png"), "sd-gpu", 1, cfg={"ref_path": "karty.png"})
+    from PIL import Image
+    with Image.open(io.BytesIO(iai.stitch_refs([png(size=(64, 36)), png(size=(32, 32))], 100))) as im:
+        assert im.size == (178 + 100, 100)
+    assert "left to right: the person Marie, the place Kuchyně" in iai.kontext_prompt("x", cfg["refs"])

@@ -3270,6 +3270,75 @@ def test_character_looks_tab(qapp, tmp_path, monkeypatch):
     win.close()
 
 
+def test_reference_cards_dialog_and_drawing(qapp, tmp_path, monkeypatch):
+    """🖼 Karty postav a míst: nakreslit, upravit (Gemini), uložit, odebrat; kreslení panelu dostane karty."""
+    import book_images
+    import image_ai as iai
+    import qt_main
+    import test_film as tf
+    from qt_editor import BookEditor
+
+    def wait(page):
+        for _ in range(200):
+            qapp.processEvents()
+            if not page.busy:
+                return
+            QtCore.QThread.msleep(10)
+
+    win = qt_main.MainWindow()
+    win.cfg.setdefault("engines", {})["gemini"] = {"api_key": "x"}
+    proj, _a, _b = tf.book()
+    proj["looks"] = {"Marie": {"look": "a tall woman, black bob hair", "clothes": "red coat"}}
+    proj["places"] = {"Kuchyně": {"look": "a small rustic kitchen"}}
+    ed = BookEditor(proj, tmp_path / "f.kniha.json", None, text_assist={}, save_options=lambda: None, app_cfg=win.cfg)
+    win.show_editor(ed)
+    win.nav.setCurrentRow(win.COMIC_ROW)
+    page = win.media_page.comic
+    assert "Kuchyně" in page.places_edit.toPlainText()
+    page.draw_engine.setCurrentIndex(page.draw_engine.findData("gemini"))
+    calls = []
+    monkeypatch.setattr(iai, "draw", lambda prompt, engine, cfg, log=None, cancel=None: (
+        calls.append((prompt, engine, cfg.get("refs"), cfg.get("refs_edit"))), (tf._img((0, 200, 0), (160, 90)), "jpg"))[1])
+    page.open_refs()
+    dlg = page._refs_dlg
+    assert dlg.list.count() == 2
+    dlg.draw_missing()
+    for _ in range(3):
+        wait(page)
+    assert set(iai.refs(ed.project, "char")) == {"Marie"} and set(iai.refs(ed.project, "place")) == {"Kuchyně"}
+    assert "back view" in calls[0][0] and "no people" in calls[1][0]
+    dlg.list.setCurrentRow(0)
+    dlg.edit("green coat instead of the red one")
+    wait(page)
+    assert calls[-1][0].startswith("Edit this image: green coat") and calls[-1][3] and calls[-1][2][0][1] == "Marie"
+    target = tmp_path / "karta.jpg"
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *a, **k: (str(target), ""))
+    assert dlg.save() == target and target.stat().st_size > 0
+    # kreslení panelu podle karet
+    page.panels[0].update(prompt="[Marie] cooking, {Kuchyně: seen from the door}", prompt_for="gemini",
+                          prompt_ai=True, image=None)
+    monkeypatch.setattr(type(page), "_prompt_kind", lambda self: "gemini")
+    page.panel_list.setCurrentRow(0)
+    page.draw_items(all_missing=False)
+    wait(page)
+    prompt, engine, refs, _e = calls[-1]
+    assert engine == "gemini" and [(k, n) for k, n, _d in refs] == [("char", "Marie"), ("place", "Kuchyně")]
+    assert "black bob hair" in prompt and "seen from the door" in prompt
+    dlg.list.setCurrentRow(0)
+    dlg.remove()
+    assert "Marie" not in iai.refs(ed.project, "char")
+    # bez Gemini / Kontextu úprava karty jen poradí
+    page.draw_engine.setCurrentIndex(page.draw_engine.findData("sd-gpu"))
+    told = []
+    monkeypatch.setattr(QtWidgets.QMessageBox, "information", lambda *a, **k: told.append(a[2]))
+    dlg.list.setCurrentRow(1)
+    assert not page.draw_ref("place", "Kuchyně", edit="night")
+    assert "Kontext" in told[0]
+    dlg.close()
+    ed.dirty = False
+    win.close()
+
+
 def test_comic_delete_book_image(qapp, tmp_path, monkeypatch):
     """Pravé tlačítko na panelu → 🗑 Smazat obrázek z knihy: zmizí ze všech panelů, scén filmu i z nabídky;
     obrázek v textu kapitoly v knize zůstane (smaže ho jen editor)."""

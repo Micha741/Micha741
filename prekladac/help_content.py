@@ -150,6 +150,13 @@ Obrázkový film: <b>počet scén</b> v kapitole „podle textu“ nebo pevné �
 scénáře nebo popisů obrázků (tlačítko 🤖 Z knihy kdykoli). Jedna postava na řádek: <i>Jméno: postava | obvyklé
 oblečení</i> (anglicky). V popisu obrázku pak stačí <b>[Jméno]</b> a pohyb (ruce, nohy, postoj, výraz);
 <b>[Jméno: hooded cloak]</b> = v této scéně jiné oblečení. Před kreslením se vloží vždy stejný vzhled. <b>Pro koho:</b> pro všechny (bez nahoty), nebo pro dospělé (dospělé postavy smí být podle scény i svlečené; děti a mladiství vždy oblečení).</li>
+<li><b>🏠 Místa</b> (karta vedle 👤 Postavy): místa, kde se děj opakuje – AI je určí spolu se vzhledem postav.
+V popisu obrázku <b>{Místo}</b> nebo <b>{Místo: pohled od dveří, večer}</b>.</li>
+<li><b>🖼 Karty postav a míst…</b>: postava se nakreslí jednou (zepředu, z boku, zezadu), místo jednou (prázdné).
+Kartu jde nakreslit znovu, <b>✏ upravit</b> slovy (jiné oblečení…), <b>💾 uložit</b> jako obrázek, nebo vložit
+vlastní ze souboru. Obrázky se pak kreslí podle karet – postava i místnost zůstanou stejné, mění se postoj a úhel
+pohledu. Umí <b>Gemini</b> a <b>FLUX.1 Kontext</b> (🧩 Model…; v počítači zdarma, pomalejší, licence jen pro
+nekomerční použití); ostatní modely karty přeskočí.</li>
 <li><b>Pravé tlačítko na panelu / scéně:</b> 💾 Uložit obrázek (u komiksu i panel s bublinami),
 🗑 Odebrat obrázek (jen z tohoto panelu), 🗑 Smazat obrázek z knihy (zmizí ze všech panelů, scén i z nabídky).
 V <b>👁 Náhledu</b> komiksu jde bubliny přetáhnout myší a ocásek natočit k postavě (⚪ na konci ocásku).</li>
