@@ -1,0 +1,77 @@
+﻿Překladač knih a dokumentů – licenční podmínky a odpovědnost za obsah
+=====================================================================
+Verze podmínek: 1 (prosinec 2026)
+
+Instalací nebo používáním programu souhlasíte s těmito podmínkami. Pokud nesouhlasíte, program
+neinstalujte a nepoužívejte. Text je srozumitelné shrnutí, nikoli právní rada.
+
+
+1. Program se poskytuje „tak, jak je“
+--------------------------------------
+Program je zdarma. Autor programu neposkytuje žádnou záruku funkčnosti ani vhodnosti pro určitý
+účel a v rozsahu, který dovoluje zákon, neodpovídá za škody vzniklé jeho používáním (ztráta dat,
+chybný překlad, chybný obrázek ap.). Důležité soubory si zálohujte.
+
+
+2. Kdo za co odpovídá
+---------------------
+Program je nástroj – podobně jako textový editor, fotoaparát nebo grafický program. Obsah (texty,
+překlady, audioknihy, obrázky, komiksy, filmy) vytváříte vy.
+
+ • Vy jako autor obsahu odpovídáte za to, co programem vytvoříte, uložíte a komukoli zpřístupníte,
+   a za dodržení zákonů České republiky a země, kde obsah šíříte. Rozhodnutí, co v obsahu bude,
+   je vaše – i s jeho právními důsledky.
+ • Autor programu nástroj neposkytuje k nezákonným účelům, obsah uživatelů nevidí, neukládá ani
+   nešíří (vše zůstává ve vašem počítači, ve vašem vlastním cloudovém úložišti, nebo jde jen
+   k online službě, kterou si sami zvolíte) a za obsah vytvořený uživateli neodpovídá.
+ • Online služby, které program používá (např. Anthropic Claude, Google Gemini a Překladač,
+   DeepL, Microsoft Translator, OpenAI), mají vlastní podmínky užití a vlastní filtry.
+   Jejich použitím souhlasíte s jejich podmínkami; služba může požadavek odmítnout nebo omezit
+   účet. Programy běžící ve vašem počítači (Stable Diffusion / FLUX, Ollama, Argos, Piper) žádnou
+   kontrolu obsahu nemají – odpovědnost je plně na vás.
+
+
+3. Obrázky AI – volba „Pro koho“ (Komiks / Obrázkový film → karta 👤 Postavy)
+-------------------------------------------------------------------------------
+ • „Pro všechny – bez nahoty“ (výchozí): program Stable Diffusion zakáže nahotu.
+ • „Pro dospělé“: dospělé postavy smí být podle děje i svlečené. Program je nastavený tak, aby
+   nevytvářel sexuálně explicitní obrázky. Volbou potvrzujete, že obsah je určen jen dospělým
+   a že ho nebudete zpřístupňovat dětem.
+ • Ochrana dětí platí vždy a nejde vypnout: jakmile popis obrázku nebo vzhled postavy ukazuje
+   dítě nebo mladistvého, je nahota zakázaná i v režimu „Pro dospělé“. Tuto hranici neurčuje
+   program ani jeho autor – stanoví ji zákon (viz bod 4).
+
+
+4. Co říká zákon (stručný přehled pro Českou republiku)
+--------------------------------------------------------
+ • Pornografie zobrazující dítě nebo osobu, která se jeví jako dítě (§ 192 trestního zákoníku):
+   trestné je už přechovávání, přísněji výroba a šíření – a to i u kreslených a počítačem / AI
+   vytvořených děl.
+ • Šíření pornografie (§ 191): trestné je zejména nabízení nebo zpřístupnění pornografie dětem
+   a šíření děl s násilím nebo se zvířaty.
+ • Skuteční lidé: použití podoby, jména nebo hlasu skutečné osoby bez souhlasu může porušit
+   ochranu osobnosti (§ 81 a násl. občanského zákoníku), naplnit pomluvu (§ 184 trestního
+   zákoníku) nebo porušit GDPR. Sexuální „deepfake“ obrázky skutečných osob bez souhlasu jsou podle
+   směrnice EU 2024/1385 trestné (do českého práva do roku 2027).
+ • Autorská práva: překlad, audiokniha, komiks nebo film z cizí knihy je zpracování díla –
+   ke zveřejnění nebo prodeji potřebujete svolení držitele práv. Pro vlastní potřebu to obvykle
+   nevadí.
+ • Vlastní hlas: klon cizího hlasu používejte jen se souhlasem jeho majitele.
+ • Obsah vytvořený umělou inteligencí doporučujeme při zveřejnění označit jako vytvořený AI
+   (požadavky nařízení EU o umělé inteligenci – AI Act).
+
+Při pochybnostech, zvlášť před zveřejněním nebo prodejem, se poraďte s právníkem.
+
+
+5. Klíče a soukromí
+-------------------
+Klíče k online službám zadáváte sami; program je ukládá šifrovaně (Windows DPAPI) a posílá je jen
+příslušné službě. Program neodesílá autorovi žádná data o vás ani o vašem obsahu; při kontrole
+nové verze se jen připojí na GitHub.
+
+
+6. Programy třetích stran
+-------------------------
+Instalátor obsahuje programy a data třetích stran (slovník, OCR, offline překlad ap.). Instalací
+souhlasíte i s jejich licencemi – jsou v souboru THIRD_PARTY.txt v instalační složce programu.
+Součásti stahované později (Stable Diffusion, modely, hlasy) mají licence uvedené u nich.

@@ -604,6 +604,9 @@ class AiDraw:
         key = self.audience.currentData()
         if key == iai.audience(proj):
             return
+        if key == "adults" and not self._adult_terms_ok():
+            self._show_looks()  # nesouhlas = zůstane „Pro všechny“
+            return
         if key == "all":
             proj.pop("audience", None)
         else:
@@ -612,6 +615,29 @@ class AiDraw:
         if ed is not None:
             ed.mark_changed()
         self._looks_to_others()
+
+    ADULT_TERMS = 1  # verze podmínek v LICENCE.txt
+
+    def _adult_terms_ok(self) -> bool:
+        """„Pro dospělé“: autor potvrdí, že za obsah odpovídá on (jednou; znovu jen po změně podmínek)."""
+        cfg = self.win.cfg
+        if cfg.get("adult_terms") == self.ADULT_TERMS:
+            return True
+        msg = tr(
+            "Obrázky pro dospělé – odpovědnost autora\n\n"
+            "• Dospělé postavy smí být podle děje i svlečené; sexuálně explicitní obrázky program nevytváří.\n"
+            "• Za obsah, který vytvoříte a komukoli zpřístupníte, odpovídáte vy – i za jeho právní důsledky. "
+            "Obsah pro dospělé nezpřístupňujte dětem (§ 191 trestního zákoníku).\n"
+            "• Děti a mladiství jsou vždy oblečení – to nejde vypnout. Pornografie zobrazující dítě nebo osobu, "
+            "která se jako dítě jeví, je trestná i jako kresba nebo obrázek od AI (§ 192).\n"
+            "• Skutečné osoby jen s jejich souhlasem (ochrana osobnosti, deepfake).\n\n"
+            "Celé podmínky jsou v souboru LICENCE.txt ve složce programu a v Nápovědě → O programu.\n\n"
+            "Souhlasíte a přepnout na „Pro dospělé“?")
+        if QtWidgets.QMessageBox.question(self, tr("Pro dospělé"), msg) != QtWidgets.QMessageBox.Yes:
+            return False
+        cfg["adult_terms"] = self.ADULT_TERMS
+        self.win.save_cfg()
+        return True
 
     def _looks_edited(self):
         proj = self.project

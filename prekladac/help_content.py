@@ -193,6 +193,22 @@ a <b>záloha nastavení</b> pro nový počítač.</li>
 <li><b>Vzhled</b> – skiny (vlastní vzhled programu, jdou doinstalovat jako soubor .skin).</li>
 </ul>
 
+<h3>📜 Licence a odpovědnost za obsah</h3>
+<ul>
+<li>Program je zdarma a poskytuje se „tak, jak je“, bez záruky. Celé podmínky jsou v souboru
+<b>LICENCE.txt</b> ve složce programu (potvrzují se při instalaci); licence přibalených programů v THIRD_PARTY.txt.</li>
+<li><b>Za obsah odpovídá jeho autor</b> – vy: co programem vytvoříte a komu ho zpřístupníte, i s právními
+důsledky. Autor programu obsah nevidí ani nešíří. Online služby (Claude, Gemini, DeepL…) mají vlastní podmínky
+a filtry; programy v počítači (Stable Diffusion, Ollama) žádné.</li>
+<li><b>Obrázky „Pro dospělé“</b> (karta 👤 Postavy) se zapnou až po souhlasu: dospělé postavy smí být podle děje
+i svlečené, sexuálně explicitní obrázky program nevytváří, obsah pro dospělé nepatří dětem (§ 191 TZ).
+<b>Děti a mladiství jsou vždy oblečení</b> – pornografie s dítětem nebo osobou, která se jako dítě jeví, je
+trestná i jako kresba nebo obrázek od AI (§ 192 TZ).</li>
+<li>Skutečné osoby (podoba, jméno, hlas) jen s jejich souhlasem; překlad, audiokniha, komiks či film z cizí knihy
+potřebuje ke zveřejnění svolení držitele práv; obsah od AI je dobré při zveřejnění označit (AI Act).
+Při pochybnostech se poraďte s právníkem.</li>
+</ul>
+
 <h3>💡 Tipy</h3>
 <ul>
 <li>Na celé knihy je nejspolehlivější Google Cloud, DeepL Free nebo Gemini; Google zdarma může při velkém
