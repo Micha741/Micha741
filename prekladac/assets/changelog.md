@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.275 (18. 12. 2026)**
 - 📜 Licenční podmínky, verze 2: nové body 7 a 8 – licence modelů pro kreslení (SD-Turbo, FLUX.1 schnell, FLUX.1 Kontext jen nekomerčně, Gemini) a co z nich plyne pro prodej programu a prodej nakresleného obsahu; shrnutí i v Nápovědě → O programu, licence modelů doplněné v THIRD_PARTY.txt.
 
 **1.0.273 (18. 12. 2026)**
