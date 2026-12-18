@@ -1,6 +1,6 @@
 ﻿Překladač knih a dokumentů – licenční podmínky a odpovědnost za obsah
 =====================================================================
-Verze podmínek: 1 (prosinec 2026)
+Verze podmínek: 2 (prosinec 2026)
 
 Instalací nebo používáním programu souhlasíte s těmito podmínkami. Pokud nesouhlasíte, program
 neinstalujte a nepoužívejte. Text je srozumitelné shrnutí, nikoli právní rada.
@@ -75,3 +75,46 @@ nové verze se jen připojí na GitHub.
 Instalátor obsahuje programy a data třetích stran (slovník, OCR, offline překlad ap.). Instalací
 souhlasíte i s jejich licencemi – jsou v souboru THIRD_PARTY.txt v instalační složce programu.
 Součásti stahované později (Stable Diffusion, modely, hlasy) mají licence uvedené u nich.
+
+
+7. Licence modelů pro kreslení obrázků (stahují se zvlášť, až na vaši žádost)
+------------------------------------------------------------------------------
+Modely nejsou součástí programu – každý uživatel si je stahuje sám přímo od jejich autorů a sám přijímá
+jejich licenci. Co z nich plyne (stručně, ke dni vydání těchto podmínek):
+
+ • SD-Turbo (Stability AI Community License): zdarma pro nekomerční použití i pro komerční použití,
+   pokud váš roční obrat (i nepřímo) nepřesáhne 1 milion USD; při komerčním použití je třeba se
+   zaregistrovat u Stability AI (stability.ai/community-license). Obrázky jsou vaše.
+ • FLUX.1 schnell (Apache License 2.0): zdarma i komerčně, obrázky jsou vaše.
+ • FLUX.1 Kontext dev (FLUX.1 [dev] Non-Commercial License v1.1.1, Black Forest Labs) – kreslí podle
+   karet postav a míst:
+     – model smíte používat jen nekomerčně: osobní potřeba, studium, zábava, koníček, testování;
+     – nakreslené obrázky jsou vaše a licence je dovoluje použít i komerčně (bod 2d), ALE používat
+       model při činnosti, která přináší příjem (i nepřímo), v podnikání nebo v práci, za nekomerční
+       použití nepovažuje (bod 1c) – kreslit jím obsah určený k prodeji je proto šedá zóna a podle
+       opatrného výkladu porušení licence; pro komerční použití nabízí Black Forest Labs placenou
+       licenci (www.bfl.ai);
+     – obrázky musíte před zveřejněním nebo předáním zkontrolovat, zda nejsou nezákonné, a označit
+       je jako vytvořené AI, kde to vyžaduje zákon (bod 2e);
+     – zakázáno je mimo jiné vytvářet obsah se zneužitím dětí, intimní obrázky skutečných lidí bez
+       souhlasu a obsah porušující práva třetích osob (bod 4); model nesmíte dál šířit za úplatu;
+     – za obrázky odpovídáte vy, při porušení licence musíte Black Forest Labs odškodnit (bod 7).
+ • Gemini (Google): řídí se podmínkami Google (Gemini API Additional Terms of Service) – Google si
+   k vytvořeným obrázkům nenárokuje práva a komerční použití obecně nezakazuje; podmínky (např. pro
+   bezplatný a placený přístup) si před prodejem ověřte. Google má vlastní filtry obsahu.
+ • Plná znění licencí jsou na stránkách modelů (odkazy v souboru THIRD_PARTY.txt). Licence se mohou
+   měnit – platí znění, které jste přijali při stažení.
+
+
+8. Prodej programu a prodej obsahu
+----------------------------------
+ • Program jako takový licence modelů neomezují – modely neobsahuje ani nešíří; uživatel si je stahuje
+   sám. Kdo program dál šíří nebo prodává, nesmí modely přibalit (FLUX.1 Kontext dev se za úplatu šířit
+   nesmí) ani s nimi kreslit pro jiné jako placenou službu, a musí dodržet licence přibalených
+   součástí (THIRD_PARTY.txt – mimo jiné GPL u slovníku a LGPL u knihoven Qt a lameenc: přiložit
+   licenci, zpřístupnit zdrojový kód těchto součástí a u LGPL umožnit jejich výměnu za jinou verzi).
+ • Obsah na prodej (komiks, ilustrace, film) kreslete modelem, jehož licence komerční použití
+   dovoluje – FLUX.1 schnell, SD-Turbo (do obratu 1 mil. USD, s registrací) nebo Gemini – nebo si
+   pořiďte komerční licenci FLUX.1 Kontext u Black Forest Labs. Za dodržení licence modelu odpovídá
+   ten, kdo s ním kreslí.
+ • Před prodejem programu nebo obsahu doporučujeme poradit se s právníkem.
