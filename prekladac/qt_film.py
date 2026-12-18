@@ -158,7 +158,7 @@ class AiDraw:
         self.looks_edit.textChanged.connect(self._looks_edited)
         self.b_looks_ai = QtWidgets.QPushButton(tr("🤖 Z knihy"))
         self.b_looks_ai.setToolTip(tr("AI (zvolená u „popis píše“) přečte knihu a určí přesný vzhled každé postavy "
-                                      "(věk, postava, vlasy, oči, oblečení) – nahradí ten současný"))
+                                      "(věk, postava, vlasy, oči, oblečení) a místa děje – nahradí ty současné"))
         self.b_looks_ai.clicked.connect(self.looks_from_book)
         self.audience = QtWidgets.QComboBox()
         for key, text in iai.AUDIENCES.items():
@@ -167,6 +167,24 @@ class AiDraw:
                                     "Pro dospělé = dospělé postavy smí být podle scény i svlečené (ne sexuálně "
                                     "explicitní). Děti a mladiství jsou vždy oblečení."))
         self.audience.currentIndexChanged.connect(self._audience_changed)
+        lab_p = QtWidgets.QLabel(tr("🏠 Místa:"))
+        lab_p.setToolTip(tr("Místa, kde se děj opakuje (pokoj, dům, ulice…) – v popisu obrázku stačí {Místo} nebo "
+                            "{Místo: pohled od dveří, večer} a program vloží vždy stejný vzhled místa. Jedno místo "
+                            "na řádek: Název: popis anglicky."))
+        self.places_edit = QtWidgets.QPlainTextEdit()
+        self.places_edit.setPlaceholderText(tr("Název: popis místa (anglicky) – určí ho AI spolu se vzhledem postav"))
+        self.places_edit.setFixedHeight(58)
+        self.places_edit.setMinimumWidth(360)
+        self.places_edit.setToolTip(lab_p.toolTip())
+        self.places_edit.textChanged.connect(self._places_edited)
+        self.b_refs = QtWidgets.QPushButton(tr("🖼 Karty postav a míst…"))
+        self.b_refs.setToolTip(tr("Postava se nakreslí jednou (zepředu, z boku, zezadu) a místo jednou (prázdné). "
+                                  "Obrázky se pak kreslí podle těchto karet – postava i místnost zůstanou stejné, mění "
+                                  "se jen postoj a úhel pohledu. Umí Gemini a FLUX.1 Kontext."))
+        self.b_refs.clicked.connect(self.open_refs)
+        self.b_refs2 = QtWidgets.QPushButton(self.b_refs.text())
+        self.b_refs2.setToolTip(self.b_refs.toolTip())
+        self.b_refs2.clicked.connect(self.open_refs)
         self._engine_changed()
         draw_tab = rb.row(
             rb.group(tr("Kreslí"), [tr("🖌 Kreslit AI:"), self.draw_engine, self.b_model],
@@ -181,8 +199,11 @@ class AiDraw:
         looks_tab = rb.row(
             rb.group(tr("Vzhled postav (stejný na všech obrázcích)"), [lab_l, self.looks_edit],
                      [None, self.b_looks_ai]),
-            rb.group(tr("Pro koho"), [self.audience]))
-        return [(tr("🖌 Kreslení AI"), draw_tab), (tr("🌍 Prostředí"), setting_tab), (tr("👤 Postavy"), looks_tab)]
+            rb.group(tr("Pro koho"), [self.audience], [self.b_refs]))
+        places_tab = rb.row(
+            rb.group(tr("Místa děje (stejná na všech obrázcích)"), [lab_p, self.places_edit], [None, self.b_refs2]))
+        return [(tr("🖌 Kreslení AI"), draw_tab), (tr("🌍 Prostředí"), setting_tab), (tr("👤 Postavy"), looks_tab),
+                (tr("🏠 Místa"), places_tab)]
 
     def _enable(self, on: bool):
         """Bez knihy jde jen otevřít knihu – pracovní plocha a karty pro knihu jsou šedé."""
@@ -263,6 +284,12 @@ class AiDraw:
             a_file = menu.addAction(tr("📂 Vybrat soubor modelu…"))
             a_flux = menu.addAction(tr("⚡ FLUX.1 schnell (kvalitnější, pomalejší, asi 12 GB)"))
             a_flux.setEnabled(cfg.get("sd_model") != iai.FLUX_KEY)
+            a_kontext = menu.addAction(tr("🖼 FLUX.1 Kontext – kreslí podle karet postav a míst (asi 7 GB navíc)"))
+            a_kontext.setToolTip(tr("Postava i místo zůstanou podle 🖼 karet stejné, mění se postoj a úhel pohledu. "
+                                    "Pomalejší (asi 1–3 minuty na obrázek). Licence FLUX.1 [dev] Non-Commercial – "
+                                    "jen pro nekomerční použití."))
+            a_kontext.setEnabled(cfg.get("sd_model") != iai.KONTEXT_KEY)
+            menu.setToolTipsVisible(True)
             a_def = menu.addAction(tr("↺ Výchozí sd-turbo (rychlý)"))
             a_def.setEnabled(bool(cfg.get("sd_model")))
             act = menu.exec(self.b_model.mapToGlobal(self.b_model.rect().bottomLeft()))
@@ -270,6 +297,8 @@ class AiDraw:
                 path = ""
             elif act is a_flux:
                 path = iai.FLUX_KEY
+            elif act is a_kontext:
+                path = iai.KONTEXT_KEY
             elif act is a_file:
                 path, _f = QtWidgets.QFileDialog.getOpenFileName(
                     self, tr("Model Stable Diffusion"), str(Path(cfg.get("sd_model") or iai.sd_dir()).parent),
@@ -590,6 +619,12 @@ class AiDraw:
             edit.blockSignals(False)
         edit.setEnabled(bool(self.project))
         self.b_looks_ai.setEnabled(bool(self.project) and not self.busy)
+        text = iai.places_text(self.project) if self.project else ""
+        if self.places_edit.toPlainText().strip() != text:
+            self.places_edit.blockSignals(True)
+            self.places_edit.setPlainText(text)
+            self.places_edit.blockSignals(False)
+        self.places_edit.setEnabled(bool(self.project))
         i = self.audience.findData(iai.audience(self.project))
         if self.audience.currentIndex() != i:
             self.audience.blockSignals(True)
@@ -649,6 +684,72 @@ class AiDraw:
             ed.mark_changed()
         self._looks_to_others()
 
+    def _places_edited(self):
+        proj = self.project
+        if not proj:
+            return
+        proj["places"] = iai.parse_places(self.places_edit.toPlainText())
+        ed = getattr(self, "ed", None)
+        if ed is not None:
+            ed.mark_changed()
+        self._looks_to_others()
+
+    # ------------------------------------------------------------ 🖼 karty postav a míst
+    def open_refs(self):
+        if not self.project:
+            return
+        dlg = getattr(self, "_refs_dlg", None)
+        if dlg is None or dlg.project is not self.project:
+            dlg = self._refs_dlg = RefsDialog(self)
+        dlg.fill()
+        dlg.show()
+        dlg.raise_()
+
+    def draw_ref(self, kind: str, name: str, done_cb=None, edit: str = ""):
+        """🎨 Nakreslí kartu postavy (zepředu, z boku, zezadu) nebo místa – zvoleným způsobem kreslení.
+        edit = ✏ úprava hotové karty podle pokynu (jiné oblečení…); umí Gemini a FLUX.1 Kontext."""
+        proj = self.project
+        if self.busy or not proj:
+            return False
+        engine, style = self.draw_engine.currentData(), self.style.currentText()
+        cfg = self.win.cfg
+        old = iai.ref_images(proj, [(kind, name)]) if edit else []
+        if edit and not iai.can_use_refs(engine, cfg):
+            QtWidgets.QMessageBox.information(self, tr("Upravit kartu"), tr(
+                "Upravit hotový obrázek umí jen Gemini a FLUX.1 Kontext – přepněte „Kreslit AI“ na Gemini, nebo "
+                "🧩 Model… → FLUX.1 Kontext. Kartu můžete také 💾 uložit, upravit v jiném programu a vložit zpět "
+                "přes 📄 Ze souboru."))
+            return False
+        if not self._confirm_downloads(engine):
+            return False
+        prompt = iai.ref_edit_prompt(edit, kind) if edit else iai.ref_prompt(kind, name, proj, style)
+        self._busy(True)
+        self.append((tr("✏ Upravuji kartu {}…") if edit else tr("🖼 Kreslím kartu {}…")).format(name))
+        self.append("   " + prompt)
+
+        def work():
+            dcfg = {**cfg, "sd_negative": iai.sd_negative(prompt, proj)} if engine in iai.SD_ASSET else dict(cfg)
+            if old:
+                dcfg.update(refs=old, refs_edit=True)
+            return iai.draw(prompt, engine, dcfg, self.append, self.cancel)
+
+        def done(res, err):
+            self._busy(False)
+            if err:
+                self.append("✗ " + str(err))
+            elif proj is self.project:
+                data, ext = res
+                iai.set_ref(proj, kind, name, book_images.add_image(proj, data, ext))
+                ed = getattr(self, "ed", None)
+                if ed is not None:
+                    ed.mark_changed()
+                self.append(tr("✓ Karta {} je hotová.").format(name))
+            if done_cb:
+                done_cb(err)
+
+        run_bg(work, done, owner=self)
+        return True
+
     def _looks_to_others(self):
         for p in (getattr(getattr(self.win, "media_page", None), n, None) for n in ("film", "comic")):
             if p is not None and p is not self and getattr(p, "project", None) is self.project:
@@ -687,13 +788,17 @@ class AiDraw:
             if err:
                 self.append("✗ " + str(err))
                 return
-            proj["looks"] = res
+            proj["looks"], pl = res
+            if pl:
+                proj["places"] = pl
             for line in iai.looks_text(proj).splitlines():
                 self.append(f"   👤 {line}")
+            for line in iai.places_text(proj).splitlines():
+                self.append(f"   🏠 {line}")
             self.append(tr("✓ Vzhled postav je určený – na kartě 👤 Postavy ho můžete upravit."))
             self._looks_written(proj)
 
-        run_bg(lambda: iai.write_looks(complete, proj), done, owner=self)
+        run_bg(lambda: iai.write_cast(complete, proj), done, owner=self)
 
     def _set_prompt_edit(self, k: int):
         self._show_setting()
@@ -902,7 +1007,10 @@ class AiDraw:
         if not iai.sd_exe(engine):
             need.append(tr("program Stable Diffusion (asi 20–30 MB)"))
         if not iai.model_ready(self.win.cfg):
-            need.append(tr("model FLUX.1 schnell (asi 12 GB, jednou)") if self.win.cfg.get("sd_model") == iai.FLUX_KEY
+            key = self.win.cfg.get("sd_model")
+            need.append(tr("model FLUX.1 Kontext (asi 7 GB, s kodéry až 12 GB, jednou; licence jen pro nekomerční "
+                           "použití)") if key == iai.KONTEXT_KEY else
+                        tr("model FLUX.1 schnell (asi 12 GB, jednou)") if key == iai.FLUX_KEY
                         else tr("model SD-Turbo (několik GB, jednou)"))
         if not need:
             return True
@@ -1010,9 +1118,15 @@ class AiDraw:
                         self.append(tr("   ↪ kreslí {}").format(iai.ENGINES[cur][0]))
                     try:
                         final = iai.prepare_prompt(prompt, engine_now, cfg, proj, self.append)
-                        dcfg = cfg if engine_now not in iai.SD_ASSET else {
-                            **cfg, "sd_negative": iai.sd_negative(final, proj)}  # pro koho je kniha
+                        dcfg = dict(cfg)
+                        if engine_now in iai.SD_ASSET:
+                            dcfg["sd_negative"] = iai.sd_negative(final, proj)  # pro koho je kniha
+                        refs = iai.ref_images(proj, iai.ref_targets(prompt, texts[ci, k], proj))
+                        if refs:  # 🖼 karty postav a míst
+                            dcfg["refs"] = refs
                         data, ext = iai.draw(final, engine_now, dcfg, self.append, self.cancel)
+                        if dcfg.get("gemini_image_model"):
+                            cfg["gemini_image_model"] = dcfg["gemini_image_model"]
                         break
                     except iai.ImageError:
                         switched = getattr(self, "_engine_switch", False)
@@ -1060,6 +1174,181 @@ class AiDraw:
         if ai:
             upd["prompt_ai"] = True
         self._update_item(proj, ci, items, k, upd, () if ai else ("prompt_ai",))
+
+
+class RefsDialog(QtWidgets.QDialog):
+    """🖼 Karty postav a míst: jednou nakreslená postava (zepředu, z boku, zezadu) a prázdné místo. Obrázky komiksu
+    a filmu se pak kreslí podle nich (Gemini, FLUX.1 Kontext) – postava i místo zůstanou stejné."""
+
+    ICON = QtCore.QSize(192, 108)
+
+    def __init__(self, page):
+        super().__init__(page)
+        self.page, self.project = page, page.project
+        self.setWindowTitle(tr("🖼 Karty postav a míst"))
+        self.resize(640, 520)
+        lay = QtWidgets.QVBoxLayout(self)
+        info = QtWidgets.QLabel(tr(
+            "Každá postava se nakreslí jednou – zepředu, z boku a zezadu – a každé místo jednou, prázdné. Když se "
+            "karta líbí, nechte ji; když ne, nakreslete ji znovu nebo vložte vlastní obrázek. Obrázky se pak kreslí "
+            "podle karet: postava i místnost zůstanou stejné, mění se postoj a úhel pohledu. Kreslit podle karet umí "
+            "Gemini a FLUX.1 Kontext (🧩 Model…); ostatní modely karty přeskočí."))
+        info.setWordWrap(True)
+        lay.addWidget(info)
+        self.list = QtWidgets.QListWidget()
+        self.list.setIconSize(self.ICON)
+        self.list.itemSelectionChanged.connect(self._buttons)
+        lay.addWidget(self.list, 1)
+        row = QtWidgets.QHBoxLayout()
+        self.b_draw = QtWidgets.QPushButton(tr("🎨 Nakreslit kartu"))
+        self.b_draw.clicked.connect(self.draw_selected)
+        self.b_missing = QtWidgets.QPushButton(tr("🎨 Nakreslit chybějící"))
+        self.b_missing.clicked.connect(self.draw_missing)
+        self.b_file = QtWidgets.QPushButton(tr("📄 Ze souboru…"))
+        self.b_file.clicked.connect(self.from_file)
+        self.b_del = QtWidgets.QPushButton(tr("🗑 Odebrat kartu"))
+        self.b_del.clicked.connect(self.remove)
+        self.b_edit = QtWidgets.QPushButton(tr("✏ Upravit kartu…"))
+        self.b_edit.setToolTip(tr("Napište, co na kartě změnit (např. „red winter coat instead of the dress“, "
+                                  "„short hair“) – AI upraví jen to, zbytek zůstane. Umí Gemini a FLUX.1 Kontext."))
+        self.b_edit.clicked.connect(self.edit)
+        self.b_save = QtWidgets.QPushButton(tr("💾 Uložit kartu…"))
+        self.b_save.setToolTip(tr("Uloží kartu jako obrázek – můžete ji upravit v jiném programu a vložit zpět "
+                                  "přes 📄 Ze souboru"))
+        self.b_save.clicked.connect(self.save)
+        for b in (self.b_draw, self.b_missing, self.b_edit):
+            row.addWidget(b)
+        row.addStretch(1)
+        row2 = QtWidgets.QHBoxLayout()
+        for b in (self.b_file, self.b_save, self.b_del):
+            row2.addWidget(b)
+        row2.addStretch(1)
+        b_close = QtWidgets.QPushButton(tr("Zavřít"))
+        b_close.clicked.connect(self.close)
+        row2.addWidget(b_close)
+        lay.addLayout(row)
+        lay.addLayout(row2)
+        self._queue: list[tuple[str, str]] = []
+
+    def entries(self) -> list[tuple[str, str]]:
+        return ([("char", k) for k in iai.looks(self.project)] + [("place", k) for k in iai.places(self.project)])
+
+    def fill(self):
+        cur = self.current()
+        self.list.clear()
+        for kind, name in self.entries():
+            img = iai.refs(self.project, kind).get(name)
+            data = book_images.get_image(self.project, img) if img else None
+            pm = QtGui.QPixmap()
+            if data:
+                pm.loadFromData(data)
+            icon = QtGui.QIcon(pm.scaled(self.ICON, Qt.KeepAspectRatio, Qt.SmoothTransformation)) if data else QtGui.QIcon()
+            it = QtWidgets.QListWidgetItem(icon, ("👤 " if kind == "char" else "🏠 ") + name + "\n"
+                                           + (tr("✓ karta je") if data else tr("karta zatím není")))
+            it.setData(Qt.UserRole, (kind, name))
+            self.list.addItem(it)
+            if (kind, name) == cur:
+                self.list.setCurrentItem(it)
+        if not self.list.count():
+            self.list.addItem(tr("Zatím nejsou žádné postavy ani místa – určí je AI na začátku scénáře / popisů "
+                                 "obrázků, nebo karta 👤 Postavy → 🤖 Z knihy."))
+        self._buttons()
+
+    def current(self):
+        it = self.list.currentItem()
+        return it.data(Qt.UserRole) if it is not None else None
+
+    def _buttons(self):
+        busy, cur = self.page.busy, self.current()
+        self.b_draw.setEnabled(not busy and cur is not None)
+        self.b_missing.setEnabled(not busy and any(not iai.refs(self.project, k).get(n) for k, n in self.entries()))
+        self.b_file.setEnabled(not busy and cur is not None)
+        have = cur is not None and bool(iai.refs(self.project, cur[0]).get(cur[1]))
+        self.b_del.setEnabled(not busy and have)
+        self.b_edit.setEnabled(not busy and have)
+        self.b_save.setEnabled(have)
+
+    def _run(self):
+        if not self._queue:
+            self.fill()
+            return
+        kind, name = self._queue.pop(0)
+
+        def done(err):
+            if err:
+                self._queue.clear()
+            self._run()
+
+        if not self.page.draw_ref(kind, name, done):
+            self._queue.clear()
+        self.fill()
+
+    def draw_selected(self):
+        cur = self.current()
+        if cur:
+            self._queue = [cur]
+            self._run()
+
+    def draw_missing(self):
+        self._queue = [(k, n) for k, n in self.entries() if not iai.refs(self.project, k).get(n)]
+        self._run()
+
+    def edit(self, text: str | None = None):
+        cur = self.current()
+        if not cur:
+            return
+        if text is None:
+            text, ok = QtWidgets.QInputDialog.getText(
+                self, tr("✏ Upravit kartu"), tr("Co na kartě {} změnit? (nejlépe anglicky, např. „red winter coat "
+                                                "instead of the dress“)").format(cur[1]))
+            if not ok:
+                return
+        if text.strip():
+            self.page.draw_ref(cur[0], cur[1], lambda _err: self.fill(), edit=text.strip())
+            self.fill()
+
+    def save(self):
+        cur = self.current()
+        img = iai.refs(self.project, cur[0]).get(cur[1]) if cur else None
+        data = book_images.get_image(self.project, img) if img else None
+        if not data:
+            return None
+        ext = Path(img).suffix or ".jpg"
+        f, _ = QtWidgets.QFileDialog.getSaveFileName(
+            self, tr("Uložit kartu"), str(Path(self.page.win.cfg.get("last_dir", "")) / f"karta {cur[1]}{ext}"),
+            tr("Obrázek (*{})").format(ext))
+        if not f:
+            return None
+        Path(f).write_bytes(data)
+        return Path(f)
+
+    def from_file(self):
+        cur = self.current()
+        if not cur:
+            return
+        f, _ = QtWidgets.QFileDialog.getOpenFileName(self, tr("Karta"), self.page.win.cfg.get("last_dir", ""),
+                                                     tr("Obrázky (*.png *.jpg *.jpeg *.webp *.bmp)"))
+        if not f:
+            return
+        try:
+            data, ext = book_images.shrink(Path(f).read_bytes())
+        except Exception as e:  # noqa: BLE001
+            QtWidgets.QMessageBox.warning(self, tr("Karta"), tr("Obrázek nejde načíst: {}").format(e))
+            return
+        iai.set_ref(self.project, cur[0], cur[1], book_images.add_image(self.project, data, ext))
+        self._changed()
+
+    def remove(self):
+        cur = self.current()
+        if cur:
+            iai.set_ref(self.project, cur[0], cur[1], None)
+            self._changed()
+
+    def _changed(self):
+        ed = getattr(self.page, "ed", None)
+        if ed is not None:
+            ed.mark_changed()
+        self.fill()
 
 
 class ItemEditMixin:

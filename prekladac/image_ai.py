@@ -12,6 +12,7 @@ Diffusion anglicky; Gemini kreslí rovnou podle českého textu scény.
 from __future__ import annotations
 
 import base64
+import io
 import json
 import os
 import random
@@ -79,6 +80,8 @@ def model_path(cfg: dict | None = None) -> Path:
     own = (cfg or {}).get("sd_model")
     if own == FLUX_KEY:
         return flux_dir() / FLUX_FILES["model"][0]
+    if own == KONTEXT_KEY:
+        return flux_dir() / KONTEXT_FILE[0]
     return Path(own) if own else sd_dir() / "models" / MODEL_NAME
 
 
@@ -104,6 +107,13 @@ FLUX_FILES = {  # role → (soubor, adresa nebo n-tice záložních adres, popis
               "textový kodér T5-XXL (asi 4,9 GB)"),
 }
 FLUX_SIZE = (896, 512)
+# FLUX.1 Kontext dev (Black Forest Labs, licence FLUX.1 [dev] Non-Commercial): kreslí podle referenčního obrázku –
+# 🖼 karty postav a míst; kodéry a dekodér sdílí s FLUX.1 schnell, stáhne se jen model
+KONTEXT_KEY = "flux-kontext"
+KONTEXT_FILE = ("flux1-kontext-dev-Q4_K_M.gguf",
+                "https://huggingface.co/QuantStack/FLUX.1-Kontext-dev-GGUF/resolve/main/flux1-kontext-dev-Q4_K_M.gguf",
+                "model FLUX.1 Kontext dev (asi 6,9 GB)")
+KONTEXT_STEPS = 20
 # úsporný textový kodér (GGUF Q4_0, asi 2,8 GB místo 4,9 GB v paměti počítače) – pro počítače s méně než 16 GB
 # paměti, kde se plný kodér spolu s Windows nevejde a počítač se zasekne
 FLUX_T5_LITE = ("t5xxl-Q4_0.gguf",
@@ -198,6 +208,8 @@ def flux_lite(cfg: dict | None = None) -> bool:
 
 def flux_files(cfg: dict | None = None) -> dict:
     files = dict(FLUX_FILES)
+    if (cfg or {}).get("sd_model") == KONTEXT_KEY:
+        files["model"] = KONTEXT_FILE
     if flux_lite(cfg):
         files["t5xxl"] = FLUX_T5_LITE
     return files
@@ -262,6 +274,8 @@ def model_label(cfg: dict | None = None) -> str:
     own = (cfg or {}).get("sd_model")
     if own == FLUX_KEY:
         return "FLUX.1 schnell (kvalitnější, pomalejší)"
+    if own == KONTEXT_KEY:
+        return "FLUX.1 Kontext (kreslí podle karet postav a míst, nekomerční licence)"
     return Path(own).name if own else "sd-turbo (výchozí, rychlý)"
 
 
@@ -384,7 +398,7 @@ def ensure_sd(engine: str, cfg: dict | None, log=print, cancel=None) -> tuple[Pa
     exe = sd_exe(engine) or download_sd(engine, log)
     model = model_path(cfg)
     if is_flux(model):
-        builtin = (cfg or {}).get("sd_model") == FLUX_KEY
+        builtin = (cfg or {}).get("sd_model") in (FLUX_KEY, KONTEXT_KEY)
         for role, (name, url, what) in flux_files(cfg).items():
             dst = model if role == "model" else flux_parts(model, cfg)[role]
             if dst.is_file():
@@ -421,11 +435,14 @@ def sd_command(exe: Path, model: Path, prompt: str, out: Path, engine: str, seed
     if is_flux(model):
         parts = flux_parts(model, cfg)
         size = size or FLUX_SIZE
-        dev = "dev" in model.name.lower()  # FLUX.1 dev potřebuje víc kroků než schnell
+        dev = "dev" in model.name.lower()  # FLUX.1 dev / Kontext potřebuje víc kroků než schnell
+        steps = KONTEXT_STEPS if is_kontext(model) else 20 if dev else 4
         cmd = [str(exe), "--diffusion-model", str(model), "--vae", str(parts["vae"]), "--clip_l",
                str(parts["clip_l"]), "--t5xxl", str(parts["t5xxl"]), "-p", prompt, "-W", str(size[0]),
-               "-H", str(size[1]), "--steps", "20" if dev else "4", "--cfg-scale", "1.0", "--sampling-method",
+               "-H", str(size[1]), "--steps", str(steps), "--cfg-scale", "1.0", "--sampling-method",
                "euler", "--clip-on-cpu", "--vae-tiling", "-s", str(seed), "-o", str(out)]
+        if is_kontext(model) and (cfg or {}).get("ref_path"):
+            cmd += ["-r", str(cfg["ref_path"])]  # 🖼 karty postav a míst (jeden obrázek vedle sebe)
         if engine == "sd-cpu":
             cmd += ["-t", str(max(1, (os.cpu_count() or 2) - 1))]
         return cmd
@@ -532,6 +549,16 @@ def _sd_generate(exe: Path, model: Path, prompt: str, engine: str, log, cancel, 
         "" if engine == "sd-gpu" else ", na procesoru i několik minut"))
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "obrazek.png"
+        imgs = (cfg or {}).get("refs") or []
+        if imgs and is_kontext(model):
+            ref = Path(tmp) / "karty.png"
+            ref.write_bytes(stitch_refs([d for *_x, d in imgs]))
+            cfg = {**cfg, "ref_path": str(ref)}
+            log("   🖼 kreslím podle karet: " + ", ".join(n for _k, n, _d in imgs))
+            if not cfg.get("refs_edit"):
+                prompt = kontext_prompt(prompt, imgs)
+        elif imgs:
+            log("   ℹ karty postav a míst umí jen FLUX.1 Kontext (🧩 Model…) a Gemini – kreslím podle popisu")
         cmd = sd_command(exe, model, prompt, out, engine, seed, cfg=cfg)
         proc = subprocess.Popen(cmd, cwd=str(exe.parent), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 creationflags=_NO_WINDOW)
@@ -632,7 +659,12 @@ def _gemini_other_model(url: str, body: dict, key: str, model: str, err, log) ->
     raise ImageError(str(err)) from err
 
 
-def gemini_generate(prompt: str, key: str, model: str = "", aspect: str = "16:9", log=None) -> tuple[bytes, str]:
+def _mime(data: bytes) -> str:
+    return "image/png" if data[:8] == b"\x89PNG\r\n\x1a\n" else "image/webp" if data[8:12] == b"WEBP" else "image/jpeg"
+
+
+def gemini_generate(prompt: str, key: str, model: str = "", aspect: str = "16:9", log=None,
+                    images: list[bytes] | None = None) -> tuple[bytes, str]:
     """Nakreslí obrázek modelem Gemini; vrátí (data, použitý model). Vyřazený model nahradí dostupným,
     přetížený (HTTP 503…) zkusí nahradit jiným kreslicím modelem Gemini."""
     from free_engines import EngineError, gemini_overloaded, http_json
@@ -640,7 +672,9 @@ def gemini_generate(prompt: str, key: str, model: str = "", aspect: str = "16:9"
     if not key:
         raise ImageError("Gemini: chybí API klíč – Nastavení → Služby a klíče → Google Gemini.")
     model = model or GEMINI_IMAGE_MODEL
-    body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
+    parts = [{"inline_data": {"mime_type": _mime(d), "data": base64.b64encode(d).decode("ascii")}}
+             for d in images or []] + [{"text": prompt}]
+    body = {"contents": [{"role": "user", "parts": parts}],
             "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": {"aspectRatio": aspect}}}
     for attempt in range(2):
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
@@ -752,7 +786,10 @@ LOOK_WORDS = 30
 LOOKS_SCHEMA = {"type": "object", "properties": {"characters": {"type": "array", "items": {
     "type": "object", "properties": {"name": {"type": "string"}, "look": {"type": "string"},
                                      "clothes": {"type": "string"}},
-    "required": ["name", "look", "clothes"]}}}, "required": ["characters"]}
+    "required": ["name", "look", "clothes"]}},
+    "places": {"type": "array", "items": {"type": "object", "properties": {
+        "name": {"type": "string"}, "look": {"type": "string"}}, "required": ["name", "look"]}}},
+    "required": ["characters"]}
 LOOKS_SYSTEM = (
     "You are a character designer preparing a book for illustration. From the book text decide ONE fixed, exact "
     "look for every character that appears in it (main characters first, at most 12). The look is pasted into "
@@ -763,7 +800,11 @@ LOOKS_SYSTEM = (
     "the era, place and genre. English, comma separated visual phrases, no name, no story, at most "
     f"{LOOK_WORDS} words each, e.g. look \"a slim girl of about 12, freckled face, long red hair in two braids, "
     "green eyes\", clothes \"blue linen dress, brown leather boots\". Keep the names exactly as in the text (Czech "
-    "names with diacritics). Return JSON {\"characters\": [{\"name\": ..., \"look\": ..., \"clothes\": ...}]}.")
+    "names with diacritics). Also list the recurring PLACES where the story happens (at most 8 – a room, a house, a "
+    "street, a forest clearing…): \"name\" = short name in the language of the book, \"look\" = the fixed look of "
+    "the place – architecture, furniture, colours, materials, typical light – English, no people, at most "
+    f"{LOOK_WORDS} words. Return JSON {{\"characters\": [{{\"name\": ..., \"look\": ..., \"clothes\": ...}}], "
+    "\"places\": [{\"name\": ..., \"look\": ...}]}.")
 LOOKS_HINT = (
     "Characters with a FIXED LOOK (the program pastes their face, hair, age and body in): when one of them is in "
     "the picture, write their name in square brackets exactly as listed – [Marie] = in the usual clothes, "
@@ -793,6 +834,11 @@ def sd_negative(prompt: str, project: dict | None) -> str:
         return NEGATIVE
     return f"{SAFE_NEGATIVE}, {NEGATIVE}"
 LOOK_RE = re.compile(r"\[([^\[\]:|]{1,60})(?:[:|]([^\[\]]{0,200}))?\]")
+PLACE_RE = re.compile(r"\{([^{}:|]{1,60})(?:[:|]([^{}]{0,200}))?\}")
+PLACES_HINT = (
+    "Recurring PLACES with a FIXED LOOK: when the picture happens in one of them, write its name in curly braces "
+    "– {Kitchen} – or with the camera angle and what differs this time – {Kitchen: seen from the door, evening, "
+    "lamp light} – never describe the room itself; the program pastes its look in.")
 
 
 def _look_of(v) -> tuple[str, str]:
@@ -828,14 +874,36 @@ def parse_looks(text: str) -> dict[str, dict]:
     return out
 
 
+def places(project: dict | None) -> dict[str, dict]:
+    """🏠 Pevný vzhled míst děje: {název: {"look": popis místa anglicky}}."""
+    out = {}
+    for k, v in ((project or {}).get("places") or {}).items():
+        look = _look_of(v)[0]
+        if k.strip() and look:
+            out[k] = {"look": look}
+    return out
+
+
+def places_text(project: dict | None) -> str:
+    return "\n".join(f"{k}: {v['look']}" for k, v in places(project).items())
+
+
+def parse_places(text: str) -> dict[str, dict]:
+    return {k: {"look": " | ".join(p for p in (v["look"], v["clothes"]) if p)} for k, v in parse_looks(text).items()}
+
+
 def looks_prompt_part(project: dict | None) -> str:
-    """Část zadání pro AI, která píše popisy obrázků: seznam postav s pevným vzhledem + pravidlo [Jméno]."""
-    lk = looks(project)
-    if not lk:
-        return ""
-    dress = DRESS_ADULTS if audience(project) == "adults" else DRESS_ALL
-    return LOOKS_HINT + " " + dress + "\nFixed looks:\n" + "\n".join(
-        f"- [{k}]: {v['look']}" + (f"; usual clothes: {v['clothes']}" if v["clothes"] else "") for k, v in lk.items())
+    """Část zadání pro AI, která píše popisy obrázků: postavy a místa s pevným vzhledem + pravidla [Jméno], {Místo}."""
+    lk, pl = looks(project), places(project)
+    out = []
+    if lk:
+        dress = DRESS_ADULTS if audience(project) == "adults" else DRESS_ALL
+        out.append(LOOKS_HINT + " " + dress + "\nFixed looks:\n" + "\n".join(
+            f"- [{k}]: {v['look']}" + (f"; usual clothes: {v['clothes']}" if v["clothes"] else "")
+            for k, v in lk.items()))
+    if pl:
+        out.append(PLACES_HINT + "\nFixed places:\n" + "\n".join(f"- {{{k}}}: {v['look']}" for k, v in pl.items()))
+    return "\n\n".join(out)
 
 
 def _norm(name: str) -> str:
@@ -844,18 +912,38 @@ def _norm(name: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", name.casefold()) if not unicodedata.combining(c)).strip()
 
 
+def _resolve(name: str, table: dict) -> str | None:
+    """Klíč tabulky (postavy / místa) podle jména – i bez háčků, velikosti písmen nebo jen křestní jméno."""
+    key = _norm(name)
+    if not key:
+        return None
+    for k in table:
+        if _norm(k) == key:
+            return k
+    for k in table:
+        if _norm(k).split(" ")[0] == key.split(" ")[0]:
+            return k
+    return None
+
+
 def apply_looks(prompt: str, project: dict | None) -> str:
     """[Jméno] v popisu obrázku → pevný vzhled postavy a obvyklé oblečení; [Jméno: oblečení] → vzhled a jiné
-    oblečení té scény. Neznámé jméno → jen bez závorek. Stačí i bez háčků nebo jen křestní jméno."""
-    lk = looks(project)
-    by = {_norm(k): v for k, v in lk.items()}
-    first: dict = {}
-    for k, v in lk.items():
-        first.setdefault(_norm(k).split(" ")[0], v)
+    oblečení té scény; {Místo} / {Místo: úhel pohledu} → pevný vzhled místa. Neznámé jméno → jen bez závorek.
+    Stačí i bez háčků nebo jen křestní jméno."""
+    lk, pl = looks(project), places(project)
+
+    def place(m):
+        k = _resolve(m.group(1), pl)
+        other = (m.group(2) or "").strip()
+        if not k:
+            return m.group(1).strip() + (f", {other}" if other else "")
+        return "(" + ", ".join(p for p in (pl[k]["look"], other) if p) + ")"
+
+    prompt = PLACE_RE.sub(place, prompt)
 
     def sub(m):
-        key = _norm(m.group(1))
-        v = by.get(key) or first.get(key.split(" ")[0] if key else "")
+        k = _resolve(m.group(1), lk)
+        v = lk[k] if k else None
         other = (m.group(2) or "").strip()
         if not v:
             return m.group(1).strip() + (f", {other}" if other else "")
@@ -874,7 +962,12 @@ def known_characters(project: dict) -> list[str]:
 
 
 def write_looks(complete, project: dict) -> dict[str, dict]:
-    """🤖 Pevný vzhled postav napsaný AI z textu knihy."""
+    """🤖 Pevný vzhled postav napsaný AI z textu knihy (jen postavy)."""
+    return write_cast(complete, project)[0]
+
+
+def write_cast(complete, project: dict) -> tuple[dict[str, dict], dict[str, dict]]:
+    """🤖 Pevný vzhled postav a míst děje napsaný AI z textu knihy: (postavy, místa)."""
     sample = setting_sample(project)
     if not sample.strip():
         raise ImageError("Kniha nemá žádný text, ze kterého by šlo postavy popsat.")
@@ -895,7 +988,12 @@ def write_looks(complete, project: dict) -> dict[str, dict]:
                          "clothes": " ".join(clothes.split()[:LOOK_WORDS + 10])}
     if not out:
         raise ImageError("AI nevrátila vzhled postav.")
-    return out
+    pl = {}
+    for c in res.get("places") or []:
+        name, look = (c.get("name") or "").strip(), (c.get("look") or "").strip().rstrip(".")
+        if name and look:
+            pl[name] = {"look": " ".join(look.split()[:LOOK_WORDS + 10])}
+    return out, pl
 
 
 def ensure_looks(complete, project: dict, log=print) -> bool:
@@ -905,25 +1003,159 @@ def ensure_looks(complete, project: dict, log=print) -> bool:
         return False
     log("👤 Nejdřív určuji pevný vzhled postav (aby vypadaly na všech obrázcích stejně)…")
     try:
-        project["looks"] = write_looks(complete, project)
+        project["looks"], pl = write_cast(complete, project)
+        if pl and "places" not in project:
+            project["places"] = pl
     except Exception as e:  # noqa: BLE001 – bez vzhledu se kreslí jako dřív
         log(f"   ⚠ vzhled postav se nepodařilo určit ({e}) – kreslím bez něj")
         return False
     for k, v in looks(project).items():
         log(f"   👤 {k}: {v['look']}" + (f" | {v['clothes']}" if v["clothes"] else ""))
+    for k, v in places(project).items():
+        log(f"   🏠 {k}: {v['look']}")
     return True
 
 
 def prepare_prompt(prompt: str, engine: str, cfg: dict | None, project: dict | None, log=print) -> str:
     """Před kreslením: [Jméno] → pevný vzhled postav. Pro Stable Diffusion se popis nejdřív přeloží (vzhled je
     anglicky a do překladače nejde)."""
-    if not LOOK_RE.search(prompt) or not looks(project):
+    if not ((LOOK_RE.search(prompt) and looks(project)) or (PLACE_RE.search(prompt) and places(project))):
         return prompt
     if engine in SD_ASSET:
         prompt = sd_prompt(prompt, log, cfg)
     out = apply_looks(prompt, project)
     log(f"   👤 {out}")
     return out
+
+
+# ------------------------------------------------------------------ 🖼 karty postav a míst (referenční obrázky)
+MAX_CHAR_REFS = 3
+
+
+def refs(project: dict | None, kind: str) -> dict[str, str]:
+    """Karty (referenční obrázky v knize): kind = "char" / "place" → {jméno: název obrázku v knize}."""
+    imgs = (project or {}).get("images") or {}
+    return {k: v for k, v in ((project or {}).get(f"{kind}_refs") or {}).items() if v in imgs}
+
+
+def set_ref(project: dict, kind: str, name: str, image: str | None) -> None:
+    store = project.setdefault(f"{kind}_refs", {})
+    if image:
+        store[name] = image
+    else:
+        store.pop(name, None)
+
+
+def _mentions(name: str, text: str) -> bool:
+    """Je postava / místo zmíněné v textu scény? Stačí začátek jména (česky „Marii“, „v kuchyni“)."""
+    words = re.findall(r"\w+", _norm(text))
+    first = _norm(name).split(" ")[0]
+    if len(first) < 3:
+        return False
+    stem = first[:-1] if len(first) >= 5 else first
+    return any(w.startswith(stem) for w in words)
+
+
+def ref_targets(prompt: str, scene_text: str, project: dict | None) -> list[tuple[str, str]]:
+    """Které karty patří k obrázku: [Jméno] a {Místo} v popisu, jinak jména zmíněná v textu scény.
+    Jen ty, které kartu (obrázek) mají – nejvýš 3 postavy a 1 místo."""
+    cr, pr = refs(project, "char"), refs(project, "place")
+    out: list[tuple[str, str]] = []
+    chars = [k for m in LOOK_RE.finditer(prompt) if (k := _resolve(m.group(1), cr))]
+    if not LOOK_RE.search(prompt):
+        chars = [k for k in cr if _mentions(k, scene_text)]
+    for k in dict.fromkeys(chars):
+        if len(out) < MAX_CHAR_REFS:
+            out.append(("char", k))
+    pls = [k for m in PLACE_RE.finditer(prompt) if (k := _resolve(m.group(1), pr))]
+    if not PLACE_RE.search(prompt):
+        pls = [k for k in pr if _mentions(k, scene_text)]
+    if pls:
+        out.append(("place", pls[0]))
+    return out
+
+
+def ref_images(project: dict | None, targets: list[tuple[str, str]]) -> list[tuple[str, str, bytes]]:
+    """[(druh, jméno, data obrázku)] pro kreslení podle karet."""
+    import book_images
+
+    out = []
+    for kind, name in targets:
+        data = book_images.get_image(project or {}, refs(project, kind).get(name, ""))
+        if data:
+            out.append((kind, name, data))
+    return out
+
+
+def ref_prompt(kind: str, name: str, project: dict | None, style: str) -> str:
+    """Zadání pro nakreslení karty: postava zepředu, z boku a zezadu na čistém pozadí / prázdné místo."""
+    if kind == "char":
+        v = looks(project).get(name) or {"look": name, "clothes": ""}
+        who = ", ".join(p for p in (v["look"], f"wearing {v['clothes']}" if v["clothes"] else "") if p)
+        return with_style(f"character reference sheet, the same person shown three times side by side: front view, "
+                          f"side view, back view, full body, standing, neutral pose, {who}, plain light grey "
+                          f"background, even soft light", style)
+    v = places(project).get(name) or {"look": name}
+    return with_style(f"{v['look']}, wide establishing shot of the empty place, no people, clear daylight", style)
+
+
+def ref_edit_prompt(instruction: str, kind: str) -> str:
+    """✏ Úprava hotové karty: změnit jen to, co čtenář napsal."""
+    keep = ("the same person, face, hair, body, the three views side by side and the plain background"
+            if kind == "char" else "the same place, layout, furniture and colours")
+    return f"Edit this image: {instruction.strip().rstrip('.')}. Keep everything else exactly as it is – {keep}."
+
+
+def can_use_refs(engine: str, cfg: dict | None) -> bool:
+    """Umí zvolený způsob kreslení kreslit podle karet (referenčních obrázků)?"""
+    return engine == "gemini" or (engine in SD_ASSET and is_kontext(model_path(cfg)))
+
+
+def is_kontext(path: Path) -> bool:
+    return "kontext" in path.name.lower()
+
+
+def gemini_refs_prompt(prompt: str, imgs: list[tuple[str, str, bytes]]) -> str:
+    """Zadání pro Gemini s kartami: co je který obrázek a co z něj převzít."""
+    lines = []
+    for i, (kind, name, _d) in enumerate(imgs, 1):
+        if kind == "char":
+            lines.append(f"Image {i}: character „{name}“ – keep exactly the same face, hair, body and usual clothes "
+                         "(unless the scene says other clothes); draw them in the pose and from the side the scene "
+                         "describes.")
+        else:
+            lines.append(f"Image {i}: place „{name}“ – keep the same room or place, furniture, colours and light, "
+                         "but seen from the camera angle the scene describes.")
+    return ("The attached images are reference cards for a book illustration.\n" + "\n".join(lines)
+            + "\nDraw ONE NEW picture of the scene below – do not copy the reference layout (no side-by-side views, "
+              "no grey background), no text or letters, landscape 16:9.\n\nScene:\n" + prompt)
+
+
+def kontext_prompt(prompt: str, imgs: list[tuple[str, str, bytes]]) -> str:
+    """Zadání pro FLUX Kontext: karty jsou vedle sebe v jednom obrázku zleva doprava."""
+    parts = [f"the {'person' if k == 'char' else 'place'} {n}" for k, n, _d in imgs]
+    return (f"Using the reference image (left to right: {', '.join(parts)}), draw a new full scene: {prompt}. Keep "
+            "every person exactly as in the reference – same face, hair, body and clothes unless said otherwise – "
+            "in a new pose; keep the place but from a new camera angle; one single picture, no side-by-side views.")
+
+
+def stitch_refs(imgs: list[bytes], height: int = 512) -> bytes:
+    """Karty vedle sebe do jednoho obrázku (FLUX Kontext bere jeden referenční obrázek)."""
+    from PIL import Image
+
+    ims = []
+    for data in imgs:
+        with Image.open(io.BytesIO(data)) as im:
+            im = im.convert("RGB")
+            ims.append(im.resize((max(1, round(im.width * height / im.height)), height)))
+    out = Image.new("RGB", (sum(i.width for i in ims), height), "white")
+    x = 0
+    for im in ims:
+        out.paste(im, (x, 0))
+        x += im.width
+    b = io.BytesIO()
+    out.save(b, "PNG")
+    return b.getvalue()
 
 
 def with_style(prompt: str, style: str) -> str:
@@ -1082,9 +1314,14 @@ def draw(prompt: str, engine: str, cfg: dict, log=print, cancel=None) -> tuple[b
     """Nakreslí obrázek zvolenou cestou a vrátí ho zmenšený pro knihu: (data, přípona)."""
     import book_images
 
+    imgs = cfg.get("refs") or []  # 🖼 karty postav a míst k tomuto obrázku
     if engine == "gemini":
         g = (cfg.get("engines") or {}).get("gemini") or {}
-        data, used = gemini_generate(prompt, g.get("api_key", ""), cfg.get("gemini_image_model", ""), log=log)
+        if imgs:
+            log("   🖼 kreslím podle karet: " + ", ".join(n for _k, n, _d in imgs))
+        text = gemini_refs_prompt(prompt, imgs) if imgs and not cfg.get("refs_edit") else prompt
+        data, used = gemini_generate(text, g.get("api_key", ""),
+                                     cfg.get("gemini_image_model", ""), log=log, images=[d for *_x, d in imgs])
         cfg["gemini_image_model"] = used
     elif engine in SD_ASSET:
         data = sd_generate(sd_prompt(prompt, log, cfg), engine, cfg, log, cancel)
