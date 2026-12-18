@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.271 (18. 12. 2026)**
 - 📜 Licenční podmínky a odpovědnost za obsah: nový soubor LICENCE.txt (potvrzuje se při instalaci, je i ve složce programu) a shrnutí v Nápovědě → O programu – program „tak, jak je“, za obsah odpovídá jeho autor, online služby mají vlastní podmínky, přehled zákonů (§ 191, § 192 TZ, ochrana osobnosti, autorská práva, AI Act). Přepnutí obrázků na „Pro dospělé“ chce jednou souhlas s odpovědností autora.
 
 **1.0.269 (17. 12. 2026)**
