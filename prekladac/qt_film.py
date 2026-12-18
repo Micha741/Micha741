@@ -150,8 +150,8 @@ class AiDraw:
                             "obvyklé oblečení). Oblečení i pohyb rukou a nohou se mění podle scény – "
                             "[Jméno: hooded cloak] = jiné oblečení v této scéně."))
         self.looks_edit = QtWidgets.QPlainTextEdit()
-        self.looks_edit.setPlaceholderText(tr("Jméno: postava | obvyklé oblečení (anglicky) – určí ho AI na začátku prvního "
-                                              "scénáře / popisů obrázků, nebo 🤖 Z knihy"))
+        self.looks_edit.setPlaceholderText(tr("Jméno: postava | obvyklé oblečení – napište sami (i česky), nebo 📖 Z osnovy, "
+                                              "🤖 Z knihy; AI ho jinak určí na začátku prvního scénáře"))
         self.looks_edit.setFixedHeight(58)
         self.looks_edit.setMinimumWidth(420)
         self.looks_edit.setToolTip(lab_l.toolTip())
@@ -160,6 +160,11 @@ class AiDraw:
         self.b_looks_ai.setToolTip(tr("AI (zvolená u „popis píše“) přečte knihu a určí přesný vzhled každé postavy "
                                       "(věk, postava, vlasy, oči, oblečení) a místa děje – nahradí ty současné"))
         self.b_looks_ai.clicked.connect(self.looks_from_book)
+        self.b_looks_outline = QtWidgets.QPushButton(tr("📖 Z osnovy"))
+        self.b_looks_outline.setToolTip(tr("Bez AI: doplní postavy z osnovy knihy (jméno a popis) a jména z vícehlasé "
+                                           "audioknihy – postavy, které už vzhled mají, se nezmění. Popis může být "
+                                           "i česky, pro Stable Diffusion se přeloží sám."))
+        self.b_looks_outline.clicked.connect(self.looks_from_outline)
         self.audience = QtWidgets.QComboBox()
         for key, text in iai.AUDIENCES.items():
             self.audience.addItem(tr(text), key)
@@ -198,7 +203,7 @@ class AiDraw:
             rb.group(tr("Obnovit"), [self.b_setting]))
         looks_tab = rb.row(
             rb.group(tr("Vzhled postav (stejný na všech obrázcích)"), [lab_l, self.looks_edit],
-                     [None, self.b_looks_ai]),
+                     [None, self.b_looks_ai, self.b_looks_outline]),
             rb.group(tr("Pro koho"), [self.audience], [self.b_refs]))
         places_tab = rb.row(
             rb.group(tr("Místa děje (stejná na všech obrázcích)"), [lab_p, self.places_edit], [None, self.b_refs2]))
@@ -769,6 +774,24 @@ class AiDraw:
         if ed is not None:
             ed.mark_changed()
 
+    def looks_from_outline(self):
+        """📖 Postavy z knihy bez AI (osnova, vícehlasá audiokniha) – doplní jen ty, které ještě vzhled nemají."""
+        proj = self.project
+        if not proj:
+            return
+        added, bare = iai.looks_from_outline(proj)
+        if added:
+            proj["looks"] = {**iai.looks(proj), **added}
+            self._looks_written(proj)
+            self.append(tr("📖 Z osnovy doplněno: {}").format(", ".join(added)))
+        if bare:
+            self.append(tr("ℹ Bez popisu (dopište vzhled na kartě 👤 Postavy jako „Jméno: vzhled | oblečení“, "
+                           "nebo 🤖 Z knihy): {}").format(", ".join(bare)))
+        if not added and not bare:
+            QtWidgets.QMessageBox.information(self, tr("Postavy"), tr(
+                "V osnově knihy ani ve vícehlasé audioknize nejsou žádné další postavy. Napište je sem sami "
+                "(Jméno: vzhled | oblečení), nebo je nechte určit AI (🤖 Z knihy)."))
+
     def looks_from_book(self):
         proj = self.project
         if self.busy or not proj:
@@ -952,6 +975,84 @@ class AiDraw:
         fn = lambda system, user, schema, max_tokens: eng._complete_json(  # noqa: E731
             system, [{"text": user}], schema, max_tokens=max_tokens, temperature=0.4)
         return fn if svc == "ollama" else self._with_ollama_fallback(fn)
+
+    def _ai_vision(self):
+        """AI, která rozumí obrázkům (📝 Popis z obrázku): Gemini, Claude nebo Ollama s modelem pro obrázky.
+        Vrátí fn(system, text, schema, max_tokens, image)."""
+        import base64
+
+        import app as core
+        import book_writer as bw
+        from claude_client import DEFAULT_MODEL
+
+        cfg = self.win.cfg
+        svc = self.prompt_service.currentData()
+        engines = cfg.get("engines", {})
+        if svc == "claude":
+            c = engines.get("claude", {})
+            key = c.get("api_key") or os.environ.get("ANTHROPIC_API_KEY")
+            if not key:
+                raise iai.ImageError(tr("Chybí Claude API klíč – zadejte ho v Nastavení, nebo zvolte Gemini či Ollamu."))
+            backend = bw.ClaudeBackend(key, c.get("model") or DEFAULT_MODEL, "čeština", self.append, self.cancel)
+
+            def claude(system, text, schema, max_tokens, image):
+                img = {"type": "image", "source": {"type": "base64", "media_type": iai._mime(image),
+                                                   "data": base64.b64encode(image).decode("ascii")}}
+                return backend.claude._call([{"type": "text", "text": system}],
+                                            [img, {"type": "text", "text": text}], schema, max_tokens=max_tokens)
+
+            return claude
+        if svc not in ("gemini", "ollama"):
+            raise iai.ImageError(tr("Popsat obrázek umí Gemini, Claude a Ollama (s modelem pro obrázky, např. "
+                                    "gemma3) – zvolte je v „popis píše“ (karta 🖌 Kreslení AI)."))
+        eng = core.make_engine(svc, "čeština", engines.get(svc, {}), "")
+
+        def other(system, text, schema, max_tokens, image):
+            part = {"inline_data": {"mime_type": iai._mime(image), "data": base64.b64encode(image).decode("ascii")}}
+            try:
+                return eng._complete_json(system, [part, {"text": text}], schema, max_tokens=max_tokens,
+                                          temperature=0.2)
+            except Exception as e:  # noqa: BLE001
+                if svc == "ollama" and "image" in str(e).lower():
+                    raise iai.ImageError(tr("Model Ollamy „{}“ obrázkům nerozumí – stáhněte model, který je umí "
+                                            "(příkazem  ollama pull gemma3:4b ) a zvolte ho v Nastavení → Ollama, "
+                                            "nebo popis napište přes Gemini.").format(getattr(eng, "model", ""))) from e
+                raise
+
+        return other
+
+    def describe_ref(self, kind: str, name: str, done_cb=None, who: str = ""):
+        """📝 Popis z obrázku karty: AI z obrázku napíše vzhled postavy (| oblečení) nebo místa."""
+        proj = self.project
+        imgs = iai.ref_images(proj, [(kind, name)]) if proj else []
+        if self.busy or not imgs:
+            return False
+        try:
+            vision = self._ai_vision()
+        except Exception as e:  # noqa: BLE001
+            QtWidgets.QMessageBox.warning(self, tr("Popis z obrázku"), str(e))
+            return False
+        self._busy(True)
+        self.append(tr("📝 Popisuji {} z obrázku karty…").format(name))
+        data = imgs[0][2]
+
+        def done(res, err):
+            self._busy(False)
+            if err:
+                self.append("✗ " + str(err))
+            elif proj is self.project:
+                key = "looks" if kind == "char" else "places"
+                proj[key] = {**(proj.get(key) or {}), name: res}
+                self.append(f"   {'👤' if kind == 'char' else '🏠'} {name}: {res['look']}"
+                            + (f" | {res['clothes']}" if res.get("clothes") else ""))
+                self.append(tr("✓ Popis je na kartě {} – můžete ho upravit.").format(
+                    tr("👤 Postavy") if kind == "char" else tr("🏠 Místa")))
+                self._looks_written(proj)
+            if done_cb:
+                done_cb(err)
+
+        run_bg(lambda: iai.describe_card(vision, kind, name, data, who), done, owner=self)
+        return True
 
     def _ollama_complete(self):
         """Ollama v počítači pro popisy obrázků – None, když neběží nebo nemá žádný model."""
@@ -1216,7 +1317,12 @@ class RefsDialog(QtWidgets.QDialog):
         self.b_save.setToolTip(tr("Uloží kartu jako obrázek – můžete ji upravit v jiném programu a vložit zpět "
                                   "přes 📄 Ze souboru"))
         self.b_save.clicked.connect(self.save)
-        for b in (self.b_draw, self.b_missing, self.b_edit):
+        self.b_describe = QtWidgets.QPushButton(tr("📝 Popis z obrázku"))
+        self.b_describe.setToolTip(tr("AI si obrázek karty prohlédne a napíše popis postavy (vzhled | oblečení) nebo "
+                                      "místa na kartu 👤 Postavy / 🏠 Místa – hodí se po vložení vlastního obrázku. "
+                                      "Umí Gemini, Claude a Ollama s modelem pro obrázky (gemma3, llava)."))
+        self.b_describe.clicked.connect(self.describe)
+        for b in (self.b_draw, self.b_missing, self.b_edit, self.b_describe):
             row.addWidget(b)
         row.addStretch(1)
         row2 = QtWidgets.QHBoxLayout()
@@ -1266,6 +1372,7 @@ class RefsDialog(QtWidgets.QDialog):
         have = cur is not None and bool(iai.refs(self.project, cur[0]).get(cur[1]))
         self.b_del.setEnabled(not busy and have)
         self.b_edit.setEnabled(not busy and have)
+        self.b_describe.setEnabled(not busy and have)
         self.b_save.setEnabled(have)
 
     def _run(self):
@@ -1305,6 +1412,20 @@ class RefsDialog(QtWidgets.QDialog):
                 return
         if text.strip():
             self.page.draw_ref(cur[0], cur[1], lambda _err: self.fill(), edit=text.strip())
+            self.fill()
+
+    def describe(self, who: str | None = None):
+        cur = self.current()
+        if not cur:
+            return
+        if who is None and cur[0] == "char":
+            who, ok = QtWidgets.QInputDialog.getText(
+                self, tr("📝 Popis z obrázku"), tr("Je na obrázku víc lidí? Napište, kterou osobu popsat jako {} "
+                                                  "(např. „žena vlevo“, „muž s kloboukem“) – prázdné = hlavní "
+                                                  "osoba.").format(cur[1]))
+            if not ok:
+                return
+        if self.page.describe_ref(cur[0], cur[1], lambda _err: self.fill(), who or ""):
             self.fill()
 
     def save(self):

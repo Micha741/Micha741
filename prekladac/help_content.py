@@ -146,7 +146,8 @@ vlastní fotky. Uložit jako PDF, CBZ nebo obrázky; z komiksu jde udělat i fil
 <li>Komiks: <b>počet okýnek</b> v kapitole „podle textu“ nebo pevné číslo (např. 20); text panelu
 <b>tučně</b> a <i>kurzívou</i> (Ctrl+B / Ctrl+I) a velikost písma panelu (Malé – Obří, „Všem panelům“).
 Obrázkový film: <b>počet scén</b> v kapitole „podle textu“ nebo pevné číslo.</li>
-<li><b>👤 Postavy</b> (karta v komiksu i obrázkovém filmu): pevný vzhled postav – AI ho určí na začátku prvního
+<li><b>👤 Postavy</b> (karta v komiksu i obrázkovém filmu): pevný vzhled postav – napíšete ho sami (i česky),
+<b>📖 Z osnovy</b> ho bez AI vezme z osnovy knihy a vícehlasé audioknihy, jinak ho AI určí na začátku prvního
 scénáře nebo popisů obrázků (tlačítko 🤖 Z knihy kdykoli). Jedna postava na řádek: <i>Jméno: postava | obvyklé
 oblečení</i> (anglicky). V popisu obrázku pak stačí <b>[Jméno]</b> a pohyb (ruce, nohy, postoj, výraz);
 <b>[Jméno: hooded cloak]</b> = v této scéně jiné oblečení. Před kreslením se vloží vždy stejný vzhled. <b>Pro koho:</b> pro všechny (bez nahoty), nebo pro dospělé (dospělé postavy smí být podle scény i svlečené; děti a mladiství vždy oblečení).</li>
@@ -154,7 +155,8 @@ oblečení</i> (anglicky). V popisu obrázku pak stačí <b>[Jméno]</b> a pohyb
 V popisu obrázku <b>{Místo}</b> nebo <b>{Místo: pohled od dveří, večer}</b>.</li>
 <li><b>🖼 Karty postav a míst…</b>: postava se nakreslí jednou (zepředu, z boku, zezadu), místo jednou (prázdné).
 Kartu jde nakreslit znovu, <b>✏ upravit</b> slovy (jiné oblečení…), <b>💾 uložit</b> jako obrázek, nebo vložit
-vlastní ze souboru. Obrázky se pak kreslí podle karet – postava i místnost zůstanou stejné, mění se postoj a úhel
+vlastní ze souboru; <b>📝 Popis z obrázku</b> z karty napíše popis postavy nebo místa (Gemini, Claude, Ollama
+s modelem pro obrázky). Obrázky se pak kreslí podle karet – postava i místnost zůstanou stejné, mění se postoj a úhel
 pohledu. Umí <b>Gemini</b> a <b>FLUX.1 Kontext</b> (🧩 Model…; v počítači zdarma, pomalejší, licence jen pro
 nekomerční použití); ostatní modely karty přeskočí.</li>
 <li><b>Pravé tlačítko na panelu / scéně:</b> 💾 Uložit obrázek (u komiksu i panel s bublinami),

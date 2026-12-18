@@ -961,6 +961,24 @@ def known_characters(project: dict) -> list[str]:
     return list(cs.state(project)["chars"])
 
 
+def looks_from_outline(project: dict) -> tuple[dict[str, dict], list[str]]:
+    """📖 Postavy z knihy bez AI: jména a popisy z osnovy (Napsat knihu) a jména z vícehlasé audioknihy.
+    Vrátí (nové postavy s popisem, jména bez popisu) – postavy, které už vzhled mají, se nemění."""
+    have = looks(project)
+    added, bare = {}, []
+    desc = {(c.get("name") or "").strip(): (c.get("description") or "").strip()
+            for c in (project.get("outline") or {}).get("characters") or []}
+    for name in dict.fromkeys([n for n in desc if n] + known_characters(project)):
+        if _resolve(name, have):
+            continue
+        text = " ".join(desc.get(name, "").split())
+        if text:
+            added[name] = {"look": text, "clothes": ""}
+        else:
+            bare.append(name)
+    return added, bare
+
+
 def write_looks(complete, project: dict) -> dict[str, dict]:
     """🤖 Pevný vzhled postav napsaný AI z textu knihy (jen postavy)."""
     return write_cast(complete, project)[0]
@@ -1024,6 +1042,8 @@ def prepare_prompt(prompt: str, engine: str, cfg: dict | None, project: dict | N
     if engine in SD_ASSET:
         prompt = sd_prompt(prompt, log, cfg)
     out = apply_looks(prompt, project)
+    if engine in SD_ASSET and needs_english(out):  # vzhled / místo napsané česky
+        out = sd_prompt(out, log, cfg)
     log(f"   👤 {out}")
     return out
 
@@ -1097,6 +1117,40 @@ def ref_prompt(kind: str, name: str, project: dict | None, style: str) -> str:
                           f"background, even soft light", style)
     v = places(project).get(name) or {"look": name}
     return with_style(f"{v['look']}, wide establishing shot of the empty place, no people, clear daylight", style)
+
+
+CARD_LOOK_SCHEMA = {"type": "object", "properties": {"look": {"type": "string"}, "clothes": {"type": "string"}},
+                    "required": ["look", "clothes"]}
+CARD_LOOK_SYSTEM = (
+    "You are a character designer. Look at the picture and describe the main person in it so an image generator "
+    "can draw the same person again in other scenes. \"look\" = only what never changes: gender and apparent age, "
+    "body build and height, face, hair (colour, length, style), eye colour, skin, one or two distinctive marks "
+    "(scar, glasses, beard…). \"clothes\" = what they wear, with colours. Only what you can see; English, comma "
+    f"separated visual phrases, no name, no story, at most {LOOK_WORDS} words each. If the picture shows the person "
+    "several times (front, side, back), describe them once. Return JSON {\"look\": ..., \"clothes\": ...}.")
+CARD_PLACE_SCHEMA = {"type": "object", "properties": {"look": {"type": "string"}}, "required": ["look"]}
+CARD_PLACE_SYSTEM = (
+    "You are a set designer. Look at the picture and describe the place in it so an image generator can draw the "
+    "same place again from other camera angles: kind of place, architecture, furniture and objects, colours, "
+    "materials, typical light. Ignore any people. English, comma separated visual phrases, at most "
+    f"{LOOK_WORDS} words. Return JSON {{\"look\": ...}}.")
+
+
+def describe_card(vision, kind: str, name: str, data: bytes, who: str = "") -> dict:
+    """📝 Popis z obrázku: AI, která rozumí obrázkům, popíše postavu (vzhled | oblečení) nebo místo z karty.
+    vision(system, text, schema, max_tokens, image) → dict."""
+    char = kind == "char"
+    res = vision(CARD_LOOK_SYSTEM if char else CARD_PLACE_SYSTEM,
+                 f"{'Character' if char else 'Place'}: {name}"
+                 + (f"\nThe picture shows more people – describe ONLY this one (may be Czech): {who.strip()}"
+                    if char and who.strip() else ""),
+                 CARD_LOOK_SCHEMA if char else CARD_PLACE_SCHEMA,
+                 3000, data) or {}
+    clean = lambda v: " ".join(str(v or "").strip().rstrip(".").split()[:LOOK_WORDS + 10])  # noqa: E731
+    look = clean(res.get("look"))
+    if not look:
+        raise ImageError("AI obrázek nepopsala.")
+    return {"look": look, "clothes": clean(res.get("clothes"))} if char else {"look": look}
 
 
 def ref_edit_prompt(instruction: str, kind: str) -> str:

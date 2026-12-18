@@ -554,3 +554,57 @@ def test_places_and_reference_cards(monkeypatch):
     with Image.open(io.BytesIO(iai.stitch_refs([png(size=(64, 36)), png(size=(32, 32))], 100))) as im:
         assert im.size == (178 + 100, 100)
     assert "left to right: the person Marie, the place Kuchyně" in iai.kontext_prompt("x", cfg["refs"])
+
+
+def test_describe_card_from_image():
+    """📝 Popis z obrázku: AI s obrázkem karty vrátí vzhled | oblečení (postava) nebo popis místa."""
+    seen = {}
+
+    def vision(system, text, schema, max_tokens, image):
+        seen.update(system=system, text=text, image=image, schema=schema)
+        if "character designer" in system:
+            return {"look": "a tall woman, black bob hair, green eyes.", "clothes": "red wool coat"}
+        return {"look": "small rustic kitchen, wooden table, blue tiles"}
+
+    data = png()
+    assert iai.describe_card(vision, "char", "Marie", data) == {"look": "a tall woman, black bob hair, green eyes",
+                                                                "clothes": "red wool coat"}
+    assert seen["image"] == data and "Marie" in seen["text"] and "clothes" in seen["schema"]["properties"]
+    assert iai.describe_card(vision, "place", "Kuchyně", data) == {"look": "small rustic kitchen, wooden table, "
+                                                                           "blue tiles"}
+    assert "Ignore any people" in seen["system"]
+    with pytest.raises(iai.ImageError):
+        iai.describe_card(lambda *a: {"look": ""}, "char", "X", data)
+
+
+def test_ollama_gets_image_parts(monkeypatch):
+    import free_engines as fe
+
+    eng = fe.OllamaEngine("čeština", "http://localhost:11434", "gemma3:4b")
+    sent = {}
+    monkeypatch.setattr(eng, "_chat_stream", lambda body, expect: sent.setdefault("body", body) and {
+        "message": {"content": "{\"look\": \"x\"}"}, "done_reason": "stop"})
+    import gpu_guard
+    monkeypatch.setattr(gpu_guard, "acquire", lambda *a, **k: None)
+    monkeypatch.setattr(gpu_guard, "release", lambda *a, **k: None)
+    eng._complete_once("sys", [{"inline_data": {"mime_type": "image/png", "data": "QUJD"}}, {"text": "Popiš"}],
+                       {"type": "object"})
+    msg = sent["body"]["messages"][1]
+    assert msg["images"] == ["QUJD"] and msg["content"] == "Popiš"
+
+
+def test_looks_from_outline_without_ai(monkeypatch):
+    """📖 Z osnovy: postavy z osnovy (jméno + popis) a jména z vícehlasé audioknihy, bez AI; česky psaný vzhled
+    se pro Stable Diffusion přeloží."""
+    proj = {"outline": {"characters": [{"name": "Rozárka", "description": "dívka s rudými copy, zelené šaty"},
+                                       {"name": "Jan", "description": ""}]},
+            "audio_cast": {"chars": {"Děda Matěj": {"gender": "m"}}},
+            "looks": {"Jan": {"look": "a tall boy", "clothes": ""}}}
+    added, bare = iai.looks_from_outline(proj)
+    assert added == {"Rozárka": {"look": "dívka s rudými copy, zelené šaty", "clothes": ""}}
+    assert bare == ["Děda Matěj"]  # Jan už vzhled má
+    proj["looks"].update(added)
+    monkeypatch.setattr(iai, "to_english", lambda text, log=None, cfg=None: text.replace(
+        "dívka s rudými copy, zelené šaty", "a girl with red braids, green dress"))
+    out = iai.prepare_prompt("[Rozárka] running", "sd-gpu", {}, proj, lambda *_: None)
+    assert out == "(a girl with red braids, green dress) running"

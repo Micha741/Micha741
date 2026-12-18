@@ -3243,6 +3243,10 @@ def test_character_looks_tab(qapp, tmp_path, monkeypatch):
     comic_page.looks_edit.setPlainText("Petr: a tall young man, black curly hair | red scarf")
     assert ed.project["looks"] == {"Petr": {"look": "a tall young man, black curly hair", "clothes": "red scarf"}}
     assert "red scarf" in film_page.looks_edit.toPlainText()
+    ed.project.setdefault("outline", {})["characters"] = [{"name": "Eva", "description": "vysoká žena"}]
+    comic_page.looks_from_outline()
+    assert ed.project["looks"]["Eva"] == {"look": "vysoká žena", "clothes": ""} and "Petr" in ed.project["looks"]
+    assert "vysoká žena" in film_page.looks_edit.toPlainText()
     assert comic_page.audience.currentData() == "all"
     win.cfg.pop("adult_terms", None)
     asked = []
@@ -3311,6 +3315,16 @@ def test_reference_cards_dialog_and_drawing(qapp, tmp_path, monkeypatch):
     dlg.edit("green coat instead of the red one")
     wait(page)
     assert calls[-1][0].startswith("Edit this image: green coat") and calls[-1][3] and calls[-1][2][0][1] == "Marie"
+    # 📝 popis z obrázku karty → karta 👤 Postavy
+    seen_text = []
+    monkeypatch.setattr(type(page), "_ai_vision", lambda self: lambda *a: seen_text.append(a[1]) or {
+        "look": "a short man, bald", "clothes": "blue overalls"})
+    dlg.list.setCurrentRow(0)
+    dlg.describe("muž vpravo")
+    wait(page)
+    assert ed.project["looks"]["Marie"] == {"look": "a short man, bald", "clothes": "blue overalls"}
+    assert "blue overalls" in page.looks_edit.toPlainText() and "ONLY this one" in seen_text[0] \
+        and "muž vpravo" in seen_text[0]
     target = tmp_path / "karta.jpg"
     monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *a, **k: (str(target), ""))
     assert dlg.save() == target and target.stat().st_size > 0
@@ -3323,7 +3337,7 @@ def test_reference_cards_dialog_and_drawing(qapp, tmp_path, monkeypatch):
     wait(page)
     prompt, engine, refs, _e = calls[-1]
     assert engine == "gemini" and [(k, n) for k, n, _d in refs] == [("char", "Marie"), ("place", "Kuchyně")]
-    assert "black bob hair" in prompt and "seen from the door" in prompt
+    assert "a short man, bald" in prompt and "seen from the door" in prompt
     dlg.list.setCurrentRow(0)
     dlg.remove()
     assert "Marie" not in iai.refs(ed.project, "char")
