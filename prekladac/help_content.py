@@ -154,7 +154,8 @@ oblečení</i> (anglicky). V popisu obrázku pak stačí <b>[Jméno]</b> a pohyb
 V popisu obrázku <b>{Místo}</b> nebo <b>{Místo: pohled od dveří, večer}</b>.</li>
 <li><b>🖼 Karty postav a míst…</b>: postava se nakreslí jednou (zepředu, z boku, zezadu), místo jednou (prázdné).
 Kartu jde nakreslit znovu, <b>✏ upravit</b> slovy (jiné oblečení…), <b>💾 uložit</b> jako obrázek, nebo vložit
-vlastní ze souboru. Obrázky se pak kreslí podle karet – postava i místnost zůstanou stejné, mění se postoj a úhel
+vlastní ze souboru; <b>📝 Popis z obrázku</b> z karty napíše popis postavy nebo místa (Gemini, Claude, Ollama
+s modelem pro obrázky). Obrázky se pak kreslí podle karet – postava i místnost zůstanou stejné, mění se postoj a úhel
 pohledu. Umí <b>Gemini</b> a <b>FLUX.1 Kontext</b> (🧩 Model…; v počítači zdarma, pomalejší, licence jen pro
 nekomerční použití); ostatní modely karty přeskočí.</li>
 <li><b>Pravé tlačítko na panelu / scéně:</b> 💾 Uložit obrázek (u komiksu i panel s bublinami),

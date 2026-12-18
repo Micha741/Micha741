@@ -3311,6 +3311,14 @@ def test_reference_cards_dialog_and_drawing(qapp, tmp_path, monkeypatch):
     dlg.edit("green coat instead of the red one")
     wait(page)
     assert calls[-1][0].startswith("Edit this image: green coat") and calls[-1][3] and calls[-1][2][0][1] == "Marie"
+    # 📝 popis z obrázku karty → karta 👤 Postavy
+    monkeypatch.setattr(type(page), "_ai_vision", lambda self: lambda *a: {"look": "a short man, bald",
+                                                                          "clothes": "blue overalls"})
+    dlg.list.setCurrentRow(0)
+    dlg.describe()
+    wait(page)
+    assert ed.project["looks"]["Marie"] == {"look": "a short man, bald", "clothes": "blue overalls"}
+    assert "blue overalls" in page.looks_edit.toPlainText()
     target = tmp_path / "karta.jpg"
     monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *a, **k: (str(target), ""))
     assert dlg.save() == target and target.stat().st_size > 0
@@ -3323,7 +3331,7 @@ def test_reference_cards_dialog_and_drawing(qapp, tmp_path, monkeypatch):
     wait(page)
     prompt, engine, refs, _e = calls[-1]
     assert engine == "gemini" and [(k, n) for k, n, _d in refs] == [("char", "Marie"), ("place", "Kuchyně")]
-    assert "black bob hair" in prompt and "seen from the door" in prompt
+    assert "a short man, bald" in prompt and "seen from the door" in prompt
     dlg.list.setCurrentRow(0)
     dlg.remove()
     assert "Marie" not in iai.refs(ed.project, "char")

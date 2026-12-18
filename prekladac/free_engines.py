@@ -1178,6 +1178,9 @@ class OllamaEngine(_LLMEngine):
             "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": "".join(p.get("text", "") for p in user_parts)}],
         }
+        images = [p["inline_data"]["data"] for p in user_parts if p.get("inline_data")]
+        if images:  # obrázek k popsání (model, který rozumí obrázkům: gemma3, llava…)
+            body["messages"][1]["images"] = images
         try:
             # vždy po kouscích: pomalý model (větší, než se vejde do grafiky) píše i desítky minut – dokud chodí
             # text, čekání nevyprší; navíc se hned pozná zacyklení

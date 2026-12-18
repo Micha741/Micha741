@@ -953,6 +953,84 @@ class AiDraw:
             system, [{"text": user}], schema, max_tokens=max_tokens, temperature=0.4)
         return fn if svc == "ollama" else self._with_ollama_fallback(fn)
 
+    def _ai_vision(self):
+        """AI, která rozumí obrázkům (📝 Popis z obrázku): Gemini, Claude nebo Ollama s modelem pro obrázky.
+        Vrátí fn(system, text, schema, max_tokens, image)."""
+        import base64
+
+        import app as core
+        import book_writer as bw
+        from claude_client import DEFAULT_MODEL
+
+        cfg = self.win.cfg
+        svc = self.prompt_service.currentData()
+        engines = cfg.get("engines", {})
+        if svc == "claude":
+            c = engines.get("claude", {})
+            key = c.get("api_key") or os.environ.get("ANTHROPIC_API_KEY")
+            if not key:
+                raise iai.ImageError(tr("Chybí Claude API klíč – zadejte ho v Nastavení, nebo zvolte Gemini či Ollamu."))
+            backend = bw.ClaudeBackend(key, c.get("model") or DEFAULT_MODEL, "čeština", self.append, self.cancel)
+
+            def claude(system, text, schema, max_tokens, image):
+                img = {"type": "image", "source": {"type": "base64", "media_type": iai._mime(image),
+                                                   "data": base64.b64encode(image).decode("ascii")}}
+                return backend.claude._call([{"type": "text", "text": system}],
+                                            [img, {"type": "text", "text": text}], schema, max_tokens=max_tokens)
+
+            return claude
+        if svc not in ("gemini", "ollama"):
+            raise iai.ImageError(tr("Popsat obrázek umí Gemini, Claude a Ollama (s modelem pro obrázky, např. "
+                                    "gemma3) – zvolte je v „popis píše“ (karta 🖌 Kreslení AI)."))
+        eng = core.make_engine(svc, "čeština", engines.get(svc, {}), "")
+
+        def other(system, text, schema, max_tokens, image):
+            part = {"inline_data": {"mime_type": iai._mime(image), "data": base64.b64encode(image).decode("ascii")}}
+            try:
+                return eng._complete_json(system, [part, {"text": text}], schema, max_tokens=max_tokens,
+                                          temperature=0.2)
+            except Exception as e:  # noqa: BLE001
+                if svc == "ollama" and "image" in str(e).lower():
+                    raise iai.ImageError(tr("Model Ollamy „{}“ obrázkům nerozumí – stáhněte model, který je umí "
+                                            "(příkazem  ollama pull gemma3:4b ) a zvolte ho v Nastavení → Ollama, "
+                                            "nebo popis napište přes Gemini.").format(getattr(eng, "model", ""))) from e
+                raise
+
+        return other
+
+    def describe_ref(self, kind: str, name: str, done_cb=None):
+        """📝 Popis z obrázku karty: AI z obrázku napíše vzhled postavy (| oblečení) nebo místa."""
+        proj = self.project
+        imgs = iai.ref_images(proj, [(kind, name)]) if proj else []
+        if self.busy or not imgs:
+            return False
+        try:
+            vision = self._ai_vision()
+        except Exception as e:  # noqa: BLE001
+            QtWidgets.QMessageBox.warning(self, tr("Popis z obrázku"), str(e))
+            return False
+        self._busy(True)
+        self.append(tr("📝 Popisuji {} z obrázku karty…").format(name))
+        data = imgs[0][2]
+
+        def done(res, err):
+            self._busy(False)
+            if err:
+                self.append("✗ " + str(err))
+            elif proj is self.project:
+                key = "looks" if kind == "char" else "places"
+                proj[key] = {**(proj.get(key) or {}), name: res}
+                self.append(f"   {'👤' if kind == 'char' else '🏠'} {name}: {res['look']}"
+                            + (f" | {res['clothes']}" if res.get("clothes") else ""))
+                self.append(tr("✓ Popis je na kartě {} – můžete ho upravit.").format(
+                    tr("👤 Postavy") if kind == "char" else tr("🏠 Místa")))
+                self._looks_written(proj)
+            if done_cb:
+                done_cb(err)
+
+        run_bg(lambda: iai.describe_card(vision, kind, name, data), done, owner=self)
+        return True
+
     def _ollama_complete(self):
         """Ollama v počítači pro popisy obrázků – None, když neběží nebo nemá žádný model."""
         import free_engines as fe
@@ -1216,7 +1294,12 @@ class RefsDialog(QtWidgets.QDialog):
         self.b_save.setToolTip(tr("Uloží kartu jako obrázek – můžete ji upravit v jiném programu a vložit zpět "
                                   "přes 📄 Ze souboru"))
         self.b_save.clicked.connect(self.save)
-        for b in (self.b_draw, self.b_missing, self.b_edit):
+        self.b_describe = QtWidgets.QPushButton(tr("📝 Popis z obrázku"))
+        self.b_describe.setToolTip(tr("AI si obrázek karty prohlédne a napíše popis postavy (vzhled | oblečení) nebo "
+                                      "místa na kartu 👤 Postavy / 🏠 Místa – hodí se po vložení vlastního obrázku. "
+                                      "Umí Gemini, Claude a Ollama s modelem pro obrázky (gemma3, llava)."))
+        self.b_describe.clicked.connect(self.describe)
+        for b in (self.b_draw, self.b_missing, self.b_edit, self.b_describe):
             row.addWidget(b)
         row.addStretch(1)
         row2 = QtWidgets.QHBoxLayout()
@@ -1266,6 +1349,7 @@ class RefsDialog(QtWidgets.QDialog):
         have = cur is not None and bool(iai.refs(self.project, cur[0]).get(cur[1]))
         self.b_del.setEnabled(not busy and have)
         self.b_edit.setEnabled(not busy and have)
+        self.b_describe.setEnabled(not busy and have)
         self.b_save.setEnabled(have)
 
     def _run(self):
@@ -1305,6 +1389,11 @@ class RefsDialog(QtWidgets.QDialog):
                 return
         if text.strip():
             self.page.draw_ref(cur[0], cur[1], lambda _err: self.fill(), edit=text.strip())
+            self.fill()
+
+    def describe(self):
+        cur = self.current()
+        if cur and self.page.describe_ref(cur[0], cur[1], lambda _err: self.fill()):
             self.fill()
 
     def save(self):
