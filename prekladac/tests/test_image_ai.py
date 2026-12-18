@@ -591,3 +591,20 @@ def test_ollama_gets_image_parts(monkeypatch):
                        {"type": "object"})
     msg = sent["body"]["messages"][1]
     assert msg["images"] == ["QUJD"] and msg["content"] == "Popiš"
+
+
+def test_looks_from_outline_without_ai(monkeypatch):
+    """📖 Z osnovy: postavy z osnovy (jméno + popis) a jména z vícehlasé audioknihy, bez AI; česky psaný vzhled
+    se pro Stable Diffusion přeloží."""
+    proj = {"outline": {"characters": [{"name": "Rozárka", "description": "dívka s rudými copy, zelené šaty"},
+                                       {"name": "Jan", "description": ""}]},
+            "audio_cast": {"chars": {"Děda Matěj": {"gender": "m"}}},
+            "looks": {"Jan": {"look": "a tall boy", "clothes": ""}}}
+    added, bare = iai.looks_from_outline(proj)
+    assert added == {"Rozárka": {"look": "dívka s rudými copy, zelené šaty", "clothes": ""}}
+    assert bare == ["Děda Matěj"]  # Jan už vzhled má
+    proj["looks"].update(added)
+    monkeypatch.setattr(iai, "to_english", lambda text, log=None, cfg=None: text.replace(
+        "dívka s rudými copy, zelené šaty", "a girl with red braids, green dress"))
+    out = iai.prepare_prompt("[Rozárka] running", "sd-gpu", {}, proj, lambda *_: None)
+    assert out == "(a girl with red braids, green dress) running"

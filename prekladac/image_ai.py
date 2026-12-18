@@ -961,6 +961,24 @@ def known_characters(project: dict) -> list[str]:
     return list(cs.state(project)["chars"])
 
 
+def looks_from_outline(project: dict) -> tuple[dict[str, dict], list[str]]:
+    """📖 Postavy z knihy bez AI: jména a popisy z osnovy (Napsat knihu) a jména z vícehlasé audioknihy.
+    Vrátí (nové postavy s popisem, jména bez popisu) – postavy, které už vzhled mají, se nemění."""
+    have = looks(project)
+    added, bare = {}, []
+    desc = {(c.get("name") or "").strip(): (c.get("description") or "").strip()
+            for c in (project.get("outline") or {}).get("characters") or []}
+    for name in dict.fromkeys([n for n in desc if n] + known_characters(project)):
+        if _resolve(name, have):
+            continue
+        text = " ".join(desc.get(name, "").split())
+        if text:
+            added[name] = {"look": text, "clothes": ""}
+        else:
+            bare.append(name)
+    return added, bare
+
+
 def write_looks(complete, project: dict) -> dict[str, dict]:
     """🤖 Pevný vzhled postav napsaný AI z textu knihy (jen postavy)."""
     return write_cast(complete, project)[0]
@@ -1024,6 +1042,8 @@ def prepare_prompt(prompt: str, engine: str, cfg: dict | None, project: dict | N
     if engine in SD_ASSET:
         prompt = sd_prompt(prompt, log, cfg)
     out = apply_looks(prompt, project)
+    if engine in SD_ASSET and needs_english(out):  # vzhled / místo napsané česky
+        out = sd_prompt(out, log, cfg)
     log(f"   👤 {out}")
     return out
 
@@ -1116,12 +1136,15 @@ CARD_PLACE_SYSTEM = (
     f"{LOOK_WORDS} words. Return JSON {{\"look\": ...}}.")
 
 
-def describe_card(vision, kind: str, name: str, data: bytes) -> dict:
+def describe_card(vision, kind: str, name: str, data: bytes, who: str = "") -> dict:
     """📝 Popis z obrázku: AI, která rozumí obrázkům, popíše postavu (vzhled | oblečení) nebo místo z karty.
     vision(system, text, schema, max_tokens, image) → dict."""
     char = kind == "char"
     res = vision(CARD_LOOK_SYSTEM if char else CARD_PLACE_SYSTEM,
-                 f"{'Character' if char else 'Place'}: {name}", CARD_LOOK_SCHEMA if char else CARD_PLACE_SCHEMA,
+                 f"{'Character' if char else 'Place'}: {name}"
+                 + (f"\nThe picture shows more people – describe ONLY this one (may be Czech): {who.strip()}"
+                    if char and who.strip() else ""),
+                 CARD_LOOK_SCHEMA if char else CARD_PLACE_SCHEMA,
                  3000, data) or {}
     clean = lambda v: " ".join(str(v or "").strip().rstrip(".").split()[:LOOK_WORDS + 10])  # noqa: E731
     look = clean(res.get("look"))

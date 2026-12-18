@@ -73,7 +73,8 @@
 # Historie verzí
 
 **Nová verze**
-- 🖼 Karty postav a míst → 📝 Popis z obrázku: AI si obrázek karty (i vlastní, vložený ze souboru) prohlédne a napíše popis postavy (vzhled | oblečení) na kartu 👤 Postavy, nebo popis místa na kartu 🏠 Místa – text i karta pak popisují stejnou postavu. Umí Gemini, Claude a Ollama s modelem pro obrázky (gemma3, llava).
+- 🖼 Karty postav a míst → 📝 Popis z obrázku: AI si obrázek karty (i vlastní, vložený ze souboru) prohlédne a napíše popis postavy (vzhled | oblečení) na kartu 👤 Postavy, nebo popis místa na kartu 🏠 Místa – text i karta pak popisují stejnou postavu. Umí Gemini, Claude a Ollama s modelem pro obrázky (gemma3, llava). Je-li na obrázku víc lidí, napíšete, koho popsat (např. „žena vlevo“).
+- 👤 Postavy → 📖 Z osnovy: postavy bez AI – jména a popisy z osnovy knihy a jména z vícehlasé audioknihy (doplní jen ty, které vzhled ještě nemají). Vzhled i místa jde psát i česky – pro Stable Diffusion se přeloží samy.
 
 **1.0.275 (18. 12. 2026)**
 - 📜 Licenční podmínky, verze 2: nové body 7 a 8 – licence modelů pro kreslení (SD-Turbo, FLUX.1 schnell, FLUX.1 Kontext jen nekomerčně, Gemini) a co z nich plyne pro prodej programu a prodej nakresleného obsahu; shrnutí i v Nápovědě → O programu, licence modelů doplněné v THIRD_PARTY.txt.

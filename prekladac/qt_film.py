@@ -150,8 +150,8 @@ class AiDraw:
                             "obvyklé oblečení). Oblečení i pohyb rukou a nohou se mění podle scény – "
                             "[Jméno: hooded cloak] = jiné oblečení v této scéně."))
         self.looks_edit = QtWidgets.QPlainTextEdit()
-        self.looks_edit.setPlaceholderText(tr("Jméno: postava | obvyklé oblečení (anglicky) – určí ho AI na začátku prvního "
-                                              "scénáře / popisů obrázků, nebo 🤖 Z knihy"))
+        self.looks_edit.setPlaceholderText(tr("Jméno: postava | obvyklé oblečení – napište sami (i česky), nebo 📖 Z osnovy, "
+                                              "🤖 Z knihy; AI ho jinak určí na začátku prvního scénáře"))
         self.looks_edit.setFixedHeight(58)
         self.looks_edit.setMinimumWidth(420)
         self.looks_edit.setToolTip(lab_l.toolTip())
@@ -160,6 +160,11 @@ class AiDraw:
         self.b_looks_ai.setToolTip(tr("AI (zvolená u „popis píše“) přečte knihu a určí přesný vzhled každé postavy "
                                       "(věk, postava, vlasy, oči, oblečení) a místa děje – nahradí ty současné"))
         self.b_looks_ai.clicked.connect(self.looks_from_book)
+        self.b_looks_outline = QtWidgets.QPushButton(tr("📖 Z osnovy"))
+        self.b_looks_outline.setToolTip(tr("Bez AI: doplní postavy z osnovy knihy (jméno a popis) a jména z vícehlasé "
+                                           "audioknihy – postavy, které už vzhled mají, se nezmění. Popis může být "
+                                           "i česky, pro Stable Diffusion se přeloží sám."))
+        self.b_looks_outline.clicked.connect(self.looks_from_outline)
         self.audience = QtWidgets.QComboBox()
         for key, text in iai.AUDIENCES.items():
             self.audience.addItem(tr(text), key)
@@ -198,7 +203,7 @@ class AiDraw:
             rb.group(tr("Obnovit"), [self.b_setting]))
         looks_tab = rb.row(
             rb.group(tr("Vzhled postav (stejný na všech obrázcích)"), [lab_l, self.looks_edit],
-                     [None, self.b_looks_ai]),
+                     [None, self.b_looks_ai, self.b_looks_outline]),
             rb.group(tr("Pro koho"), [self.audience], [self.b_refs]))
         places_tab = rb.row(
             rb.group(tr("Místa děje (stejná na všech obrázcích)"), [lab_p, self.places_edit], [None, self.b_refs2]))
@@ -769,6 +774,24 @@ class AiDraw:
         if ed is not None:
             ed.mark_changed()
 
+    def looks_from_outline(self):
+        """📖 Postavy z knihy bez AI (osnova, vícehlasá audiokniha) – doplní jen ty, které ještě vzhled nemají."""
+        proj = self.project
+        if not proj:
+            return
+        added, bare = iai.looks_from_outline(proj)
+        if added:
+            proj["looks"] = {**iai.looks(proj), **added}
+            self._looks_written(proj)
+            self.append(tr("📖 Z osnovy doplněno: {}").format(", ".join(added)))
+        if bare:
+            self.append(tr("ℹ Bez popisu (dopište vzhled na kartě 👤 Postavy jako „Jméno: vzhled | oblečení“, "
+                           "nebo 🤖 Z knihy): {}").format(", ".join(bare)))
+        if not added and not bare:
+            QtWidgets.QMessageBox.information(self, tr("Postavy"), tr(
+                "V osnově knihy ani ve vícehlasé audioknize nejsou žádné další postavy. Napište je sem sami "
+                "(Jméno: vzhled | oblečení), nebo je nechte určit AI (🤖 Z knihy)."))
+
     def looks_from_book(self):
         proj = self.project
         if self.busy or not proj:
@@ -998,7 +1021,7 @@ class AiDraw:
 
         return other
 
-    def describe_ref(self, kind: str, name: str, done_cb=None):
+    def describe_ref(self, kind: str, name: str, done_cb=None, who: str = ""):
         """📝 Popis z obrázku karty: AI z obrázku napíše vzhled postavy (| oblečení) nebo místa."""
         proj = self.project
         imgs = iai.ref_images(proj, [(kind, name)]) if proj else []
@@ -1028,7 +1051,7 @@ class AiDraw:
             if done_cb:
                 done_cb(err)
 
-        run_bg(lambda: iai.describe_card(vision, kind, name, data), done, owner=self)
+        run_bg(lambda: iai.describe_card(vision, kind, name, data, who), done, owner=self)
         return True
 
     def _ollama_complete(self):
@@ -1391,9 +1414,18 @@ class RefsDialog(QtWidgets.QDialog):
             self.page.draw_ref(cur[0], cur[1], lambda _err: self.fill(), edit=text.strip())
             self.fill()
 
-    def describe(self):
+    def describe(self, who: str | None = None):
         cur = self.current()
-        if cur and self.page.describe_ref(cur[0], cur[1], lambda _err: self.fill()):
+        if not cur:
+            return
+        if who is None and cur[0] == "char":
+            who, ok = QtWidgets.QInputDialog.getText(
+                self, tr("📝 Popis z obrázku"), tr("Je na obrázku víc lidí? Napište, kterou osobu popsat jako {} "
+                                                  "(např. „žena vlevo“, „muž s kloboukem“) – prázdné = hlavní "
+                                                  "osoba.").format(cur[1]))
+            if not ok:
+                return
+        if self.page.describe_ref(cur[0], cur[1], lambda _err: self.fill(), who or ""):
             self.fill()
 
     def save(self):
