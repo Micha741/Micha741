@@ -40,7 +40,7 @@ VersionInfoDescription=Překladač knih a dokumentů – instalátor
 VersionInfoProductName=Překladač knih a dokumentů
 VersionInfoProductTextVersion={#AppVersion}
 UninstallDisplayName=Překladač knih a dokumentů
-LicenseFile=THIRD_PARTY.txt
+LicenseFile=LICENCE.txt
 
 [Languages]
 Name: "czech"; MessagesFile: "compiler:Languages\Czech.isl"
@@ -53,6 +53,7 @@ Name: "offlinemt"; Description: "Stáhnout offline překlad – angličtina → 
 Source: "build\app\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "build\Tesseract-OCR\*"; DestDir: "{app}\Tesseract-OCR"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "build\dict\*"; DestDir: "{app}\dict"; Flags: ignoreversion
+Source: "LICENCE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "THIRD_PARTY.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "README.md"; DestDir: "{app}"; Flags: ignoreversion
 

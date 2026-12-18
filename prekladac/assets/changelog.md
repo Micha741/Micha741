@@ -73,6 +73,9 @@
 # Historie verzí
 
 **Nová verze**
+- 📜 Licenční podmínky a odpovědnost za obsah: nový soubor LICENCE.txt (potvrzuje se při instalaci, je i ve složce programu) a shrnutí v Nápovědě → O programu – program „tak, jak je“, za obsah odpovídá jeho autor, online služby mají vlastní podmínky, přehled zákonů (§ 191, § 192 TZ, ochrana osobnosti, autorská práva, AI Act). Přepnutí obrázků na „Pro dospělé“ chce jednou souhlas s odpovědností autora.
+
+**1.0.269 (17. 12. 2026)**
 - 👤 Postavy vypadají na všech obrázcích stejně: na začátku prvního scénáře komiksu / popisů obrázků AI jednou určí přesný vzhled každé postavy (věk, postava, obličej, vlasy, oči) a její obvyklé oblečení. Popisy obrázků pak píšou jen [Jméno] a co postava dělá – pohyb rukou a nohou, postoj, výraz; když scéna mění oblečení (plášť, kapuce, zahalená…), napíše se [Jméno: oblečení]. Program před kreslením vloží vždy stejný vzhled. Vzhled jde upravit na nové kartě 👤 Postavy (komiks i obrázkový film), 🤖 Z knihy ho určí znovu.
 - 👤 Postavy → Pro koho: u každé knihy jde zvolit „Pro všechny – bez nahoty“ (výchozí) nebo „Pro dospělé“ – pak Stable Diffusion nahotu dospělých postav nezakazuje (ne sexuálně explicitní). Děti a mladiství zůstávají vždy oblečení.
 

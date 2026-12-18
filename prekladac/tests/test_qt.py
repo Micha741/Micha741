@@ -3244,7 +3244,14 @@ def test_character_looks_tab(qapp, tmp_path, monkeypatch):
     assert ed.project["looks"] == {"Petr": {"look": "a tall young man, black curly hair", "clothes": "red scarf"}}
     assert "red scarf" in film_page.looks_edit.toPlainText()
     assert comic_page.audience.currentData() == "all"
+    win.cfg.pop("adult_terms", None)
+    asked = []
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: asked.append(a[2]) or QtWidgets.QMessageBox.No)
+    comic_page.audience.setCurrentIndex(comic_page.audience.findData("adults"))  # bez souhlasu nic
+    assert "audience" not in ed.project and comic_page.audience.currentData() == "all" and "§ 192" in asked[0]
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: QtWidgets.QMessageBox.Yes)
     comic_page.audience.setCurrentIndex(comic_page.audience.findData("adults"))
+    assert win.cfg["adult_terms"] == comic_page.ADULT_TERMS
     assert ed.project["audience"] == "adults" and film_page.audience.currentData() == "adults"
     comic_page.audience.setCurrentIndex(comic_page.audience.findData("all"))
     assert "audience" not in ed.project

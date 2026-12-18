@@ -386,7 +386,7 @@ zpočátku považují za neznámý. Když ho Avast zablokuje jako `IDP.Generic`:
    i ostatním.
 
 Instalátor program rozbaluje do vlastní složky (ne do Temp) a nic dalšího přes internet neinstaluje, což antiviry
-vidí mnohem méně podezřele než samostatné `.exe`. Licence přibalených programů jsou v `THIRD_PARTY.txt`.
+vidí mnohem méně podezřele než samostatné `.exe`. Licenční podmínky a odpovědnost za obsah jsou v `LICENCE.txt`, licence přibalených programů v `THIRD_PARTY.txt`.
 
 ## Claude: modely a cena
 
