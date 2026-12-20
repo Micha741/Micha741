@@ -218,8 +218,42 @@ class AiDraw:
         places_tab = rb.row(
             rb.group(tr("Místa děje (stejná na všech obrázcích)"), [lab_p, self.places_edit],
                      [None, self.b_place_add, self.b_refs2]))
+        self.tempo_box = QtWidgets.QComboBox()
+        for key, text in film.TEMPOS.items():
+            self.tempo_box.addItem(tr(text), key)
+        self.tempo_box.setToolTip(tr("⏩ Tempo děje pro komiks i obrázkový film této knihy. Vypnuto = jako dosud "
+                                     "(podrobně, panel asi na 80–150 slov). Svižné / rychlé = méně panelů a scén a "
+                                     "každý obrázek musí ukázat nový okamžik, který posouvá děj – nic se neopakuje. "
+                                     "Platí pro nový scénář od AI, nové popisy obrázků a ↺ Navrhnout znovu."))
+        self.tempo_box.currentIndexChanged.connect(self._tempo_changed)
+        tempo_tab = rb.row(
+            rb.group(tr("Tempo děje (komiks i film)"), [tr("⏩ Tempo:"), self.tempo_box],
+                     [None, label(tr("méně opakování, děj jde dopředu"), "Hint", wrap=False)]),
+            *self._tempo_groups())
         return [(tr("🖌 Kreslení AI"), draw_tab), (tr("🌍 Prostředí"), setting_tab), (tr("👤 Postavy"), looks_tab),
-                (tr("🏠 Místa"), places_tab)]
+                (tr("🏠 Místa"), places_tab), (tr("⏩ Tempo"), tempo_tab)]
+
+    def _tempo_groups(self) -> list:
+        """Další skupiny na kartě ⏩ Tempo (obrázkový film přidá 📝 Zkrácený film)."""
+        return []
+
+    def _tempo_changed(self):
+        proj = self.project
+        if not proj:
+            return
+        key = self.tempo_box.currentData() or ""
+        if key == film.tempo(proj):
+            return
+        if key:
+            proj["tempo"] = key
+        else:
+            proj.pop("tempo", None)
+        ed = getattr(self, "ed", None)
+        if ed is not None:
+            ed.mark_changed()
+        self._looks_to_others()
+        self.append(tr("⏩ Tempo: {} – platí pro nový scénář od AI, nové popisy obrázků a ↺ Navrhnout znovu; hotové "
+                       "panely a scény zůstávají.").format(self.tempo_box.currentText()))
 
     def _enable(self, on: bool):
         """Bez knihy jde jen otevřít knihu – pracovní plocha a karty pro knihu jsou šedé."""
@@ -647,6 +681,15 @@ class AiDraw:
             self.audience.setCurrentIndex(i)
             self.audience.blockSignals(False)
         self.audience.setEnabled(bool(self.project))
+        i = max(0, self.tempo_box.findData(film.tempo(self.project)))
+        if self.tempo_box.currentIndex() != i:
+            self.tempo_box.blockSignals(True)
+            self.tempo_box.setCurrentIndex(i)
+            self.tempo_box.blockSignals(False)
+        self._show_short()
+
+    def _show_short(self):
+        pass
 
     def _audience_changed(self):
         proj = self.project
@@ -2121,6 +2164,144 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
     def project(self) -> dict | None:
         return self.ed.project if self.ed is not None else None
 
+    # ------------------------------------------------------------ 📝 zkrácený film
+    def _tempo_groups(self) -> list:
+        self.short_check = QtWidgets.QCheckBox(tr("📝 Zkrácený film"))
+        self.short_check.setToolTip(tr("Vypravěč nečte celou kapitolu, ale zkrácené převyprávění od AI (jde upravit) – "
+                                       "film je kratší a děj jde rychleji. Vypnuto = celý text jako dosud. Scény "
+                                       "celého a zkráceného filmu se ukládají zvlášť – přepnutím se nic neztratí."))
+        self.short_check.toggled.connect(self._short_toggled)
+        self.short_len = QtWidgets.QComboBox()
+        for r, text in film.SHORT_RATIOS.items():
+            self.short_len.addItem(tr(text), r)
+        self.short_len.setToolTip(tr("Jak moc AI text zkrátí (platí pro nové zkrácení)"))
+        self.short_len.currentIndexChanged.connect(self._short_len_changed)
+        self.b_short_ai = QtWidgets.QPushButton(tr("🤖 Zkrátit text"))
+        self.b_short_ai.setToolTip(tr("AI (zvolená u „popis píše“) napíše zkrácené převyprávění této kapitoly nebo "
+                                      "kapitol od–do – nahradí to současné. Chybějící se zkrátí i samy při "
+                                      "🎬 Vytvořit."))
+        self.b_short_ai.clicked.connect(self.short_from_ai)
+        self.b_short_edit = QtWidgets.QPushButton(tr("✏ Upravit zkrácený text…"))
+        self.b_short_edit.setToolTip(tr("Zkrácený text této kapitoly – co v něm napíšete, to vypravěč přečte "
+                                        "(odstavce oddělte prázdným řádkem)"))
+        self.b_short_edit.clicked.connect(lambda: self.edit_short())
+        return [rb.group(tr("Zkrácený film"), [self.short_check, self.short_len],
+                         [self.b_short_ai, self.b_short_edit])]
+
+    def _show_short(self):
+        if not hasattr(self, "short_check"):
+            return
+        proj = self.project
+        on = film.short_on(proj)
+        for w, val in ((self.short_check, on),):
+            if w.isChecked() != val:
+                w.blockSignals(True)
+                w.setChecked(val)
+                w.blockSignals(False)
+        i = max(0, self.short_len.findData(film.short_ratio(proj)))
+        if self.short_len.currentIndex() != i:
+            self.short_len.blockSignals(True)
+            self.short_len.setCurrentIndex(i)
+            self.short_len.blockSignals(False)
+        self.short_len.setEnabled(bool(proj))
+        self.b_short_ai.setEnabled(bool(proj) and not self.busy)
+        self.b_short_edit.setEnabled(bool(proj) and on and self.ci >= 0)
+
+    def _short_toggled(self, on: bool):
+        proj = self.project
+        if not proj or on == film.short_on(proj):
+            return
+        if on:
+            proj.setdefault("film", {})["short"] = True
+        else:
+            (proj.get("film") or {}).pop("short", None)
+        self.ed.mark_changed()
+        self._show_short()
+        self.show_chapter(self.ci)
+        self.update_info()
+        if on and self.ci >= 0:
+            miss = film.missing_short(proj, self.chapters())
+            self.append(tr("📝 Zkrácený film zapnutý.") + (" " + tr("Kapitoly {} ještě zkrácený text nemají – "
+                                                               "🤖 Zkrátit text, nebo se zkrátí samy při "
+                                                               "🎬 Vytvořit.").format(", ".join(str(c + 1) for c in miss))
+                                                      if miss else ""))
+
+    def _short_len_changed(self):
+        proj = self.project
+        if not proj:
+            return
+        proj.setdefault("film", {})["short_ratio"] = self.short_len.currentData()
+        self.ed.mark_changed()
+        self.update_info()
+
+    def short_from_ai(self):
+        if self.busy or self.ci < 0 or not self.project:
+            return
+        chapters = self._ask_chapters(tr("🤖 Zkrátit text"))
+        if chapters:
+            self.make_short(chapters)
+
+    def make_short(self, chapters: list[int], then=None):
+        """📝 Zkrácené převyprávění kapitol od AI (na pozadí); then = co udělat potom (třeba 🎬 Vytvořit)."""
+        try:
+            complete = self._ai_complete()
+        except Exception as e:  # noqa: BLE001
+            QtWidgets.QMessageBox.warning(self, tr("Obrázkový film"), str(e))
+            return
+        proj, ratio = self.project, film.short_ratio(self.project)
+        self._busy(True)
+
+        def work():
+            for n, ci in enumerate(chapters, 1):
+                if self.cancel.is_set():
+                    raise film.FilmError(tr("Zastaveno."))
+                self.append(tr("📝 Zkracuji kapitolu {}…").format(ci + 1)
+                            + (f" ({n}/{len(chapters)})" if len(chapters) > 1 else ""))
+                paras = film.ai_short(proj, ci, complete, ratio, self.append, self.cancel)
+                bridge().later(lambda ci=ci, paras=paras: self._short_done(proj, ci, paras))
+
+        def done(_res, err):
+            self._busy(False)
+            if err:
+                self.log.appendPlainText("✗ " + str(err))
+                return
+            if then is not None:
+                then()
+
+        run_bg(work, done, owner=self)
+
+    def _short_done(self, proj, ci: int, paras: list[str]):
+        if proj is not self.project:
+            return
+        before = sum(len(p.split()) for p in ab.chapter_texts(proj)[ci][1])
+        film.set_short(proj, ci, paras)
+        self.ed.mark_changed()
+        self.log.appendPlainText(tr("✓ Kapitola {} zkrácena: {} → {} slov.").format(
+            ci + 1, before, sum(len(p.split()) for p in paras)))
+        if ci == self.ci and film.short_on(proj):
+            self.show_chapter(ci)
+        self.update_info()
+
+    def edit_short(self, text: str | None = None) -> bool:
+        """✏ Zkrácený text kapitoly ručně (text = bez okna, pro testy)."""
+        if self.ci < 0 or not self.project:
+            return False
+        if text is None:
+            cur = "\n\n".join(film.short_paras(self.project, self.ci))
+            text, ok = QtWidgets.QInputDialog.getMultiLineText(
+                self, tr("✏ Zkrácený text kapitoly {}").format(self.ci + 1),
+                tr("Co tu napíšete, to vypravěč ve zkráceném filmu přečte. Odstavce oddělte prázdným řádkem; "
+                   "prázdné = kapitola se zkrátí znovu pomocí AI."), cur)
+            if not ok:
+                return False
+        import re as _re
+
+        film.set_short(self.project, self.ci, _re.split(r"\n\s*\n", text))
+        self.ed.mark_changed()
+        self.show_chapter(self.ci)
+        self.update_info()
+        return True
+
     def show_chapter(self, ci: int):
         if ci < 0 or not self.project:
             return
@@ -2128,6 +2309,10 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         self.scenes = film.scenes_for(self.project, ci)
         self.fill_scenes()
         self._undo_reset()
+        self._show_short()
+        if film.short_on(self.project) and film.short_outdated(self.project, ci):
+            self.append(tr("ℹ Text kapitoly {} se od zkrácení změnil – zkrácený text zůstal. Nové zkrácení: "
+                           "⏩ Tempo → 🤖 Zkrátit text.").format(ci + 1))
         if film.scenes_outdated(self.project, ci):
             self.append(tr("ℹ Text kapitoly {} se od scén změnil – scény s popisy a obrázky zůstaly. Nové "
                            "rozdělení podle textu: ↺ Navrhnout znovu.").format(ci + 1))
@@ -2309,7 +2494,8 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         return film.scene_text(self.project, ci, items, k)
 
     def _context_of(self, ci: int, items: list[dict], k: int) -> str:
-        return film.scene_text(self.project, ci, items, k - 1)[-1500:] if k > 0 else ""
+        return (film.scene_text(self.project, ci, items, k - 1)[-1500:] if k > 0 else "") \
+            + film.prev_picture_hint(self.project, items, k)
 
     def _missing_of(self, items: list[dict], k: int) -> bool:
         return film.needs_picture(items, k)
@@ -2334,7 +2520,7 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
             self.bar.setValue(0)
         self.bar.setVisible(on)
         for w in (self.b_draw, self.b_draw_all, self.b_prompt, self.b_describe, self.b_test, self.b_add, self.b_del, self.b_reset,
-                  self.b_image):
+                  self.b_image, self.b_short_ai, self.b_short_edit):
             w.setEnabled(not on)  # seznam kapitol zůstává – při kreslení jde nahlížet do hotových kapitol
         self._undo_buttons()
         self.b_start.setText(tr("⏹ Zastavit") if on else tr("🎬 Vytvořit obrázkový film"))
@@ -2354,7 +2540,7 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
     def append(self, msg: str):
         bridge().later(lambda: self.log.appendPlainText(msg))
 
-    def start(self):
+    def start(self, *_a, _keep_log: bool = False):
         if self.busy:
             self.cancel.set()
             self.log.appendPlainText(tr("Zastavuji…"))
@@ -2362,6 +2548,11 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         if not self.project:
             return
         self.ed.store_current()
+        miss = film.missing_short(self.project, self.chapters()) if film.short_on(self.project) else []
+        if miss:  # 📝 zkrácený film: chybějící zkrácené texty nejdřív napíše AI, pak se film vytvoří
+            self.append(tr("📝 Zkrácený film: nejdřív zkrátím kapitoly {}.").format(", ".join(str(c + 1) for c in miss)))
+            self.make_short(miss, then=lambda: self.start(_keep_log=True))
+            return
         cfg = self.win.cfg
         cfg["audiobook_voice"] = self.voice.currentData()
         cfg["film_size"], cfg["film_subtitles"] = self.size.currentData(), self.subs.isChecked()
@@ -2378,7 +2569,8 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         size, subs, chapters = film.SIZES[self.size.currentData()], self.subs.isChecked(), self.chapters()
         self._busy(True)
         self.b_open.setVisible(False)
-        self.log.clear()
+        if not _keep_log:  # po 📝 zkrácení zůstane záznam, kolik slov měly kapitoly
+            self.log.clear()
 
         def work():
             return film.make_film(proj, out_dir, synth, chapters, size, subs, voices, plan, log=self.append,

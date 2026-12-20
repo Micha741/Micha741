@@ -153,6 +153,8 @@ oblečení</i> (anglicky). V popisu obrázku pak stačí <b>[Jméno]</b> a pohyb
 <b>[Jméno: hooded cloak]</b> = v této scéně jiné oblečení. Před kreslením se vloží vždy stejný vzhled. <b>Pro koho:</b> pro všechny (bez nahoty), nebo pro dospělé (dospělé postavy smí být podle scény i svlečené; děti a mladiství vždy oblečení).</li>
 <li><b>🏠 Místa</b> (karta vedle 👤 Postavy): místa, kde se děj opakuje – AI je určí spolu se vzhledem postav.
 V popisu obrázku <b>{Místo}</b> nebo <b>{Místo: pohled od dveří, večer}</b>. Tlačítko <b>➕ Přidat místo</b> doplní hotová místa – byt, kancelář, restaurace, park, kavárna, ulice, les… (popis jde dál upravit).</li>
+<li><b>⏩ Tempo</b> (karta v Komiksu i Obrázkovém filmu): <b>vypnuto</b> = jako dosud (podrobně). <b>Svižné / rychlé</b> = méně panelů a scén a každý obrázek ukáže nový okamžik, který posouvá děj – AI neopakuje předchozí panel ani stejný záběr. Platí pro nový scénář od AI, nové popisy obrázků a ↺ Navrhnout znovu.</li>
+<li><b>📝 Zkrácený film</b> (Obrázkový film → ⏩ Tempo): vypravěč nečte celou kapitolu, ale zkrácené převyprávění od AI (na polovinu, třetinu nebo pětinu) – <b>🤖 Zkrátit text</b>, nebo se chybějící kapitoly zkrátí samy při 🎬 Vytvořit. Text jde <b>✏ upravit</b>. Vypnutím se vrátí celý film; scény obou verzí se ukládají zvlášť.</li>
 <li><b>🖼 Karty postav a míst…</b>: postava se nakreslí jednou (zepředu, z boku, zezadu), místo jednou (prázdné).
 Kartu jde nakreslit znovu, <b>✏ upravit</b> slovy (jiné oblečení…), <b>💾 uložit</b> jako obrázek, nebo vložit
 vlastní ze souboru; <b>📝 Popis z obrázku</b> z karty napíše popis postavy nebo místa (Gemini, Claude, Ollama

@@ -123,3 +123,69 @@ def test_even_scenes_count():
     assert [s["start"] for s in sc] == [0, 3, 5, 8] and sc[0]["image"] == "obalka" and sc[1]["image"] == "x"
     assert len(film.even_scenes(["a"], [], 20)) == 1                      # nejvýš tolik scén, kolik je odstavců
     assert len(film.even_scenes(["a " * 500, "b", "c"], [], 3)) == 3
+
+
+def test_tempo_and_short_film():
+    """⏩ Tempo (vypnuto = jako dosud) a 📝 zkrácený film: vypravěč čte zkrácený text, scény zvlášť."""
+    p, a, b = book()
+    assert film.tempo(p) == "" and film.scene_words(p) == film.SCENE_WORDS
+    paras = ["slovo " * 100] * 6
+    assert len(film.default_scenes(paras, [], None)) == 3                         # vypnuto: po 150 slovech
+    assert len(film.default_scenes(paras, [], None, 400)) == 2
+    p["tempo"] = "fast"
+    assert film.scene_words(p) == 400
+    items = [{"prompt": "a girl at the door"}, {}]
+    assert "a girl at the door" in film.prev_picture_hint(p, items, 1) and not film.prev_picture_hint(p, items, 0)
+    assert not film.prev_picture_hint({}, items, 1)                               # bez tempa nic
+    full = film.scenes_for(p, 0)
+    film.save_scenes(p, 0, [{"start": 0, "image": a, "prompt": "full"}])
+    asked = []
+
+    def complete(system, user, schema, max_tokens):
+        asked.append((system, user))
+        return {"paragraphs": ["Petr přišel. „Ahoj,“ řekl.", "Pak odešel.", "  "]}
+
+    short = film.ai_short(p, 0, complete, 3)
+    assert short == ["Petr přišel. „Ahoj,“ řekl.", "Pak odešel."] and "neopakuj" in asked[0][0]
+    assert "Zkrať na asi" in asked[0][1] and "Druhý odstavec" in asked[0][1]
+    assert film.missing_short(p, [0]) == [0]
+    film.set_short(p, 0, short)
+    assert film.chapter_items(p, 0)[1] != short                                  # vypnutý zkrácený film
+    p["film"]["short"] = True
+    title, sp, imgs = film.chapter_items(p, 0)
+    assert sp == short and imgs == [(0, a), (1, b)] and not film.missing_short(p, [0])
+    assert film.scenes_for(p, 0)[0]["start"] == 0 and "prompt" not in film.scenes_for(p, 0)[0]
+    film.save_scenes(p, 0, [{"start": 1, "image": b, "prompt": "short"}])
+    assert film.scenes_for(p, 0) == [{"start": 1, "image": b, "prompt": "short"}]
+    assert film.scene_text(p, 0, film.scenes_for(p, 0), 0) == "Pak odešel."
+    assert film.estimate_minutes(p, [0]) < 0.2
+    p["film"].pop("short")                                                        # zpět: celý film beze ztráty
+    assert film.scenes_for(p, 0) == [{"start": 0, "image": a, "prompt": "full"}] and full
+    assert b in book_images.used_names(p)                                          # obrázek ze zkrácených scén
+    assert not film.short_outdated(p, 0)
+    p["chapters"][0]["text"] += "\n\nNový."
+    assert film.short_outdated(p, 0)
+    long_p = {"outline": {"title": "T"}, "chapters": [{"text": "\n\n".join(["věta " * 400] * 8)}]}
+    asked.clear()
+    film.ai_short(long_p, 0, complete, 2)
+    assert len(asked) >= 2 and "neopakuj ho, navaž" in asked[1][1]               # dlouhá kapitola po částech
+
+
+def test_comic_tempo_prompt():
+    import comic
+
+    proj = {"outline": {"title": "T", "characters": []}, "chapters": []}
+    assert comic.tempo_system(proj) == comic.AI_SYSTEM                            # vypnuto = beze změny
+    proj["tempo"] = "balanced"
+    sysm = comic.tempo_system(proj)
+    assert "200–300" in sysm and comic.AI_PER_WORDS not in sysm and "NOVÝ okamžik" in sysm
+    assert comic.AI_PER_WORDS in comic.tempo_system(proj, count=5)                # přesný počet zůstane
+    asked = []
+
+    def complete(system, user, schema, max_tokens):
+        asked.append((system, user))
+        return {"panels": [{"caption": f"Panel {len(asked)}.", "bubbles": [], "prompt": "a dragon"}]}
+
+    comic.ai_panels(["x " * 4000] * 3, proj, complete, "", log=lambda m: None)
+    assert len(asked) == 3 and "200–300" in asked[0][0]
+    assert "Poslední panely" not in asked[0][1] and "Panel 1." in asked[1][1] and "neopakuj je" in asked[1][1]

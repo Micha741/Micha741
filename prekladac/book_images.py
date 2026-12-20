@@ -36,8 +36,9 @@ def used_names(project: dict) -> set[str]:
         names.update(IMG_RE.findall(ch.get("html") or ""))
     if project.get("cover"):
         names.add(project["cover"])
-    for v in ((project.get("film") or {}).get("scenes") or {}).values():  # obrázky vybrané jen pro film
-        names.update(s["image"] for s in v.get("list") or [] if s.get("image"))
+    for key in ("scenes", "short_scenes"):  # obrázky vybrané jen pro film (i 📝 zkrácený)
+        for v in ((project.get("film") or {}).get(key) or {}).values():
+            names.update(s["image"] for s in v.get("list") or [] if s.get("image"))
     for v in ((project.get("comic") or {}).get("chapters") or {}).values():  # obrázky panelů komiksu
         names.update(p["image"] for p in v.get("panels") or [] if p.get("image"))
     for kind in ("char_refs", "place_refs"):  # 🖼 karty postav a míst
@@ -46,8 +47,9 @@ def used_names(project: dict) -> set[str]:
 
 
 def _panels_and_scenes(project: dict):
-    for v in ((project.get("film") or {}).get("scenes") or {}).values():
-        yield from v.get("list") or []
+    for key in ("scenes", "short_scenes"):
+        for v in ((project.get("film") or {}).get(key) or {}).values():
+            yield from v.get("list") or []
     for v in ((project.get("comic") or {}).get("chapters") or {}).values():
         yield from v.get("panels") or []
 

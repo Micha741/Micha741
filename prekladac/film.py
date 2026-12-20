@@ -37,9 +37,127 @@ class FilmError(Exception):
     pass
 
 
+# ------------------------------------------------------------------ ⏩ tempo a 📝 zkrácený film
+TEMPOS = {"": "vypnuto – jako dosud", "balanced": "svižné", "fast": "rychlé – jen hlavní děj"}
+TEMPO_SCENE_WORDS = {"": SCENE_WORDS, "balanced": 250, "fast": 400}
+SHORT_RATIOS = {2: "na polovinu", 3: "na třetinu", 5: "na pětinu"}
+SHORT_CHARS = 9000  # dlouhá kapitola se zkracuje po částech
+
+
+def tempo(project: dict | None) -> str:
+    """⏩ Tempo komiksu a filmu: "" = vypnuto (jako dosud), "balanced" = svižné, "fast" = jen hlavní děj."""
+    t = (project or {}).get("tempo") or ""
+    return t if t in TEMPOS else ""
+
+
+def scene_words(project: dict | None) -> int:
+    return TEMPO_SCENE_WORDS[tempo(project)]
+
+
+def prev_picture_hint(project: dict | None, items: list[dict], k: int) -> str:
+    """⏩ Tempo: AI, která píše popis obrázku, uvidí popis předchozího obrázku – ať nakreslí jiný okamžik."""
+    if not tempo(project) or not 0 < k <= len(items):
+        return ""
+    prev = (items[k - 1].get("prompt") or "").strip()
+    return ("\n\nPrevious picture (already drawn – draw a NEW moment that moves the story on, with a different "
+            f"composition, not the same situation again): {prev[:400]}") if prev else ""
+
+
+def short_on(project: dict | None) -> bool:
+    """📝 Zkrácený film: vypravěč čte zkrácené převyprávění kapitoly (od AI, jde upravit), ne celý text."""
+    return bool(((project or {}).get("film") or {}).get("short"))
+
+
+def short_ratio(project: dict | None) -> int:
+    r = ((project or {}).get("film") or {}).get("short_ratio") or 3
+    return r if r in SHORT_RATIOS else 3
+
+
+def short_entry(project: dict, ci: int) -> dict | None:
+    return (((project.get("film") or {}).get("short_text") or {}).get(str(ci))) or None
+
+
+def short_paras(project: dict, ci: int) -> list[str]:
+    e = short_entry(project, ci)
+    return [p for p in (e or {}).get("paras") or [] if p.strip()]
+
+
+def short_outdated(project: dict, ci: int) -> bool:
+    """Text kapitoly se od zkrácení změnil (zkrácený text zůstal, jak byl)."""
+    e = short_entry(project, ci)
+    return bool(e) and e.get("hash") != cs.text_hash(ab.chapter_texts(project)[ci][1])
+
+
+def set_short(project: dict, ci: int, paras: list[str]) -> None:
+    paras = [p.strip() for p in paras if p.strip()]
+    store = project.setdefault("film", {}).setdefault("short_text", {})
+    if paras:
+        store[str(ci)] = {"hash": cs.text_hash(ab.chapter_texts(project)[ci][1]), "paras": paras}
+    else:
+        store.pop(str(ci), None)
+
+
+def missing_short(project: dict, chapters) -> list[int]:
+    """Kapitoly, které ve zkráceném filmu ještě nemají zkrácený text."""
+    return [ci for ci in chapters if not short_paras(project, ci)]
+
+
+SHORT_SYSTEM = (
+    "Jsi scenárista. Převyprávěj úryvek kapitoly knihy zkráceně pro vypravěče obrázkového filmu. Zachovej hlavní "
+    "děj v pořadí, jak jde, a důležité repliky jako přímou řeč v uvozovkách „…“ (ať je mohou číst hlasy postav). "
+    "Vynech popisy, úvahy, vedlejší odbočky a opakování; každý odstavec musí posunout děj dál a nic, co už zaznělo, "
+    "neopakuj. Piš plynule v jazyce knihy, v minulém čase jako vypravěč, bez nadpisů a bez poznámek. "
+    "Vrať JSON {\"paragraphs\": [odstavce]} – krátké odstavce o 1 až 4 větách.")
+SHORT_SCHEMA = {"type": "object", "properties": {"paragraphs": {"type": "array", "items": {"type": "string"}}},
+                "required": ["paragraphs"]}
+
+
+def ai_short(project: dict, ci: int, complete, ratio: int | None = None, log=print, cancel=None) -> list[str]:
+    """📝 Zkrácené převyprávění kapitoly od AI (asi na 1/ratio délky) – odstavce pro vypravěče filmu."""
+    ratio = ratio or short_ratio(project)
+    _t, paras = ab.chapter_texts(project)[ci]
+    chunks, cur = [], []
+    for p in paras:
+        if cur and sum(len(x) for x in cur) + len(p) > SHORT_CHARS:
+            chunks.append(cur)
+            cur = []
+        cur.append(p)
+    if cur:
+        chunks.append(cur)
+    chars = "\n".join(f"- {c.get('name')}: {c.get('description', '')}"
+                      for c in (project.get("outline") or {}).get("characters") or [] if c.get("name"))
+    out: list[str] = []
+    for n, part in enumerate(chunks, 1):
+        if cancel is not None and cancel.is_set():
+            raise FilmError("Zastaveno.")
+        if len(chunks) > 1:
+            log(f"   📝 část {n}/{len(chunks)}…")
+        words = max(30, sum(len(x.split()) for x in part) // ratio)
+        user = (f"Kniha: {(project.get('outline') or {}).get('title', '')}\n"
+                + (f"Postavy:\n{chars}\n\n" if chars else "")
+                + (f"Zkrácený text předchozí části (už zazněl – neopakuj ho, navaž):\n{' '.join(out)[-1500:]}\n\n"
+                   if out else "")
+                + f"Zkrať na asi {words} slov.\n\nÚryvek:\n" + "\n\n".join(part))
+        res = complete(SHORT_SYSTEM, user, SHORT_SCHEMA, 8000) or {}
+        out += [p.strip() for p in res.get("paragraphs") or [] if isinstance(p, str) and p.strip()]
+    if not out:
+        raise FilmError("AI nevrátila zkrácený text.")
+    return out
+
+
 # ------------------------------------------------------------------ text a obrázky kapitoly
 def chapter_items(project: dict, ci: int) -> tuple[str, list[str], list[tuple[int, str]]]:
-    """(název, odstavce jako v audioknize, [(číslo odstavce, obrázek)]) – obrázek patří k odstavci za ním."""
+    """(název, odstavce jako v audioknize, [(číslo odstavce, obrázek)]) – obrázek patří k odstavci za ním.
+    📝 Zkrácený film: odstavce zkráceného textu, obrázky z knihy na odpovídajících místech."""
+    title, paras, images = _book_items(project, ci)
+    short = short_paras(project, ci) if short_on(project) else []
+    if not short:
+        return title, paras, images
+    n, m = max(1, len(paras)), len(short)
+    return title, short, [(min(m - 1, k * m // n), name) for k, name in images]
+
+
+def _book_items(project: dict, ci: int) -> tuple[str, list[str], list[tuple[int, str]]]:
     title, paras = ab.chapter_texts(project)[ci]
     ch = project["chapters"][ci]
     names = [n for n in book_images.IMG_RE.findall(ch.get("html") or "") if (project.get("images") or {}).get(n)]
@@ -68,8 +186,9 @@ def chapter_items(project: dict, ci: int) -> tuple[str, list[str], list[tuple[in
     return title, paras, list(zip(marks, names))
 
 
-def default_scenes(paras: list[str], images: list[tuple[int, str]], cover: str | None = None) -> list[dict]:
-    """Nová scéna u každého obrázku a po asi SCENE_WORDS slovech; scéna bez nového obrázku drží předchozí."""
+def default_scenes(paras: list[str], images: list[tuple[int, str]], cover: str | None = None,
+                   words_per: int = SCENE_WORDS) -> list[dict]:
+    """Nová scéna u každého obrázku a po asi words_per slovech (⏩ tempo); scéna bez nového obrázku drží předchozí."""
     at: dict[int, str] = {}
     for p, name in images:  # víc obrázků u jednoho odstavce → další dostanou následující odstavce
         while p in at and p < len(paras) - 1:
@@ -80,7 +199,7 @@ def default_scenes(paras: list[str], images: list[tuple[int, str]], cover: str |
         new = i in at
         if new:
             cur = at[i]
-        if i == 0 or new or words >= SCENE_WORDS:
+        if i == 0 or new or words >= words_per:
             if scenes and scenes[-1]["start"] == i:
                 scenes[-1]["image"] = cur
             else:
@@ -129,11 +248,16 @@ def even_scenes(paras: list[str], images: list[tuple[int, str]], n: int, cover: 
     return scenes
 
 
+def _store_key(project: dict) -> str:
+    """Scény celého filmu a zkráceného filmu se ukládají zvlášť – přepnutí nic nesmaže."""
+    return "short_scenes" if short_on(project) else "scenes"
+
+
 def _saved(project: dict, ci: int) -> tuple[dict | None, bool]:
-    store = (project.get("film") or {}).get("scenes") or {}
+    store = (project.get("film") or {}).get(_store_key(project)) or {}
     if not store:
         return None, False
-    hashes = [cs.text_hash(paras) for _t, paras in ab.chapter_texts(project)]
+    hashes = [cs.text_hash(chapter_items(project, i)[1]) for i in range(len(ab.chapter_texts(project)))]
     return cs.saved_entry(store, ci, hashes, "list")
 
 
@@ -148,7 +272,7 @@ def scenes_for(project: dict, ci: int) -> list[dict]:
             scenes = [s for s in scenes if s.get("start", 0) < max(1, len(paras))]
         if scenes:
             return scenes
-    return default_scenes(paras, images, project.get("cover"))
+    return default_scenes(paras, images, project.get("cover"), scene_words(project))
 
 
 def scenes_outdated(project: dict, ci: int) -> bool:
@@ -172,7 +296,8 @@ def needs_picture(scenes: list[dict], k: int) -> bool:
 def save_scenes(project: dict, ci: int, scenes: list[dict]) -> None:
     _t, paras, _i = chapter_items(project, ci)
     scenes = sorted(scenes, key=lambda s: s["start"])
-    project.setdefault("film", {}).setdefault("scenes", {})[str(ci)] = {"hash": cs.text_hash(paras), "list": scenes}
+    project.setdefault("film", {}).setdefault(_store_key(project), {})[str(ci)] = {"hash": cs.text_hash(paras),
+                                                                                  "list": scenes}
 
 
 # ------------------------------------------------------------------ obraz
@@ -519,7 +644,7 @@ def make_film(project: dict, out_dir: str | Path, synth, chapters: list[int] | N
     ab.reset_stats()
     files = []
     for k, i in enumerate(idx):
-        title, paras = chs[i]
+        title, paras, _imgs = chapter_items(project, i)  # 📝 zkrácený film = zkrácený text
         log(f"🎬 Kapitola {i + 1}/{len(chs)}: {title}")
         out = folder / f"{i + 1:02d} {ab.safe_name(title)}.mp4"
         rows = plan(i, paras) if plan else None
@@ -534,8 +659,17 @@ def make_film(project: dict, out_dir: str | Path, synth, chapters: list[int] | N
 
 
 def estimate_minutes(project: dict, chapters: list[int]) -> float:
-    """Hrubý odhad délky filmu (asi 900 znaků za minutu řeči)."""
-    return ab.count_chars(project, chapters) / 900
+    """Hrubý odhad délky filmu (asi 900 znaků za minutu řeči); 📝 zkrácený film podle zkráceného textu
+    (kapitola, která ho ještě nemá, podle zvolené délky)."""
+    if not short_on(project):
+        return ab.count_chars(project, chapters) / 900
+    chs, total = ab.chapter_texts(project), 0
+    for i in chapters:
+        if 0 <= i < len(chs):
+            short = short_paras(project, i)
+            total += len(chs[i][0]) + (sum(len(p) for p in short) if short
+                                       else sum(len(p) for p in chs[i][1]) / short_ratio(project))
+    return total / 900
 
 
 
