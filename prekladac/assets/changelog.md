@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.285 (20. 12. 2026)**
 - 🏠 Místa → 🚪 místnosti: „🏢 Místo s místnostmi“ (byt, dům, restaurace, kancelář, škola, nemocnice, kino) a „🚪 Přidat místnost k…“ jakémukoli místu – byt a dům: obývák, kuchyň, koupelna, ložnice, chodba, garáž, sklep, půda, zahrada, balkon…; restaurace: sál, kuchyň, bar, toalety, terasa, salonek; kancelář: recepce, open space, zasedačka, kancelář šéfa, kuchyňka; škola: třída, chodba, tělocvična, jídelna, sborovna, ředitelna, hřiště, šatna; nemocnice: pokoj, chodba, čekárna, ordinace, operační sál, JIP, recepce; kino: sál, foyer, pokladna, bufet, promítací kabina – nebo vlastní místnost. Místnost se jmenuje třeba Byt – koupelna nebo Dům – garáž a při kreslení dostane i popis bytu / domu, ke kterému patří, takže všechny místnosti ladí. V popisu obrázku {Byt – koupelna}; je-li v knize jen jedna koupelna, stačí {Koupelna}.
 
 **1.0.283 (20. 12. 2026)**
