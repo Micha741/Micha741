@@ -1237,6 +1237,7 @@ def prepare_prompt(prompt: str, engine: str, cfg: dict | None, project: dict | N
 
 # ------------------------------------------------------------------ 🖼 karty postav a míst (referenční obrázky)
 MAX_CHAR_REFS = 3
+MAX_PLACE_REFS = 4  # víc míst na jednom obrázku (pokoj a za oknem ulice, chodba a kuchyň…)
 
 
 def refs(project: dict | None, kind: str) -> dict[str, str]:
@@ -1265,7 +1266,7 @@ def _mentions(name: str, text: str) -> bool:
 
 def ref_targets(prompt: str, scene_text: str, project: dict | None) -> list[tuple[str, str]]:
     """Které karty patří k obrázku: [Jméno] a {Místo} v popisu, jinak jména zmíněná v textu scény.
-    Jen ty, které kartu (obrázek) mají – nejvýš 3 postavy a 1 místo."""
+    Jen ty, které kartu (obrázek) mají – nejvýš 3 postavy a 4 místa."""
     cr, pr = refs(project, "char"), refs(project, "place")
     out: list[tuple[str, str]] = []
     chars = [k for m in LOOK_RE.finditer(prompt) if (k := _resolve(m.group(1), cr))]
@@ -1277,8 +1278,8 @@ def ref_targets(prompt: str, scene_text: str, project: dict | None) -> list[tupl
     pls = [k for m in PLACE_RE.finditer(prompt) if (k := _resolve_place(m.group(1), pr))]
     if not PLACE_RE.search(prompt):
         pls = [k for k in pr if _mentions(k, scene_text)]
-    if pls:
-        out.append(("place", pls[0]))
+    for k in list(dict.fromkeys(pls))[:MAX_PLACE_REFS]:
+        out.append(("place", k))
     return out
 
 
@@ -1368,6 +1369,9 @@ def gemini_refs_prompt(prompt: str, imgs: list[tuple[str, str, bytes]]) -> str:
         else:
             lines.append(f"Image {i}: place „{name}“ – keep the same room or place, furniture, colours and light, "
                          "but seen from the camera angle the scene describes.")
+    if sum(k != "char" for k, _n, _d in imgs) > 1:
+        lines.append("Several places: show them in one picture the way the scene describes (e.g. one seen through a "
+                     "window or an open door, or side by side in one wide view), each looking like its card.")
     return ("The attached images are reference cards for a book illustration.\n" + "\n".join(lines)
             + "\nDraw ONE NEW picture of the scene below – do not copy the reference layout (no side-by-side views, "
               "no grey background), no text or letters, landscape 16:9.\n\nScene:\n" + prompt)

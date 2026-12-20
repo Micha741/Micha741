@@ -647,3 +647,18 @@ def test_rooms_of_restaurant_office_school_hospital_cinema():
         assert rooms and set(rooms) == set(iai.AREA_ROOMS[area])
     assert iai.area_default_rooms("dům") == iai.HOMES["Dům"] and "Kino" in iai.PLACE_PRESETS
     assert iai.add_rooms(p, "Kino", ["sál"])[0] == "Kino" and "cinema" in iai.apply_looks("{Kino – sál}", p)
+
+
+def test_up_to_four_place_cards():
+    """🖼 Na jednom obrázku až 4 karty míst (a 3 postavy) – Gemini dostane i pokyn, jak je spojit."""
+    import image_ai as iai
+
+    names = ["Byt – obývák", "Byt – chodba", "Byt – kuchyň", "Ulice", "Park"]
+    p = {"places": {n: {"look": n} for n in names}, "images": {f"{i}.jpg": "eA==" for i in range(5)},
+         "place_refs": {n: f"{i}.jpg" for i, n in enumerate(names)}}
+    prompt = "{Byt – obývák} " + " ".join("{" + n + "}" for n in names) + " {Ulice}"
+    got = iai.ref_targets(prompt, "", p)
+    assert got == [("place", n) for n in names[:4]] and iai.MAX_PLACE_REFS == 4
+    text = iai.gemini_refs_prompt("x", [(k, n, b"") for k, n in got])
+    assert "Several places" in text and "Image 4: place „Ulice“" in text
+    assert "Several places" not in iai.gemini_refs_prompt("x", [("place", "Ulice", b"")])
