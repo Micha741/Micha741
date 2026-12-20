@@ -907,6 +907,7 @@ PLACE_PRESETS = {
     "Les": "forest, tall trees, moss, ferns, narrow path, sunlight through the leaves",
     "Pláž": "sandy beach, sea waves, blue sky, beach umbrellas, dunes with grass",
     "Nádraží": "train station platform, train on the rails, departure board, benches, roof over the platform",
+    "Kino": "cinema, red velvet seats, big screen, dim light, posters of films",
 }
 BASIC_PLACES = ("Byt", "Kancelář", "Restaurace", "Park")
 # 🚪 Místnosti: „Byt – koupelna“ = popis bytu + popis koupelny – všechny místnosti jednoho bytu / domu ladí
@@ -930,6 +931,70 @@ ROOM_PRESETS = {
 }
 HOMES = {"Byt": ("obývák", "kuchyň", "koupelna", "ložnice", "chodba"),
          "Dům": ("obývák", "kuchyň", "koupelna", "ložnice", "chodba", "garáž")}
+# Místnosti, které patří k jiným místům (restaurace, kancelář…) – mají přednost před místnostmi bytu
+AREA_ROOMS = {
+    "Restaurace": {
+        "sál": "dining hall, tables with tablecloths, chairs, candles, waiters",
+        "kuchyň": "professional restaurant kitchen, steel counters, big stoves, pots and pans, cooks in white",
+        "bar": "bar counter with bottles on shelves, high stools, beer taps, warm lights",
+        "toalety": "restaurant restroom, tiles, washbasins with mirrors, cubicle doors",
+        "terasa": "outdoor terrace, tables with umbrellas, flower boxes, view of the street",
+        "salonek": "small private dining room, one long table, paintings on the walls",
+    },
+    "Kancelář": {
+        "recepce": "office reception, front desk, waiting chairs, company logo on the wall, plants",
+        "open space": "open-plan office, rows of desks with monitors, office chairs",
+        "zasedačka": "meeting room, long table with chairs, projector screen, whiteboard, glass wall",
+        "kancelář šéfa": "boss's office, big desk, leather chair, bookshelf, view over the city",
+        "kuchyňka": "small office kitchenette, coffee machine, fridge, small table",
+        "chodba": "office corridor, glass doors, carpet, ceiling lights",
+        "toalety": "office restroom, tiles, washbasins with mirrors",
+    },
+    "Škola": {
+        "třída": "classroom, rows of desks, blackboard, teacher's desk, big windows",
+        "chodba": "school corridor, lockers, notice board, children's drawings on the walls",
+        "tělocvična": "school gym, wooden floor, wall bars, basketball hoops, gym mats",
+        "jídelna": "school canteen, long tables, trays, serving counter",
+        "sborovna": "staff room, table with chairs, coffee cups, shelves with folders",
+        "ředitelna": "headmaster's office, desk, chair, bookshelf with folders, flag",
+        "hřiště": "schoolyard playground, football goals, benches, trees",
+        "šatna": "school cloakroom, rows of hooks with coats, shoe benches",
+    },
+    "Nemocnice": {
+        "pokoj": "hospital room, hospital bed, medical monitors, curtain divider, window",
+        "chodba": "hospital corridor, white walls, wheelchairs, signs, bright lights",
+        "čekárna": "waiting room, rows of chairs, reception window, posters",
+        "ordinace": "doctor's office, desk with computer, examination couch, medical cabinet",
+        "operační sál": "operating room, operating table, big surgical lights, monitors, staff in green scrubs",
+        "jednotka intenzivní péče": "intensive care unit, beds with monitors and tubes, glass walls",
+        "recepce": "hospital reception, front desk, nurse, signs to departments",
+    },
+    "Kino": {
+        "sál": "cinema hall, rows of red velvet seats, big screen, dim light",
+        "foyer": "cinema foyer, film posters, ticket counter, carpet, lights",
+        "pokladna": "cinema ticket counter, screens with showtimes, queue",
+        "bufet": "cinema snack bar, popcorn machine, drinks, sweets",
+        "promítací kabina": "projection booth, film projector, small window to the hall",
+        "toalety": "cinema restroom, tiles, washbasins with mirrors",
+    },
+}
+
+
+def area_rooms(place: str) -> dict[str, str]:
+    """Hotové místnosti pro místo (restaurace → sál, kuchyň, bar…); byt, dům a jiná místa → místnosti bytu."""
+    key = _norm(place)
+    for area, rooms in AREA_ROOMS.items():
+        if _norm(area) == key:
+            return rooms
+    return ROOM_PRESETS
+
+
+def area_default_rooms(place: str) -> tuple[str, ...]:
+    """Místnosti pro „… s místnostmi“."""
+    for h, rooms in HOMES.items():
+        if _norm(h) == _norm(place):
+            return rooms
+    return tuple(area_rooms(place))
 
 
 def room_name(parent: str, room: str) -> str:
@@ -983,7 +1048,7 @@ def add_rooms(project: dict, parent: str, rooms) -> list[str]:
         r = r.strip()
         name = room_name(pk, r)
         if r and _norm(name) not in names:
-            pl[name] = {"look": ROOM_PRESETS.get(r.lower()) or r}
+            pl[name] = {"look": area_rooms(pk).get(r.lower()) or ROOM_PRESETS.get(r.lower()) or r}
             names.add(_norm(name))
             added.append(name)
     if added:

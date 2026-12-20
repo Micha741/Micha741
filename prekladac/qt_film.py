@@ -797,18 +797,20 @@ class AiDraw:
         menu.clear()
         menu.addAction(tr("➕ Základní: byt, kancelář, restaurace, park"),
                        lambda: self.add_places(iai.BASIC_PLACES))
-        for home, rooms in iai.HOMES.items():
-            menu.addAction(tr("🏠 {} s místnostmi ({})").format(tr(home), ", ".join(tr(r) for r in rooms)),
-                           lambda h=home, r=rooms: self.add_rooms(h, r))
+        whole = menu.addMenu(tr("🏢 Místo s místnostmi"))
+        for area in list(iai.HOMES) + list(iai.AREA_ROOMS):
+            rooms = iai.area_default_rooms(area)
+            whole.addAction(tr("{} ({})").format(tr(area), ", ".join(tr(r) for r in rooms)),
+                            lambda h=area, r=rooms: self.add_rooms(h, r))
         sub = menu.addMenu(tr("🚪 Přidat místnost k…"))
         pl = iai.places(self.project) if self.project else {}
         homes = [k for k in pl if not iai.place_parent(k, pl) and len(iai.ROOM_SEP_RE.split(k, 1)) == 1]
-        for h in iai.HOMES:
+        for h in list(iai.HOMES) + list(iai.AREA_ROOMS):
             if not any(iai._norm(h) == iai._norm(k) for k in homes):
                 homes.append(h)
         for h in homes:
             hm = sub.addMenu(h)
-            for r in iai.ROOM_PRESETS:
+            for r in iai.area_rooms(h):
                 hm.addAction(tr(r), lambda h=h, r=r: self.add_rooms(h, [r]))
             hm.addSeparator()
             hm.addAction(tr("✏ Jiná místnost…"), lambda h=h: self.add_own_room(h))

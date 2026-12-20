@@ -73,7 +73,7 @@
 # Historie verzí
 
 **Nová verze**
-- 🏠 Místa → 🚪 místnosti: „Byt s místnostmi“, „Dům s místnostmi“ a „Přidat místnost k…“ (obývák, kuchyň, koupelna, ložnice, dětský pokoj, chodba, pracovna, jídelna, garáž, sklep, půda, zahrada, balkon nebo vlastní). Místnost se jmenuje třeba Byt – koupelna nebo Dům – garáž a při kreslení dostane i popis bytu / domu, ke kterému patří, takže všechny místnosti ladí. V popisu obrázku {Byt – koupelna}; je-li v knize jen jedna koupelna, stačí {Koupelna}.
+- 🏠 Místa → 🚪 místnosti: „🏢 Místo s místnostmi“ (byt, dům, restaurace, kancelář, škola, nemocnice, kino) a „🚪 Přidat místnost k…“ jakémukoli místu – byt a dům: obývák, kuchyň, koupelna, ložnice, chodba, garáž, sklep, půda, zahrada, balkon…; restaurace: sál, kuchyň, bar, toalety, terasa, salonek; kancelář: recepce, open space, zasedačka, kancelář šéfa, kuchyňka; škola: třída, chodba, tělocvična, jídelna, sborovna, ředitelna, hřiště, šatna; nemocnice: pokoj, chodba, čekárna, ordinace, operační sál, JIP, recepce; kino: sál, foyer, pokladna, bufet, promítací kabina – nebo vlastní místnost. Místnost se jmenuje třeba Byt – koupelna nebo Dům – garáž a při kreslení dostane i popis bytu / domu, ke kterému patří, takže všechny místnosti ladí. V popisu obrázku {Byt – koupelna}; je-li v knize jen jedna koupelna, stačí {Koupelna}.
 
 **1.0.283 (20. 12. 2026)**
 - ⏩ Tempo (nová karta v Komiksu i Obrázkovém filmu): vypnuto = jako dosud; svižné / rychlé = méně panelů a scén a každý obrázek musí ukázat nový okamžik, který posouvá děj – AI vidí, co už ukázaly předchozí panely a obrázek, a neopakuje je.

@@ -3332,9 +3332,12 @@ def test_place_presets_button(qapp, tmp_path):
     menu = comic_page.b_place_add.menu()
     comic_page._fill_place_menu(menu)
     acts = [a.text() for a in menu.actions()]
-    assert any("Základní" in t for t in acts) and "Restaurace" in acts and any("Dům s místnostmi" in t for t in acts)
-    sub = next(a.menu() for a in menu.actions() if a.menu() is not None)
-    assert {"byt", "Byt", "Dům"} & {a.text() for a in sub.actions()}
+    assert any("Základní" in t for t in acts) and "Restaurace" in acts and "Kino" in acts
+    whole, sub = [a.menu() for a in menu.actions() if a.menu() is not None][:2]
+    assert any(t.startswith("Kino (") for t in (a.text() for a in whole.actions()))
+    rooms = {a.text(): a.menu() for a in sub.actions() if a.menu()}
+    assert "byt" in rooms and "Nemocnice" in rooms and "operační sál" in [a.text() for a in rooms["Nemocnice"].actions()]
+    assert "garáž" in [a.text() for a in rooms["byt"].actions()]
     assert comic_page.add_places(iai.BASIC_PLACES) == ["Kancelář", "Restaurace", "Park"]
     assert ed.project["places"]["byt"]["look"] == "my own flat" and "restaurant" in ed.project["places"]["Restaurace"]["look"]
     assert "Restaurace:" in film_page.places_edit.toPlainText() and ed.dirty

@@ -630,3 +630,20 @@ def test_rooms_of_flat_and_house():
     assert "white walls" in iai.ref_prompt("place", "Byt – kuchyň", p, "")
     p["images"], p["place_refs"] = {"x.jpg": "eA=="}, {"Byt – kuchyň": "x.jpg"}
     assert iai.ref_targets("{kuchyň}", "", p) == [("place", "Byt – kuchyň")]
+
+
+def test_rooms_of_restaurant_office_school_hospital_cinema():
+    import image_ai as iai
+
+    p = {}
+    added = iai.add_rooms(p, "Restaurace", ["kuchyň", "bar"])
+    assert added == ["Restaurace", "Restaurace – kuchyň", "Restaurace – bar"]
+    assert "professional restaurant kitchen" in p["places"]["Restaurace – kuchyň"]["look"]  # ne kuchyň bytu
+    assert "restaurant interior" in iai.apply_looks("{Restaurace – bar}", p)
+    iai.add_rooms(p, "Dům", ["kuchyň"])
+    assert "sink under the window" in p["places"]["Dům – kuchyň"]["look"]
+    for area in ("Kancelář", "Škola", "Nemocnice", "Kino"):
+        rooms = iai.area_default_rooms(area)
+        assert rooms and set(rooms) == set(iai.AREA_ROOMS[area])
+    assert iai.area_default_rooms("dům") == iai.HOMES["Dům"] and "Kino" in iai.PLACE_PRESETS
+    assert iai.add_rooms(p, "Kino", ["sál"])[0] == "Kino" and "cinema" in iai.apply_looks("{Kino – sál}", p)
