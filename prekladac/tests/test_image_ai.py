@@ -608,3 +608,25 @@ def test_looks_from_outline_without_ai(monkeypatch):
         "dívka s rudými copy, zelené šaty", "a girl with red braids, green dress"))
     out = iai.prepare_prompt("[Rozárka] running", "sd-gpu", {}, proj, lambda *_: None)
     assert out == "(a girl with red braids, green dress) running"
+
+
+def test_rooms_of_flat_and_house():
+    """🚪 Místnosti: „Byt – koupelna“ = popis bytu + koupelny; {Koupelna} najde jedinou koupelnu."""
+    import image_ai as iai
+
+    p = {"places": {"Byt": {"look": "modern flat, white walls"}}}
+    assert iai.add_rooms(p, "byt", ["koupelna", "kuchyň"]) == ["Byt – koupelna", "Byt – kuchyň"]
+    assert iai.add_rooms(p, "Byt", ["koupelna"]) == []
+    assert iai.add_rooms(p, "Dům", iai.HOMES["Dům"])[:2] == ["Dům", "Dům – obývák"]
+    pl = iai.places(p)
+    assert iai.place_parent("Byt – koupelna", pl) == "Byt" and iai.place_parent("Byt", pl) is None
+    assert iai.place_look(pl, "Byt – koupelna").startswith("modern flat, white walls, bathroom")
+    assert "white walls" in iai.apply_looks("{Byt - koupelna: ráno}", p) and "ráno" in iai.apply_looks("{Byt/koupelna: ráno}", p)
+    assert "family house" in iai.apply_looks("{Dům – garáž}", p)
+    assert "bathroom" in iai.apply_looks("{Dům – koupelna}", p) and "family house" in iai.apply_looks("{Dům – koupelna}", p)
+    p["places"].pop("Dům – koupelna")
+    assert "modern flat" in iai.apply_looks("{koupelna}", p)                    # jediná koupelna
+    assert "Byt – koupelna" in iai.looks_prompt_part(p) and "modern flat, white walls, bathroom" in iai.looks_prompt_part(p)
+    assert "white walls" in iai.ref_prompt("place", "Byt – kuchyň", p, "")
+    p["images"], p["place_refs"] = {"x.jpg": "eA=="}, {"Byt – kuchyň": "x.jpg"}
+    assert iai.ref_targets("{kuchyň}", "", p) == [("place", "Byt – kuchyň")]

@@ -3329,8 +3329,12 @@ def test_place_presets_button(qapp, tmp_path):
     win.show_editor(ed)
     win.nav.setCurrentRow(win.COMIC_ROW)
     comic_page, film_page = win.media_page.comic, win.media_page.film
-    acts = [a.text() for a in comic_page.b_place_add.menu().actions()]
-    assert any("Základní" in t for t in acts) and "Restaurace" in acts
+    menu = comic_page.b_place_add.menu()
+    comic_page._fill_place_menu(menu)
+    acts = [a.text() for a in menu.actions()]
+    assert any("Základní" in t for t in acts) and "Restaurace" in acts and any("Dům s místnostmi" in t for t in acts)
+    sub = next(a.menu() for a in menu.actions() if a.menu() is not None)
+    assert {"byt", "Byt", "Dům"} & {a.text() for a in sub.actions()}
     assert comic_page.add_places(iai.BASIC_PLACES) == ["Kancelář", "Restaurace", "Park"]
     assert ed.project["places"]["byt"]["look"] == "my own flat" and "restaurant" in ed.project["places"]["Restaurace"]["look"]
     assert "Restaurace:" in film_page.places_edit.toPlainText() and ed.dirty
@@ -3341,6 +3345,12 @@ def test_place_presets_button(qapp, tmp_path):
     for page in (comic_page, film_page):
         assert page.save_state.text() == "✓ uloženo" and str(ed.path) in page.save_state.toolTip()
     assert comic_page.add_places(["Park"]) == []
+    assert comic_page.add_rooms("Dům", ["garáž", "chodba"]) == ["Dům", "Dům – garáž", "Dům – chodba"]
+    assert comic_page.add_own_room("byt", "spíž") == ["byt – spíž"]          # k místu, které už kniha má
+    assert "Dům – garáž:" in film_page.places_edit.toPlainText()
+    drawn = iai.apply_looks("{Dům – garáž: večer}", ed.project)
+    assert "family house" in drawn and "garage" in drawn and "večer" in drawn
+    assert "my own flat" in iai.apply_looks("{spíž}", ed.project)
     assert "city park" in iai.apply_looks("{Park: evening}", ed.project)
     ed.dirty = False
     ed.close()

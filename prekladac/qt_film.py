@@ -188,14 +188,12 @@ class AiDraw:
                                   "se jen postoj a úhel pohledu. Umí Gemini a FLUX.1 Kontext."))
         self.b_refs.clicked.connect(self.open_refs)
         self.b_place_add = QtWidgets.QPushButton(tr("➕ Přidat místo"))
-        self.b_place_add.setToolTip(tr("Hotová místa děje (byt, kancelář, restaurace, park…) – v popisu obrázku pak "
-                                       "stačí {Byt} nebo {Kancelář: u okna, večer}. Popis místa jde dál upravit."))
+        self.b_place_add.setToolTip(tr("Hotová místa děje (byt, kancelář, restaurace, park…), byt nebo dům "
+                                       "s místnostmi a místnost k jakémukoli místu (Byt – koupelna, Dům – garáž). "
+                                       "V popisu obrázku pak stačí {Byt – koupelna} nebo {Kancelář: u okna, večer}; "
+                                       "místnost dostane i popis bytu, ke kterému patří. Popis jde dál upravit."))
         menu = QtWidgets.QMenu(self.b_place_add)
-        menu.addAction(tr("➕ Základní: byt, kancelář, restaurace, park"),
-                       lambda: self.add_places(iai.BASIC_PLACES))
-        menu.addSeparator()
-        for name in iai.PLACE_PRESETS:
-            menu.addAction(tr(name), lambda n=name: self.add_places([n]))
+        menu.aboutToShow.connect(lambda m=menu: self._fill_place_menu(m))
         self.b_place_add.setMenu(menu)
         self.b_refs2 = QtWidgets.QPushButton(self.b_refs.text())
         self.b_refs2.setToolTip(self.b_refs.toolTip())
@@ -794,20 +792,65 @@ class AiDraw:
         lb.style().polish(lb)
         lb.setVisible(True)
 
-    def add_places(self, names) -> list[str]:
-        """➕ Doplní hotová místa děje; ta, která kniha už má, se nezmění."""
+    def _fill_place_menu(self, menu: QtWidgets.QMenu):
+        """➕ Přidat místo: hotová místa, byt / dům s místnostmi a místnost k libovolnému místu."""
+        menu.clear()
+        menu.addAction(tr("➕ Základní: byt, kancelář, restaurace, park"),
+                       lambda: self.add_places(iai.BASIC_PLACES))
+        for home, rooms in iai.HOMES.items():
+            menu.addAction(tr("🏠 {} s místnostmi ({})").format(tr(home), ", ".join(tr(r) for r in rooms)),
+                           lambda h=home, r=rooms: self.add_rooms(h, r))
+        sub = menu.addMenu(tr("🚪 Přidat místnost k…"))
+        pl = iai.places(self.project) if self.project else {}
+        homes = [k for k in pl if not iai.place_parent(k, pl) and len(iai.ROOM_SEP_RE.split(k, 1)) == 1]
+        for h in iai.HOMES:
+            if not any(iai._norm(h) == iai._norm(k) for k in homes):
+                homes.append(h)
+        for h in homes:
+            hm = sub.addMenu(h)
+            for r in iai.ROOM_PRESETS:
+                hm.addAction(tr(r), lambda h=h, r=r: self.add_rooms(h, [r]))
+            hm.addSeparator()
+            hm.addAction(tr("✏ Jiná místnost…"), lambda h=h: self.add_own_room(h))
+        menu.addSeparator()
+        for name in iai.PLACE_PRESETS:
+            menu.addAction(tr(name), lambda n=name: self.add_places([n]))
+
+    def add_rooms(self, parent: str, rooms) -> list[str]:
+        """🚪 Místnosti bytu / domu („Byt – koupelna“) – ladí s popisem bytu, ke kterému patří."""
         if not self.project:
             return []
-        added = iai.add_place_presets(self.project, names)
+        added = iai.add_rooms(self.project, parent, rooms)
+        self._places_added(added)
+        return added
+
+    def add_own_room(self, parent: str, room: str | None = None) -> list[str]:
+        if room is None:
+            room, ok = QtWidgets.QInputDialog.getText(
+                self, tr("🚪 Jiná místnost"), tr("Název místnosti, která patří k místu {} (např. spíž, "
+                                                 "šatna, terasa):").format(parent))
+            if not ok:
+                return []
+        return self.add_rooms(parent, [room]) if room.strip() else []
+
+    def _places_added(self, added: list[str]):
         if added:
             self._show_looks()
             ed = getattr(self, "ed", None)
             if ed is not None:
                 ed.mark_changed()
             self._looks_to_others()
-            self.append(tr("🏠 Přidána místa: {} – v popisu obrázku pište {{Název}}.").format(", ".join(added)))
+            self.append(tr("🏠 Přidána místa: {} – v popisu obrázku pište {{Název}}, u místnosti třeba "
+                           "{{Byt – koupelna}}.").format(", ".join(added)))
         else:
             self.append(tr("🏠 Tato místa už kniha má."))
+
+    def add_places(self, names) -> list[str]:
+        """➕ Doplní hotová místa děje; ta, která kniha už má, se nezmění."""
+        if not self.project:
+            return []
+        added = iai.add_place_presets(self.project, names)
+        self._places_added(added)
         return added
 
     # ------------------------------------------------------------ 🖼 karty postav a míst
