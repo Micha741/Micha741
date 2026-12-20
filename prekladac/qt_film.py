@@ -711,14 +711,14 @@ class AiDraw:
         self._looks_to_others()
 
     # ------------------------------------------------------------ ● neuloženo / ✓ uloženo
-    def _book_info_row(self) -> QtWidgets.QWidget:
-        """Řádek nad prací: název knihy vlevo, vpravo jestli je všechno uložené v souboru knihy."""
+    def _save_row(self) -> QtWidgets.QWidget:
+        """Řádek úplně dole vpravo (jako v editoru knihy): jestli je všechno uložené v souboru knihy."""
         self.save_state = label("", "Hint", wrap=False)
         self.save_state.setVisible(False)
         row = QtWidgets.QWidget()
         hl = QtWidgets.QHBoxLayout(row)
         hl.setContentsMargins(0, 0, 0, 0)
-        hl.addWidget(self.book_info, 1)
+        hl.addStretch(1)
         hl.addWidget(self.save_state)
         return row
 
@@ -2014,7 +2014,7 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         book_page = QtWidgets.QWidget()
         bl = QtWidgets.QVBoxLayout(book_page)
         bl.setContentsMargins(10, 6, 10, 0)
-        bl.addWidget(self._book_info_row())
+        bl.addWidget(self.book_info)
         bl.addWidget(self.hint)
         bl.addWidget(self.body, 1)
         self.work = QtWidgets.QStackedWidget()
@@ -2037,7 +2037,7 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         split = QtWidgets.QSplitter(Qt.Vertical)
         split.setChildrenCollapsible(False)
         split.addWidget(self.work)
-        self.bottom = rb.bottom(self.info, self.bar, GpuLine(self.bar), self.log)
+        self.bottom = rb.bottom(self.info, self.bar, GpuLine(self.bar), self.log, self._save_row())
         split.addWidget(self.bottom)
         split.setStretchFactor(0, 5)
         split.setStretchFactor(1, 1)

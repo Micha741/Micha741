@@ -193,7 +193,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         work = QtWidgets.QWidget()
         wl = QtWidgets.QVBoxLayout(work)
         wl.setContentsMargins(10, 6, 10, 0)
-        wl.addWidget(self._book_info_row())
+        wl.addWidget(self.book_info)
         wl.addWidget(self.hint)
         wl.addWidget(self.body, 1)
 
@@ -207,7 +207,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         split = QtWidgets.QSplitter(Qt.Vertical)
         split.setChildrenCollapsible(False)
         split.addWidget(work)
-        split.addWidget(rb.bottom(self.bar, GpuLine(self.bar), self.log))
+        split.addWidget(rb.bottom(self.bar, GpuLine(self.bar), self.log, self._save_row()))
         split.setStretchFactor(0, 5)
         split.setStretchFactor(1, 1)
         split.setSizes([520, 120])
