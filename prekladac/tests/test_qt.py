@@ -800,6 +800,47 @@ def test_editor_images_and_cover(qapp, tmp_path, monkeypatch):
     ed.close()
 
 
+def test_save_as_to_other_disk_keeps_scenes(qapp, tmp_path, monkeypatch):
+    """Popisy scén (film, komiks, místa) z editoru se uloží i přes „Uložit knihu jako“ na kartě Napsat knihu
+    (třeba na jiný disk) a editor pak ukládá do nového souboru, ne do starého."""
+    import qt_main
+    from PySide6 import QtWidgets
+    win = qt_main.MainWindow()
+    b = win.book
+    proj = {"language": "čeština", "outline": json.loads(json.dumps(OUTLINE)), "words": 1000,
+            "chapters": [{"text": "Bouře zuřila nad mořem.", "summary": ""}]}
+    old = tmp_path / "C" / "k.kniha.json"
+    old.parent.mkdir()
+    bw.save_project(old, proj)
+    b.project, b.path = json.loads(json.dumps(proj)), old       # karta Napsat knihu má vlastní (starší) kopii
+    from qt_editor import BookEditor
+    ed = BookEditor(bw.load_project(old), old, None, text_assist={}, save_options=lambda: None, app_cfg=win.cfg)
+    win.show_editor(ed)
+    ed.project["film"] = {"scenes": {"0": {"hash": "x", "list": [{"start": 0, "prompt": "storm at sea"}]}}}
+    ed.project["places"] = {"Byt": {"look": "small flat"}}
+    new = tmp_path / "D" / "k.kniha.json"
+    new.parent.mkdir()
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *a, **k: (str(new), ""))
+    assert b.save_book(True)
+    got = bw.load_project(new)
+    assert got["film"]["scenes"]["0"]["list"][0]["prompt"] == "storm at sea" and "Byt" in got["places"]
+    assert ed.path == new and b.project is ed.project
+    ed.project["comic"] = {"chapters": {}}
+    ed.mark_changed()
+    ed._autosave_now()
+    assert "comic" in bw.load_project(new) and "comic" not in bw.load_project(old)
+    other = tmp_path / "E" / "k.kniha.json"                     # Uložit jako v editoru → karta jde s ním
+    other.parent.mkdir()
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName",
+                        lambda *a, **k: (str(other), "Projekt knihy (*.kniha.json)"))
+    ed.save_as()
+    assert b.path == other and win.cfg["recent_books"][0] == str(other)
+    ed.dirty = False
+    ed.close()
+    assert b.project is ed.project
+    win.close()
+
+
 def test_editor_opens_inside_main_window(qapp, tmp_path):
     import qt_main
     from PySide6 import QtWidgets
@@ -3271,6 +3312,38 @@ def test_character_looks_tab(qapp, tmp_path, monkeypatch):
     assert "blond" in comic_page.looks_edit.toPlainText() and "blond" in film_page.looks_edit.toPlainText()
     assert iai.apply_looks("[Petr] waves", ed.project) == "(a short boy, blond hair, wearing grey hoodie) waves"
     ed.dirty = False
+    win.close()
+
+
+def test_place_presets_button(qapp, tmp_path):
+    """➕ Přidat místo: hotová místa (byt, kancelář, restaurace, park…) – už zadaná se nezmění."""
+    import image_ai as iai
+    import qt_main
+    import test_film as tf
+    from qt_editor import BookEditor
+
+    win = qt_main.MainWindow()
+    proj, _a, _b = tf.book()
+    proj["places"] = {"byt": {"look": "my own flat"}}
+    ed = BookEditor(proj, tmp_path / "f.kniha.json", None, text_assist={}, save_options=lambda: None, app_cfg=win.cfg)
+    win.show_editor(ed)
+    win.nav.setCurrentRow(win.COMIC_ROW)
+    comic_page, film_page = win.media_page.comic, win.media_page.film
+    acts = [a.text() for a in comic_page.b_place_add.menu().actions()]
+    assert any("Základní" in t for t in acts) and "Restaurace" in acts
+    assert comic_page.add_places(iai.BASIC_PLACES) == ["Kancelář", "Restaurace", "Park"]
+    assert ed.project["places"]["byt"]["look"] == "my own flat" and "restaurant" in ed.project["places"]["Restaurace"]["look"]
+    assert "Restaurace:" in film_page.places_edit.toPlainText() and ed.dirty
+    film_page.refresh()
+    for page in (comic_page, film_page):                        # ukazatel uložení v Komiksu i ve Filmu
+        assert page.save_state.text() == "● neuloženo" and not page.save_state.isHidden()
+    ed._autosave_now()
+    for page in (comic_page, film_page):
+        assert page.save_state.text() == "✓ uloženo" and str(ed.path) in page.save_state.toolTip()
+    assert comic_page.add_places(["Park"]) == []
+    assert "city park" in iai.apply_looks("{Park: evening}", ed.project)
+    ed.dirty = False
+    ed.close()
     win.close()
 
 

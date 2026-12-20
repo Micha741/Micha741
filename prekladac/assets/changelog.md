@@ -73,6 +73,11 @@
 # Historie verzí
 
 **Nová verze**
+- 🎨 Komiks a 🎞 Obrázkový film ukazují vpravo dole (jako editor knihy), jestli je kniha uložená: **● neuloženo** (změny se samy uloží asi za 1,5 s) / **✓ uloženo** (bublina ukáže soubor knihy) – podle toho poznáte, kdy jde soubor bezpečně kopírovat.
+- 🏠 Místa → ➕ Přidat místo: hotová místa děje – byt, kancelář, restaurace, park (tlačítkem Základní všechna čtyři najednou) a další: kavárna, kuchyň, ložnice, ulice, škola, nemocnice, obchod, les, pláž, nádraží. V popisu obrázku pak stačí {Restaurace} nebo {Park: večer, u lavičky}; místa, která kniha už má, se nezmění.
+- 💾 Oprava: „Uložit knihu jako“ na kartě Napsat knihu (třeba na jiný disk) ukládala starší kopii knihy – bez popisů scén filmu, scénáře komiksu, postav a míst upravených v editoru. Teď se uloží všechno a editor dál ukládá do nového souboru. Stejně tak po „Uložit jako“ v editoru jde karta Napsat knihu s novým souborem.
+
+**1.0.277 (18. 12. 2026)**
 - 🖼 Karty postav a míst → 📝 Popis z obrázku: AI si obrázek karty (i vlastní, vložený ze souboru) prohlédne a napíše popis postavy (vzhled | oblečení) na kartu 👤 Postavy, nebo popis místa na kartu 🏠 Místa – text i karta pak popisují stejnou postavu. Umí Gemini, Claude a Ollama s modelem pro obrázky (gemma3, llava). Je-li na obrázku víc lidí, napíšete, koho popsat (např. „žena vlevo“).
 - 👤 Postavy → 📖 Z osnovy: postavy bez AI – jména a popisy z osnovy knihy a jména z vícehlasé audioknihy (doplní jen ty, které vzhled ještě nemají). Vzhled i místa jde psát i česky – pro Stable Diffusion se přeloží samy.
 

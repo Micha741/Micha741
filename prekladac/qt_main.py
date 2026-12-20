@@ -1557,6 +1557,10 @@ class BookPage(QtWidgets.QWidget):
         run_bg(job, done, owner=self)
 
     def show_project(self, proj: dict, f) -> bool:
+        ed = self.open_editor_for(f)
+        if ed is not None:  # kniha je otevřená v editoru – platí jeho (novější) stav, ne soubor na disku
+            ed.store_current()
+            proj = ed.project
         self.project, self.path = proj, Path(f)
         self._sequel_meta = None
         self.desc.setPlainText(proj.get("description", ""))
@@ -1626,8 +1630,18 @@ class BookPage(QtWidgets.QWidget):
         self.update_path_info()
         self.desc.setFocus()
 
+    def _sync_from_editor(self):
+        """Kniha otevřená v editoru je jen jedna: karta Napsat knihu převezme jeho projekt (scény filmu, komiks,
+        postavy, místa…), aby se při uložení odsud – i „Uložit jako“ na jiný disk – neuložila starší kopie."""
+        ed = self.open_editor_for(self.path)
+        if ed is not None:
+            ed.store_current()
+            self.project = ed.project
+        return ed
+
     def gather_project(self) -> dict:
         """Projekt podle toho, co je právě v okně (popis, žánr, rozsah, služba, osnova)."""
+        self._sync_from_editor()
         proj = dict(self.project) if self.project else {"chapters": [],
                                                         "outline": {"title": "", "synopsis": "", "characters": [],
                                                                     "chapters": []}}
@@ -1667,8 +1681,17 @@ class BookPage(QtWidgets.QWidget):
                         f = f[:-len(ext)]
                 f += bw.PROJECT_SUFFIX
             path = Path(f)
+        ed = self.open_editor_for(self.path)
         try:
-            bw.save_project(path, proj)
+            if ed is not None:  # editor má stejnou knihu: uloží ji on (do nového souboru), dál pracuje s ním
+                proj["outline"] = ed.project["outline"]
+                ed.project.update(proj)
+                proj = ed.project
+                ed.path = path
+                ed.save()
+                ed._update_title()
+            else:
+                bw.save_project(path, proj)
         except OSError as e:
             QtWidgets.QMessageBox.critical(self, "Uložit knihu", f"Knihu se nepodařilo uložit:\n{e}")
             return False
@@ -3130,6 +3153,7 @@ class MainWindow(QtWidgets.QMainWindow):
             ed.destroyed.connect(self._editor_destroyed)
             ed.closed.connect(lambda e=ed: self._editor_closed(e))
             ed.mode_changed.connect(self._editor_mode_changed)
+            ed.path_changed.connect(lambda old, new, e=ed: self._editor_path_changed(e, old, new))
         row = self.READER_ROW if read else self.BOOK_ROW
         if self.nav.currentRow() != row:
             self.nav.setCurrentRow(row)  # → _nav_changed
@@ -3143,9 +3167,20 @@ class MainWindow(QtWidgets.QMainWindow):
         """Zavře editor (zeptá se na neuložené změny); False, když uživatel zavření zrušil."""
         return self.editor is None or self.editor.close()
 
+    def _editor_path_changed(self, ed, old, new):
+        """Editor uložil knihu jako nový soubor (třeba na jiný disk): karta Napsat knihu jde s ním."""
+        book = self.book
+        if book.path is not None and Path(book.path) == Path(old):
+            book.project, book.path = ed.project, Path(new)
+            book.update_path_info()
+        book.remember_recent(new)
+
     def _editor_closed(self, ed):
         if ed is not self.editor:
             return
+        book = self.book
+        if book.path is not None and Path(book.path) == ed.path:
+            book.project = ed.project  # karta Napsat knihu nesmí zůstat se starší kopií (bez scén, komiksu…)
         self.editor = None
         self.stack.removeWidget(ed)
         self._nav_changed(self.nav.currentRow())

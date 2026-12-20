@@ -187,6 +187,16 @@ class AiDraw:
                                   "Obrázky se pak kreslí podle těchto karet – postava i místnost zůstanou stejné, mění "
                                   "se jen postoj a úhel pohledu. Umí Gemini a FLUX.1 Kontext."))
         self.b_refs.clicked.connect(self.open_refs)
+        self.b_place_add = QtWidgets.QPushButton(tr("➕ Přidat místo"))
+        self.b_place_add.setToolTip(tr("Hotová místa děje (byt, kancelář, restaurace, park…) – v popisu obrázku pak "
+                                       "stačí {Byt} nebo {Kancelář: u okna, večer}. Popis místa jde dál upravit."))
+        menu = QtWidgets.QMenu(self.b_place_add)
+        menu.addAction(tr("➕ Základní: byt, kancelář, restaurace, park"),
+                       lambda: self.add_places(iai.BASIC_PLACES))
+        menu.addSeparator()
+        for name in iai.PLACE_PRESETS:
+            menu.addAction(tr(name), lambda n=name: self.add_places([n]))
+        self.b_place_add.setMenu(menu)
         self.b_refs2 = QtWidgets.QPushButton(self.b_refs.text())
         self.b_refs2.setToolTip(self.b_refs.toolTip())
         self.b_refs2.clicked.connect(self.open_refs)
@@ -206,7 +216,8 @@ class AiDraw:
                      [None, self.b_looks_ai, self.b_looks_outline]),
             rb.group(tr("Pro koho"), [self.audience], [self.b_refs]))
         places_tab = rb.row(
-            rb.group(tr("Místa děje (stejná na všech obrázcích)"), [lab_p, self.places_edit], [None, self.b_refs2]))
+            rb.group(tr("Místa děje (stejná na všech obrázcích)"), [lab_p, self.places_edit],
+                     [None, self.b_place_add, self.b_refs2]))
         return [(tr("🖌 Kreslení AI"), draw_tab), (tr("🌍 Prostředí"), setting_tab), (tr("👤 Postavy"), looks_tab),
                 (tr("🏠 Místa"), places_tab)]
 
@@ -698,6 +709,63 @@ class AiDraw:
         if ed is not None:
             ed.mark_changed()
         self._looks_to_others()
+
+    # ------------------------------------------------------------ ● neuloženo / ✓ uloženo
+    def _save_row(self) -> QtWidgets.QWidget:
+        """Řádek úplně dole vpravo (jako v editoru knihy): jestli je všechno uložené v souboru knihy."""
+        self.save_state = label("", "Hint", wrap=False)
+        self.save_state.setVisible(False)
+        row = QtWidgets.QWidget()
+        hl = QtWidgets.QHBoxLayout(row)
+        hl.setContentsMargins(0, 0, 0, 0)
+        hl.addStretch(1)
+        hl.addWidget(self.save_state)
+        return row
+
+    def _watch_save(self, old, ed):
+        """Ukazatel uložení sleduje editor knihy (změny se samy uloží asi za 1,5 s)."""
+        if old is not None and old is not ed:
+            try:
+                old.dirty_changed.disconnect(self._show_save_state)
+            except (RuntimeError, TypeError):
+                pass
+        if ed is not None and old is not ed:
+            ed.dirty_changed.connect(self._show_save_state)
+        if ed is None:
+            self.save_state.setVisible(False)
+        else:
+            self._show_save_state(ed.dirty)
+
+    def _show_save_state(self, dirty: bool):
+        lb = self.save_state
+        ed = self.ed
+        if dirty:
+            lb.setText(tr("● neuloženo"))
+            lb.setObjectName("Warn")
+            lb.setToolTip(tr("Změny se za chvilku samy uloží do souboru knihy."))
+        else:
+            lb.setText(tr("✓ uloženo"))
+            lb.setObjectName("Ok")
+            lb.setToolTip(tr("Všechno je uložené v souboru knihy:") + (f"\n{ed.path}" if ed is not None else ""))
+        lb.style().unpolish(lb)
+        lb.style().polish(lb)
+        lb.setVisible(True)
+
+    def add_places(self, names) -> list[str]:
+        """➕ Doplní hotová místa děje; ta, která kniha už má, se nezmění."""
+        if not self.project:
+            return []
+        added = iai.add_place_presets(self.project, names)
+        if added:
+            self._show_looks()
+            ed = getattr(self, "ed", None)
+            if ed is not None:
+                ed.mark_changed()
+            self._looks_to_others()
+            self.append(tr("🏠 Přidána místa: {} – v popisu obrázku pište {{Název}}.").format(", ".join(added)))
+        else:
+            self.append(tr("🏠 Tato místa už kniha má."))
+        return added
 
     # ------------------------------------------------------------ 🖼 karty postav a míst
     def open_refs(self):
@@ -1969,7 +2037,7 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         split = QtWidgets.QSplitter(Qt.Vertical)
         split.setChildrenCollapsible(False)
         split.addWidget(self.work)
-        self.bottom = rb.bottom(self.info, self.bar, GpuLine(self.bar), self.log)
+        self.bottom = rb.bottom(self.info, self.bar, GpuLine(self.bar), self.log, self._save_row())
         split.addWidget(self.bottom)
         split.setStretchFactor(0, 5)
         split.setStretchFactor(1, 1)
@@ -2001,7 +2069,8 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         if ed is not None:
             ed.store_current()
         changed = ed is not self.ed
-        self.ed = ed
+        old, self.ed = self.ed, ed
+        self._watch_save(old, ed)
         proj = ed.project if ed is not None else None
         has = bool(proj and proj.get("chapters"))
         self._enable(has)

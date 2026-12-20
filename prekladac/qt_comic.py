@@ -207,7 +207,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         split = QtWidgets.QSplitter(Qt.Vertical)
         split.setChildrenCollapsible(False)
         split.addWidget(work)
-        split.addWidget(rb.bottom(self.bar, GpuLine(self.bar), self.log))
+        split.addWidget(rb.bottom(self.bar, GpuLine(self.bar), self.log, self._save_row()))
         split.setStretchFactor(0, 5)
         split.setStretchFactor(1, 1)
         split.setSizes([520, 120])
@@ -229,7 +229,8 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         if ed is not None:
             ed.store_current()
         changed = ed is not self.ed
-        self.ed = ed
+        old, self.ed = self.ed, ed
+        self._watch_save(old, ed)
         proj = ed.project if ed is not None else None
         has = bool(proj and proj.get("chapters"))
         self._enable(has)
