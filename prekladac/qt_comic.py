@@ -193,7 +193,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         work = QtWidgets.QWidget()
         wl = QtWidgets.QVBoxLayout(work)
         wl.setContentsMargins(10, 6, 10, 0)
-        wl.addWidget(self.book_info)
+        wl.addWidget(self._book_info_row())
         wl.addWidget(self.hint)
         wl.addWidget(self.body, 1)
 
@@ -229,7 +229,8 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         if ed is not None:
             ed.store_current()
         changed = ed is not self.ed
-        self.ed = ed
+        old, self.ed = self.ed, ed
+        self._watch_save(old, ed)
         proj = ed.project if ed is not None else None
         has = bool(proj and proj.get("chapters"))
         self._enable(has)

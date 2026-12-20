@@ -624,8 +624,20 @@ class SearchTab(FindLogic, QtWidgets.QWidget):
 
 class BookEditor(QtWidgets.QMainWindow):
     closed = QtCore.Signal()  # editor byl zavřen (hlavní okno se vrátí na Napsat knihu)
+    dirty_changed = QtCore.Signal(bool)  # ● neuloženo / ✓ uloženo (ukazují ho i Komiks a Obrázkový film)
     path_changed = QtCore.Signal(object, object)  # (starý, nový soubor) po Uložit jako projekt
     mode_changed = QtCore.Signal(bool)  # True = čtečka (levý panel hlavního okna přepne na Čtečka)
+
+    @property
+    def dirty(self) -> bool:
+        return getattr(self, "_dirty", False)
+
+    @dirty.setter
+    def dirty(self, value: bool):
+        value = bool(value)
+        if value != getattr(self, "_dirty", None):
+            self._dirty = value
+            self.dirty_changed.emit(value)
 
     def __init__(self, project: dict, path: Path, ebook_convert: str | None, parent=None,
                  autosave: dict | None = None, text_assist: dict | None = None, save_options=None,

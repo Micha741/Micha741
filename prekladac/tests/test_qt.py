@@ -3334,6 +3334,12 @@ def test_place_presets_button(qapp, tmp_path):
     assert comic_page.add_places(iai.BASIC_PLACES) == ["Kancelář", "Restaurace", "Park"]
     assert ed.project["places"]["byt"]["look"] == "my own flat" and "restaurant" in ed.project["places"]["Restaurace"]["look"]
     assert "Restaurace:" in film_page.places_edit.toPlainText() and ed.dirty
+    film_page.refresh()
+    for page in (comic_page, film_page):                        # ukazatel uložení v Komiksu i ve Filmu
+        assert page.save_state.text() == "● neuloženo" and not page.save_state.isHidden()
+    ed._autosave_now()
+    for page in (comic_page, film_page):
+        assert page.save_state.text() == "✓ uloženo" and str(ed.path) in page.save_state.toolTip()
     assert comic_page.add_places(["Park"]) == []
     assert "city park" in iai.apply_looks("{Park: evening}", ed.project)
     ed.dirty = False

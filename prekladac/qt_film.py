@@ -710,6 +710,47 @@ class AiDraw:
             ed.mark_changed()
         self._looks_to_others()
 
+    # ------------------------------------------------------------ ● neuloženo / ✓ uloženo
+    def _book_info_row(self) -> QtWidgets.QWidget:
+        """Řádek nad prací: název knihy vlevo, vpravo jestli je všechno uložené v souboru knihy."""
+        self.save_state = label("", "Hint", wrap=False)
+        self.save_state.setVisible(False)
+        row = QtWidgets.QWidget()
+        hl = QtWidgets.QHBoxLayout(row)
+        hl.setContentsMargins(0, 0, 0, 0)
+        hl.addWidget(self.book_info, 1)
+        hl.addWidget(self.save_state)
+        return row
+
+    def _watch_save(self, old, ed):
+        """Ukazatel uložení sleduje editor knihy (změny se samy uloží asi za 1,5 s)."""
+        if old is not None and old is not ed:
+            try:
+                old.dirty_changed.disconnect(self._show_save_state)
+            except (RuntimeError, TypeError):
+                pass
+        if ed is not None and old is not ed:
+            ed.dirty_changed.connect(self._show_save_state)
+        if ed is None:
+            self.save_state.setVisible(False)
+        else:
+            self._show_save_state(ed.dirty)
+
+    def _show_save_state(self, dirty: bool):
+        lb = self.save_state
+        ed = self.ed
+        if dirty:
+            lb.setText(tr("● neuloženo"))
+            lb.setObjectName("Warn")
+            lb.setToolTip(tr("Změny se za chvilku samy uloží do souboru knihy."))
+        else:
+            lb.setText(tr("✓ uloženo"))
+            lb.setObjectName("Ok")
+            lb.setToolTip(tr("Všechno je uložené v souboru knihy:") + (f"\n{ed.path}" if ed is not None else ""))
+        lb.style().unpolish(lb)
+        lb.style().polish(lb)
+        lb.setVisible(True)
+
     def add_places(self, names) -> list[str]:
         """➕ Doplní hotová místa děje; ta, která kniha už má, se nezmění."""
         if not self.project:
@@ -1973,7 +2014,7 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         book_page = QtWidgets.QWidget()
         bl = QtWidgets.QVBoxLayout(book_page)
         bl.setContentsMargins(10, 6, 10, 0)
-        bl.addWidget(self.book_info)
+        bl.addWidget(self._book_info_row())
         bl.addWidget(self.hint)
         bl.addWidget(self.body, 1)
         self.work = QtWidgets.QStackedWidget()
@@ -2028,7 +2069,8 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         if ed is not None:
             ed.store_current()
         changed = ed is not self.ed
-        self.ed = ed
+        old, self.ed = self.ed, ed
+        self._watch_save(old, ed)
         proj = ed.project if ed is not None else None
         has = bool(proj and proj.get("chapters"))
         self._enable(has)
