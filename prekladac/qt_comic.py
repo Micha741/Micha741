@@ -588,7 +588,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         return comic.panel_source_text(self.panels[k])
 
     def _draw_context(self, k: int) -> str:
-        return comic.panel_context(self.panels, k)
+        return self._context_of(self.ci, self.panels, k)
 
     def _draw_missing(self, k: int) -> bool:
         return not self.panels[k].get("image")
@@ -600,7 +600,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         return comic.panel_source_text(items[k])
 
     def _context_of(self, ci: int, items: list[dict], k: int) -> str:
-        return comic.panel_context(items, k)
+        return comic.panel_context(items, k) + film.prev_picture_hint(self.project, items, k)
 
     def _missing_of(self, items: list[dict], k: int) -> bool:
         return not items[k].get("image")

@@ -3347,6 +3347,68 @@ def test_place_presets_button(qapp, tmp_path):
     win.close()
 
 
+def test_tempo_tab_and_short_film(qapp, tmp_path, monkeypatch):
+    """⏩ Tempo pro komiks i film (vypnuto = jako dosud) a 📝 zkrácený film – AI zkrátí chybějící kapitoly
+    sama při 🎬 Vytvořit, text jde upravit, vypnutím se vrátí celý film."""
+    import audiobook as ab
+    import film
+    import qt_main
+    import test_film as tf
+    from PySide6 import QtCore
+    from qt_editor import BookEditor
+
+    def wait(page):
+        for _ in range(300):
+            qapp.processEvents()
+            if not page.busy:
+                return
+            QtCore.QThread.msleep(10)
+
+    win = qt_main.MainWindow()
+    proj, a, _b = tf.book()
+    ed = BookEditor(proj, tmp_path / "f.kniha.json", None, text_assist={}, save_options=lambda: None, app_cfg=win.cfg)
+    win.show_editor(ed)
+    win.nav.setCurrentRow(win.FILM_ROW if hasattr(win, "FILM_ROW") else win.COMIC_ROW)
+    comic_page, page = win.media_page.comic, win.media_page.film
+    page.refresh()
+    tabs = [page.ribbon.tabText(i) for i in range(page.ribbon.count())]
+    assert any("Tempo" in t for t in tabs) and any("Tempo" in comic_page.ribbon.tabText(i)
+                                                  for i in range(comic_page.ribbon.count()))
+    assert page.tempo_box.currentData() == "" and not page.short_check.isChecked()
+    comic_page.tempo_box.setCurrentIndex(comic_page.tempo_box.findData("fast"))
+    assert ed.project["tempo"] == "fast" and page.tempo_box.currentData() == "fast"
+    page.tempo_box.setCurrentIndex(0)
+    assert "tempo" not in ed.project and comic_page.tempo_box.currentData() == ""
+    page.short_check.setChecked(True)
+    assert film.short_on(ed.project) and page.b_short_edit.isEnabled()
+    calls = []
+
+    def complete(system, user, schema, max_tokens):
+        calls.append(user)
+        return {"paragraphs": ["Petr přišel.", "„Ahoj,“ řekl Petr.", "Konec."]}
+
+    monkeypatch.setattr(page, "_ai_complete", lambda: complete)
+    monkeypatch.setattr(ab, "voice_set", lambda *a, **k: (None, None, None))
+    made = []
+    monkeypatch.setattr(film, "make_film", lambda proj, *a, **k: made.append(film.chapter_items(proj, 0)[1])
+                        or [tmp_path / "x.mp4"])
+    page.on_done = None
+    page.start()                                         # chybí zkrácený text → AI zkrátí, pak film
+    wait(page)
+    wait(page)
+    assert len(calls) == 1 and made == [["Petr přišel.", "„Ahoj,“ řekl Petr.", "Konec."]]
+    assert page.scene_list.count() >= 1 and "slov" in page.log.toPlainText()
+    assert page.edit_short("Jedna věta.\n\nDruhá věta.")
+    assert film.short_paras(ed.project, 0) == ["Jedna věta.", "Druhá věta."]
+    assert "Druhá věta" in page.scene_info.toPlainText() or page.scene_list.count() >= 1
+    page.short_check.setChecked(False)                   # vypnuto = celý text jako dosud
+    assert not film.short_on(ed.project) and len(film.chapter_items(ed.project, 0)[1]) == 3
+    assert film.short_paras(ed.project, 0)              # zkrácený text zůstal pro příště
+    ed.dirty = False
+    ed.close()
+    win.close()
+
+
 def test_reference_cards_dialog_and_drawing(qapp, tmp_path, monkeypatch):
     """🖼 Karty postav a míst: nakreslit, upravit (Gemini), uložit, odebrat; kreslení panelu dostane karty."""
     import book_images

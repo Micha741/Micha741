@@ -175,6 +175,31 @@ AI_CHARS = 6000
 
 
 AI_PER_WORDS = "Asi jeden panel na 80–150 slov textu."
+# ⏩ Tempo (vypnuto = jako dosud): méně panelů a každý musí posunout děj
+TEMPO_PER_WORDS = {"balanced": "Asi jeden panel na 200–300 slov textu.",
+                   "fast": "Asi jeden panel na 400–600 slov textu – jen klíčové okamžiky děje."}
+TEMPO_RULES = (" Každý panel musí ukázat NOVÝ okamžik, který posouvá děj dál – neopakuj, co už ukázal předchozí "
+               "panel (ani stejný záběr na stejnou situaci). Popisy, úvahy, vzpomínky a vedlejší odbočky shrň do "
+               "jednoho rámečku nebo vynech; rozhovor zkrať na repliky, které jsou pro děj důležité.")
+
+
+def tempo_system(project: dict | None, count: int = 0) -> str:
+    """Zadání pro AI podle ⏩ tempa; vypnuté tempo = beze změny."""
+    import film
+
+    t = film.tempo(project)
+    if not t:
+        return AI_SYSTEM
+    system = AI_SYSTEM + TEMPO_RULES
+    return system if count > 0 else system.replace(AI_PER_WORDS, TEMPO_PER_WORDS[t])
+
+
+def _panels_brief(panels: list[dict], n: int = 3) -> str:
+    out = []
+    for p in panels[-n:]:
+        bits = [p.get("caption") or ""] + [f"{b.get('who') or '?'}: {b.get('text')}" for b in p.get("bubbles") or []]
+        out.append("- " + " / ".join(b for b in bits if b.strip()))
+    return "\n".join(out)
 
 
 def ai_panels(paras: list[str], project: dict, complete, style: str = "", log=print, cancel=None,
@@ -193,7 +218,10 @@ def ai_panels(paras: list[str], project: dict, complete, style: str = "", log=pr
         chunks.append(cur)
     chars = iai.characters_text(project)
     setting = iai.story_setting(project)
+    import film
+
     panels = []
+    base = tempo_system(project, count)
     shares = _shares([sum(len(x) for x in c) for c in chunks], count) if count > 0 else []
     for n, part in enumerate(chunks, 1):
         if cancel is not None and cancel.is_set():
@@ -203,8 +231,10 @@ def ai_panels(paras: list[str], project: dict, complete, style: str = "", log=pr
                 + (f"Pro prompt (anglicky): {lp}\n\n" if (lp := iai.looks_prompt_part(project)) else "")
                 + (f"Prostředí příběhu (pro popisy obrázků – doba, místo, roční období, atmosféra):\n{setting}\n\n"
                    if setting else "")
+                + (f"Poslední panely předchozí části (už hotové – neopakuj je, navaž na ně):\n{_panels_brief(panels)}\n\n"
+                   if panels and film.tempo(project) else "")
                 + "Úryvek:\n" + "\n\n".join(part))
-        system = AI_SYSTEM.replace(AI_PER_WORDS, f"Udělej přesně {shares[n - 1]} panelů.") if shares else AI_SYSTEM
+        system = base.replace(AI_PER_WORDS, f"Udělej přesně {shares[n - 1]} panelů.") if shares else base
         res = complete(system, user, AI_SCHEMA, 8000) or {}
         got = res.get("panels") or []
         speech = any(seg["k"] == "s" for para in cs.chapter_segments(part) for seg in para)

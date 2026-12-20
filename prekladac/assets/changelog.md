@@ -73,6 +73,10 @@
 # Historie verzí
 
 **Nová verze**
+- ⏩ Tempo (nová karta v Komiksu i Obrázkovém filmu): vypnuto = jako dosud; svižné / rychlé = méně panelů a scén a každý obrázek musí ukázat nový okamžik, který posouvá děj – AI vidí, co už ukázaly předchozí panely a obrázek, a neopakuje je.
+- 📝 Zkrácený film (Obrázkový film → ⏩ Tempo): vypravěč čte zkrácené převyprávění kapitoly od AI (na polovinu, třetinu nebo pětinu), film je kratší a svižnější. 🤖 Zkrátit text, nebo se chybějící kapitoly zkrátí samy při 🎬 Vytvořit; ✏ text jde upravit. Vypnutím se vrátí celý film – scény celého i zkráceného filmu se ukládají zvlášť.
+
+**1.0.281 (20. 12. 2026)**
 - 🎨 Komiks a 🎞 Obrázkový film ukazují vpravo dole (jako editor knihy), jestli je kniha uložená: **● neuloženo** (změny se samy uloží asi za 1,5 s) / **✓ uloženo** (bublina ukáže soubor knihy) – podle toho poznáte, kdy jde soubor bezpečně kopírovat.
 - 🏠 Místa → ➕ Přidat místo: hotová místa děje – byt, kancelář, restaurace, park (tlačítkem Základní všechna čtyři najednou) a další: kavárna, kuchyň, ložnice, ulice, škola, nemocnice, obchod, les, pláž, nádraží. V popisu obrázku pak stačí {Restaurace} nebo {Park: večer, u lavičky}; místa, která kniha už má, se nezmění.
 - 💾 Oprava: „Uložit knihu jako“ na kartě Napsat knihu (třeba na jiný disk) ukládala starší kopii knihy – bez popisů scén filmu, scénáře komiksu, postav a míst upravených v editoru. Teď se uloží všechno a editor dál ukládá do nového souboru. Stejně tak po „Uložit jako“ v editoru jde karta Napsat knihu s novým souborem.
