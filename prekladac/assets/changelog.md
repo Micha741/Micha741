@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🖼 Kreslení podle karet: na jeden obrázek až **4 karty míst** (dřív 1) a 3 postavy – třeba obývák a chodba, nebo pokoj a za oknem ulice. Gemini dostane pokyn, jak místa spojit v jednom obrázku (přes okno, dveře nebo v širokém záběru). U FLUX Kontextu se karty skládají vedle sebe do jednoho obrázku, takže s víc kartami jsou menší.
 
 **1.0.285 (20. 12. 2026)**
 - 🏠 Místa → 🚪 místnosti: „🏢 Místo s místnostmi“ (byt, dům, restaurace, kancelář, škola, nemocnice, kino) a „🚪 Přidat místnost k…“ jakémukoli místu – byt a dům: obývák, kuchyň, koupelna, ložnice, chodba, garáž, sklep, půda, zahrada, balkon…; restaurace: sál, kuchyň, bar, toalety, terasa, salonek; kancelář: recepce, open space, zasedačka, kancelář šéfa, kuchyňka; škola: třída, chodba, tělocvična, jídelna, sborovna, ředitelna, hřiště, šatna; nemocnice: pokoj, chodba, čekárna, ordinace, operační sál, JIP, recepce; kino: sál, foyer, pokladna, bufet, promítací kabina – nebo vlastní místnost. Místnost se jmenuje třeba Byt – koupelna nebo Dům – garáž a při kreslení dostane i popis bytu / domu, ke kterému patří, takže všechny místnosti ladí. V popisu obrázku {Byt – koupelna}; je-li v knize jen jedna koupelna, stačí {Koupelna}.
