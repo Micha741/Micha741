@@ -187,6 +187,16 @@ class AiDraw:
                                   "Obrázky se pak kreslí podle těchto karet – postava i místnost zůstanou stejné, mění "
                                   "se jen postoj a úhel pohledu. Umí Gemini a FLUX.1 Kontext."))
         self.b_refs.clicked.connect(self.open_refs)
+        self.b_place_add = QtWidgets.QPushButton(tr("➕ Přidat místo"))
+        self.b_place_add.setToolTip(tr("Hotová místa děje (byt, kancelář, restaurace, park…) – v popisu obrázku pak "
+                                       "stačí {Byt} nebo {Kancelář: u okna, večer}. Popis místa jde dál upravit."))
+        menu = QtWidgets.QMenu(self.b_place_add)
+        menu.addAction(tr("➕ Základní: byt, kancelář, restaurace, park"),
+                       lambda: self.add_places(iai.BASIC_PLACES))
+        menu.addSeparator()
+        for name in iai.PLACE_PRESETS:
+            menu.addAction(tr(name), lambda n=name: self.add_places([n]))
+        self.b_place_add.setMenu(menu)
         self.b_refs2 = QtWidgets.QPushButton(self.b_refs.text())
         self.b_refs2.setToolTip(self.b_refs.toolTip())
         self.b_refs2.clicked.connect(self.open_refs)
@@ -206,7 +216,8 @@ class AiDraw:
                      [None, self.b_looks_ai, self.b_looks_outline]),
             rb.group(tr("Pro koho"), [self.audience], [self.b_refs]))
         places_tab = rb.row(
-            rb.group(tr("Místa děje (stejná na všech obrázcích)"), [lab_p, self.places_edit], [None, self.b_refs2]))
+            rb.group(tr("Místa děje (stejná na všech obrázcích)"), [lab_p, self.places_edit],
+                     [None, self.b_place_add, self.b_refs2]))
         return [(tr("🖌 Kreslení AI"), draw_tab), (tr("🌍 Prostředí"), setting_tab), (tr("👤 Postavy"), looks_tab),
                 (tr("🏠 Místa"), places_tab)]
 
@@ -698,6 +709,22 @@ class AiDraw:
         if ed is not None:
             ed.mark_changed()
         self._looks_to_others()
+
+    def add_places(self, names) -> list[str]:
+        """➕ Doplní hotová místa děje; ta, která kniha už má, se nezmění."""
+        if not self.project:
+            return []
+        added = iai.add_place_presets(self.project, names)
+        if added:
+            self._show_looks()
+            ed = getattr(self, "ed", None)
+            if ed is not None:
+                ed.mark_changed()
+            self._looks_to_others()
+            self.append(tr("🏠 Přidána místa: {} – v popisu obrázku pište {{Název}}.").format(", ".join(added)))
+        else:
+            self.append(tr("🏠 Tato místa už kniha má."))
+        return added
 
     # ------------------------------------------------------------ 🖼 karty postav a míst
     def open_refs(self):

@@ -884,6 +884,45 @@ def places(project: dict | None) -> dict[str, dict]:
     return out
 
 
+# ➕ Hotová místa děje – v popisu obrázku pak stačí {Byt}, {Kancelář: u okna, večer}… Popis jde dál upravit.
+PLACE_PRESETS = {
+    "Byt": "small modern city apartment living room, sofa, coffee table, bookshelf, large window with curtains, "
+           "warm floor lamp, wooden floor, plants",
+    "Kancelář": "open-plan office, desks with computer monitors, office chairs, glass meeting room, large windows, "
+                "fluorescent ceiling lights, potted plants",
+    "Restaurace": "cozy restaurant interior, tables with white tablecloths, wooden chairs, candles, bar counter "
+                  "with bottles in the back, warm dim lighting",
+    "Park": "city park, green lawn, tall leafy trees, gravel path, wooden benches, small pond, street lamps",
+    "Kavárna": "small café, round tables, espresso machine on the counter, pastry display, chalkboard menu, "
+               "big shop window",
+    "Kuchyň": "home kitchen, wooden cabinets, stove and oven, kitchen table with chairs, window above the sink",
+    "Ložnice": "bedroom, double bed with blankets and pillows, nightstands with lamps, wardrobe, window with curtains",
+    "Ulice": "city street, old houses with shops on the ground floor, sidewalk, street lamps, parked cars",
+    "Škola": "school classroom, rows of desks, blackboard, teacher's desk, big windows, maps on the walls",
+    "Nemocnice": "hospital room, hospital bed, medical monitors, white walls, curtain divider, window",
+    "Obchod": "small shop, shelves with goods, cash register counter, glass door, bright lights",
+    "Les": "forest, tall trees, moss, ferns, narrow path, sunlight through the leaves",
+    "Pláž": "sandy beach, sea waves, blue sky, beach umbrellas, dunes with grass",
+    "Nádraží": "train station platform, train on the rails, departure board, benches, roof over the platform",
+}
+BASIC_PLACES = ("Byt", "Kancelář", "Restaurace", "Park")
+
+
+def add_place_presets(project: dict, names) -> list[str]:
+    """Doplní hotová místa (PLACE_PRESETS) – ta, která už v knize jsou (i jinak napsaná), nechá být."""
+    have = {_norm(k) for k in places(project)}
+    added = []
+    pl = dict(project.get("places") or {})
+    for n in names:
+        if n in PLACE_PRESETS and _norm(n) not in have:
+            pl[n] = {"look": PLACE_PRESETS[n]}
+            have.add(_norm(n))
+            added.append(n)
+    if added:
+        project["places"] = pl
+    return added
+
+
 def places_text(project: dict | None) -> str:
     return "\n".join(f"{k}: {v['look']}" for k, v in places(project).items())
 

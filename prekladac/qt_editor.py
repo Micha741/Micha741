@@ -624,6 +624,7 @@ class SearchTab(FindLogic, QtWidgets.QWidget):
 
 class BookEditor(QtWidgets.QMainWindow):
     closed = QtCore.Signal()  # editor byl zavřen (hlavní okno se vrátí na Napsat knihu)
+    path_changed = QtCore.Signal(object, object)  # (starý, nový soubor) po Uložit jako projekt
     mode_changed = QtCore.Signal(bool)  # True = čtečka (levý panel hlavního okna přepne na Čtečka)
 
     def __init__(self, project: dict, path: Path, ebook_convert: str | None, parent=None,
@@ -1300,9 +1301,12 @@ class BookEditor(QtWidgets.QMainWindow):
         if chosen.startswith("Projekt") or f.endswith(bw.PROJECT_SUFFIX):
             if not f.endswith(bw.PROJECT_SUFFIX):
                 f = re.sub(r"\.(kniha|json)$", "", f) + bw.PROJECT_SUFFIX
+            old = self.path
             self.path = Path(f)
             self.save()
             self._update_title()
+            if Path(f) != old:
+                self.path_changed.emit(old, Path(f))
             self.statusBar().showMessage(f"Uloženo jako {f}", 6000)
             return
         if ext and not f.lower().endswith("." + ext):

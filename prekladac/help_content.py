@@ -152,7 +152,7 @@ scénáře nebo popisů obrázků (tlačítko 🤖 Z knihy kdykoli). Jedna posta
 oblečení</i> (anglicky). V popisu obrázku pak stačí <b>[Jméno]</b> a pohyb (ruce, nohy, postoj, výraz);
 <b>[Jméno: hooded cloak]</b> = v této scéně jiné oblečení. Před kreslením se vloží vždy stejný vzhled. <b>Pro koho:</b> pro všechny (bez nahoty), nebo pro dospělé (dospělé postavy smí být podle scény i svlečené; děti a mladiství vždy oblečení).</li>
 <li><b>🏠 Místa</b> (karta vedle 👤 Postavy): místa, kde se děj opakuje – AI je určí spolu se vzhledem postav.
-V popisu obrázku <b>{Místo}</b> nebo <b>{Místo: pohled od dveří, večer}</b>.</li>
+V popisu obrázku <b>{Místo}</b> nebo <b>{Místo: pohled od dveří, večer}</b>. Tlačítko <b>➕ Přidat místo</b> doplní hotová místa – byt, kancelář, restaurace, park, kavárna, ulice, les… (popis jde dál upravit).</li>
 <li><b>🖼 Karty postav a míst…</b>: postava se nakreslí jednou (zepředu, z boku, zezadu), místo jednou (prázdné).
 Kartu jde nakreslit znovu, <b>✏ upravit</b> slovy (jiné oblečení…), <b>💾 uložit</b> jako obrázek, nebo vložit
 vlastní ze souboru; <b>📝 Popis z obrázku</b> z karty napíše popis postavy nebo místa (Gemini, Claude, Ollama
