@@ -838,7 +838,8 @@ PLACE_RE = re.compile(r"\{([^{}:|]{1,60})(?:[:|]([^{}]{0,200}))?\}")
 PLACES_HINT = (
     "Recurring PLACES with a FIXED LOOK: when the picture happens in one of them, write its name in curly braces "
     "– {Kitchen} – or with the camera angle and what differs this time – {Kitchen: seen from the door, evening, "
-    "lamp light} – never describe the room itself; the program pastes its look in.")
+    "lamp light} – never describe the room itself; the program pastes its look in. Rooms of one home are named "
+    "„Home – room“ ({Byt – koupelna}); use the exact name of the room where the picture happens.")
 
 
 def _look_of(v) -> tuple[str, str]:
@@ -886,8 +887,10 @@ def places(project: dict | None) -> dict[str, dict]:
 
 # ➕ Hotová místa děje – v popisu obrázku pak stačí {Byt}, {Kancelář: u okna, večer}… Popis jde dál upravit.
 PLACE_PRESETS = {
-    "Byt": "small modern city apartment living room, sofa, coffee table, bookshelf, large window with curtains, "
-           "warm floor lamp, wooden floor, plants",
+    "Byt": "small modern city apartment, light walls, wooden floor, large windows with curtains, plants, "
+           "warm lamp light",
+    "Dům": "cozy family house, white plastered walls, wooden beams and floors, old wooden furniture, "
+           "warm colors",
     "Kancelář": "open-plan office, desks with computer monitors, office chairs, glass meeting room, large windows, "
                 "fluorescent ceiling lights, potted plants",
     "Restaurace": "cozy restaurant interior, tables with white tablecloths, wooden chairs, candles, bar counter "
@@ -904,8 +907,153 @@ PLACE_PRESETS = {
     "Les": "forest, tall trees, moss, ferns, narrow path, sunlight through the leaves",
     "Pláž": "sandy beach, sea waves, blue sky, beach umbrellas, dunes with grass",
     "Nádraží": "train station platform, train on the rails, departure board, benches, roof over the platform",
+    "Kino": "cinema, red velvet seats, big screen, dim light, posters of films",
 }
 BASIC_PLACES = ("Byt", "Kancelář", "Restaurace", "Park")
+# 🚪 Místnosti: „Byt – koupelna“ = popis bytu + popis koupelny – všechny místnosti jednoho bytu / domu ladí
+ROOM_SEP = " – "
+ROOM_SEP_RE = re.compile(r"\s+[–—-]\s+|\s*/\s*")
+ROOM_PRESETS = {
+    "obývák": "living room, sofa, armchair, coffee table, bookshelf, TV",
+    "kuchyň": "kitchen, cabinets, stove and oven, sink under the window, kitchen table with chairs",
+    "koupelna": "bathroom, tiles, bathtub with shower, washbasin with mirror, towels",
+    "ložnice": "bedroom, double bed with blankets and pillows, nightstands with lamps, wardrobe",
+    "dětský pokoj": "child's room, small bed, toys, colorful rug, desk",
+    "pokoj": "small room, bed, desk with chair, shelf, window",
+    "chodba": "hallway, front door, coat rack, shoe cabinet, mirror, doors to other rooms",
+    "pracovna": "study, desk with computer, office chair, bookshelves",
+    "jídelna": "dining room, big table with chairs, cupboard with dishes",
+    "garáž": "garage, car, workbench with tools, shelves, garage door",
+    "sklep": "cellar, stone walls, shelves with jars, dim bulb light",
+    "půda": "attic, sloped roof beams, old boxes and furniture, small roof window",
+    "zahrada": "garden behind the house, lawn, flower beds, fruit trees, fence",
+    "balkon": "balcony, railing, potted flowers, small table with two chairs, view of the street",
+}
+HOMES = {"Byt": ("obývák", "kuchyň", "koupelna", "ložnice", "chodba"),
+         "Dům": ("obývák", "kuchyň", "koupelna", "ložnice", "chodba", "garáž")}
+# Místnosti, které patří k jiným místům (restaurace, kancelář…) – mají přednost před místnostmi bytu
+AREA_ROOMS = {
+    "Restaurace": {
+        "sál": "dining hall, tables with tablecloths, chairs, candles, waiters",
+        "kuchyň": "professional restaurant kitchen, steel counters, big stoves, pots and pans, cooks in white",
+        "bar": "bar counter with bottles on shelves, high stools, beer taps, warm lights",
+        "toalety": "restaurant restroom, tiles, washbasins with mirrors, cubicle doors",
+        "terasa": "outdoor terrace, tables with umbrellas, flower boxes, view of the street",
+        "salonek": "small private dining room, one long table, paintings on the walls",
+    },
+    "Kancelář": {
+        "recepce": "office reception, front desk, waiting chairs, company logo on the wall, plants",
+        "open space": "open-plan office, rows of desks with monitors, office chairs",
+        "zasedačka": "meeting room, long table with chairs, projector screen, whiteboard, glass wall",
+        "kancelář šéfa": "boss's office, big desk, leather chair, bookshelf, view over the city",
+        "kuchyňka": "small office kitchenette, coffee machine, fridge, small table",
+        "chodba": "office corridor, glass doors, carpet, ceiling lights",
+        "toalety": "office restroom, tiles, washbasins with mirrors",
+    },
+    "Škola": {
+        "třída": "classroom, rows of desks, blackboard, teacher's desk, big windows",
+        "chodba": "school corridor, lockers, notice board, children's drawings on the walls",
+        "tělocvična": "school gym, wooden floor, wall bars, basketball hoops, gym mats",
+        "jídelna": "school canteen, long tables, trays, serving counter",
+        "sborovna": "staff room, table with chairs, coffee cups, shelves with folders",
+        "ředitelna": "headmaster's office, desk, chair, bookshelf with folders, flag",
+        "hřiště": "schoolyard playground, football goals, benches, trees",
+        "šatna": "school cloakroom, rows of hooks with coats, shoe benches",
+    },
+    "Nemocnice": {
+        "pokoj": "hospital room, hospital bed, medical monitors, curtain divider, window",
+        "chodba": "hospital corridor, white walls, wheelchairs, signs, bright lights",
+        "čekárna": "waiting room, rows of chairs, reception window, posters",
+        "ordinace": "doctor's office, desk with computer, examination couch, medical cabinet",
+        "operační sál": "operating room, operating table, big surgical lights, monitors, staff in green scrubs",
+        "jednotka intenzivní péče": "intensive care unit, beds with monitors and tubes, glass walls",
+        "recepce": "hospital reception, front desk, nurse, signs to departments",
+    },
+    "Kino": {
+        "sál": "cinema hall, rows of red velvet seats, big screen, dim light",
+        "foyer": "cinema foyer, film posters, ticket counter, carpet, lights",
+        "pokladna": "cinema ticket counter, screens with showtimes, queue",
+        "bufet": "cinema snack bar, popcorn machine, drinks, sweets",
+        "promítací kabina": "projection booth, film projector, small window to the hall",
+        "toalety": "cinema restroom, tiles, washbasins with mirrors",
+    },
+}
+
+
+def area_rooms(place: str) -> dict[str, str]:
+    """Hotové místnosti pro místo (restaurace → sál, kuchyň, bar…); byt, dům a jiná místa → místnosti bytu."""
+    key = _norm(place)
+    for area, rooms in AREA_ROOMS.items():
+        if _norm(area) == key:
+            return rooms
+    return ROOM_PRESETS
+
+
+def area_default_rooms(place: str) -> tuple[str, ...]:
+    """Místnosti pro „… s místnostmi“."""
+    for h, rooms in HOMES.items():
+        if _norm(h) == _norm(place):
+            return rooms
+    return tuple(area_rooms(place))
+
+
+def room_name(parent: str, room: str) -> str:
+    return f"{parent.strip()}{ROOM_SEP}{room.strip()}"
+
+
+def place_parent(name: str, pl: dict) -> str | None:
+    """Místnost „Byt – koupelna“ → „Byt“ (když kniha místo Byt má)."""
+    parts = ROOM_SEP_RE.split(name.strip(), 1)
+    if len(parts) != 2 or not parts[0].strip():
+        return None
+    key = _norm(parts[0])
+    return next((k for k in pl if _norm(k) == key and k != name), None)
+
+
+def place_look(pl: dict, k: str) -> str:
+    """Popis místa; u místnosti i popis bytu / domu, ke kterému patří."""
+    look = pl[k]["look"]
+    parent = place_parent(k, pl)
+    return ", ".join(p for p in (pl[parent]["look"], look) if p) if parent else look
+
+
+def _resolve_place(name: str, pl: dict) -> str | None:
+    """Místo podle jména; „{Koupelna}“ najde i „Byt – koupelna“, když je jen jedna koupelna."""
+    key = _norm(name)
+    exact = next((k for k in pl if _norm(k) == key), None)
+    if exact:
+        return exact
+    rooms = [k for k in pl if len(ROOM_SEP_RE.split(k, 1)) == 2 and _norm(ROOM_SEP_RE.split(k, 1)[1]) == key]
+    if len(rooms) == 1:
+        return rooms[0]
+    return _resolve(name, pl)
+
+
+def add_rooms(project: dict, parent: str, rooms) -> list[str]:
+    """🚪 Doplní místnosti k bytu / domu / jinému místu („Byt – koupelna“); chybějící byt či dům doplní z hotových
+    míst. Místnosti, které už jsou, se nezmění."""
+    parent = parent.strip()
+    if not parent:
+        return []
+    have = places(project)
+    pk = next((k for k in have if _norm(k) == _norm(parent)), None)
+    pl = dict(project.get("places") or {})
+    added = []
+    if pk is None:
+        pk = parent
+        pl[pk] = {"look": PLACE_PRESETS.get(parent) or parent}
+        added.append(pk)
+    names = {_norm(k) for k in pl}
+    for r in rooms:
+        r = r.strip()
+        name = room_name(pk, r)
+        if r and _norm(name) not in names:
+            pl[name] = {"look": area_rooms(pk).get(r.lower()) or ROOM_PRESETS.get(r.lower()) or r}
+            names.add(_norm(name))
+            added.append(name)
+    if added:
+        project["places"] = pl
+    return added
 
 
 def add_place_presets(project: dict, names) -> list[str]:
@@ -941,7 +1089,7 @@ def looks_prompt_part(project: dict | None) -> str:
             f"- [{k}]: {v['look']}" + (f"; usual clothes: {v['clothes']}" if v["clothes"] else "")
             for k, v in lk.items()))
     if pl:
-        out.append(PLACES_HINT + "\nFixed places:\n" + "\n".join(f"- {{{k}}}: {v['look']}" for k, v in pl.items()))
+        out.append(PLACES_HINT + "\nFixed places:\n" + "\n".join(f"- {{{k}}}: {place_look(pl, k)}" for k in pl))
     return "\n\n".join(out)
 
 
@@ -972,11 +1120,11 @@ def apply_looks(prompt: str, project: dict | None) -> str:
     lk, pl = looks(project), places(project)
 
     def place(m):
-        k = _resolve(m.group(1), pl)
+        k = _resolve_place(m.group(1), pl)
         other = (m.group(2) or "").strip()
         if not k:
             return m.group(1).strip() + (f", {other}" if other else "")
-        return "(" + ", ".join(p for p in (pl[k]["look"], other) if p) + ")"
+        return "(" + ", ".join(p for p in (place_look(pl, k), other) if p) + ")"
 
     prompt = PLACE_RE.sub(place, prompt)
 
@@ -1126,7 +1274,7 @@ def ref_targets(prompt: str, scene_text: str, project: dict | None) -> list[tupl
     for k in dict.fromkeys(chars):
         if len(out) < MAX_CHAR_REFS:
             out.append(("char", k))
-    pls = [k for m in PLACE_RE.finditer(prompt) if (k := _resolve(m.group(1), pr))]
+    pls = [k for m in PLACE_RE.finditer(prompt) if (k := _resolve_place(m.group(1), pr))]
     if not PLACE_RE.search(prompt):
         pls = [k for k in pr if _mentions(k, scene_text)]
     if pls:
@@ -1154,8 +1302,9 @@ def ref_prompt(kind: str, name: str, project: dict | None, style: str) -> str:
         return with_style(f"character reference sheet, the same person shown three times side by side: front view, "
                           f"side view, back view, full body, standing, neutral pose, {who}, plain light grey "
                           f"background, even soft light", style)
-    v = places(project).get(name) or {"look": name}
-    return with_style(f"{v['look']}, wide establishing shot of the empty place, no people, clear daylight", style)
+    pl = places(project)
+    look = place_look(pl, name) if name in pl else name
+    return with_style(f"{look}, wide establishing shot of the empty place, no people, clear daylight", style)
 
 
 CARD_LOOK_SCHEMA = {"type": "object", "properties": {"look": {"type": "string"}, "clothes": {"type": "string"}},
