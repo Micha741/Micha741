@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.283 (20. 12. 2026)**
 - ⏩ Tempo (nová karta v Komiksu i Obrázkovém filmu): vypnuto = jako dosud; svižné / rychlé = méně panelů a scén a každý obrázek musí ukázat nový okamžik, který posouvá děj – AI vidí, co už ukázaly předchozí panely a obrázek, a neopakuje je.
 - 📝 Zkrácený film (Obrázkový film → ⏩ Tempo): vypravěč čte zkrácené převyprávění kapitoly od AI (na polovinu, třetinu nebo pětinu), film je kratší a svižnější. 🤖 Zkrátit text, nebo se chybějící kapitoly zkrátí samy při 🎬 Vytvořit; ✏ text jde upravit. Vypnutím se vrátí celý film – scény celého i zkráceného filmu se ukládají zvlášť.
 
