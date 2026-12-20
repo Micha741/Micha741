@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.287 (20. 12. 2026)**
 - 🖼 Kreslení podle karet: na jeden obrázek až **4 karty míst** (dřív 1) a 3 postavy – třeba obývák a chodba, nebo pokoj a za oknem ulice. Gemini dostane pokyn, jak místa spojit v jednom obrázku (přes okno, dveře nebo v širokém záběru). U FLUX Kontextu se karty skládají vedle sebe do jednoho obrázku, takže s víc kartami jsou menší.
 
 **1.0.285 (20. 12. 2026)**
