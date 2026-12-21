@@ -492,6 +492,11 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
             comic.save_panels(proj, ci, panels, final=True)
             self.ed.mark_changed()
         self.log.appendPlainText(tr("✓ Scénář kapitoly {}: {} panelů.").format(ci + 1, len(panels)))
+        odd = comic.unknown_speakers(proj, comic.chapter_paras(proj, ci)[1], panels)
+        if odd:
+            self.log.appendPlainText(tr("⚠ Neznámá postava v bublinách kapitoly {}: {} – v textu kapitoly ani v "
+                                        "seznamu postav není, AI si ji nejspíš vymyslela. Opravte jméno v panelu "
+                                        "(nebo ji doplňte na kartu 👤 Postavy).").format(ci + 1, ", ".join(odd)))
 
     def _missing_script(self, chapters: list[int]) -> list[int]:
         return [c for c in chapters if not comic.has_script(self.project, c)]

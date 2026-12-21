@@ -124,7 +124,7 @@ SHORT_SYSTEM = (
     "Jsi scenárista. Převyprávěj úryvek kapitoly knihy zkráceně pro vypravěče obrázkového filmu. Zachovej hlavní "
     "děj v pořadí, jak jde, a důležité repliky jako přímou řeč v uvozovkách „…“ (ať je mohou číst hlasy postav). "
     "Vynech popisy, úvahy, vedlejší odbočky a opakování; každý odstavec musí posunout děj dál a nic, co už zaznělo, "
-    "neopakuj. Piš plynule v jazyce knihy, v minulém čase jako vypravěč, bez nadpisů a bez poznámek. "
+    "neopakuj. Nepřidávej žádné nové postavy ani děj, který v úryvku není. Piš plynule v jazyce knihy, v minulém čase jako vypravěč, bez nadpisů a bez poznámek. "
     "Vrať JSON {\"paragraphs\": [odstavce]} – krátké odstavce o 1 až 4 větách.")
 SHORT_SCHEMA = {"type": "object", "properties": {"paragraphs": {"type": "array", "items": {"type": "string"}}},
                 "required": ["paragraphs"]}

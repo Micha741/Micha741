@@ -170,7 +170,10 @@ AI_SYSTEM = (
     "obrázků (začni hlavní postavou a tím, co dělá – jak vypadá podle popisu postav –, pak prostředí, denní doba, "
     "světlo a nálada; jen to, co je vidět, bez jmen (kromě [Jméno] u postav s pevným vzhledem, jsou-li uvedené) a bez textu, nejvýš 40 slov). Zachovej děj i důležité repliky, vynech popisy, které ukáže obrázek. Asi jeden panel na "
     "80–150 slov textu. Texty piš v jazyce knihy. Přímá řeč (v uvozovkách „…“ nebo po pomlčce –) patří VŽDY do "
-    "bubbles, nikdy do caption; caption je jen vyprávění. Když úryvek obsahuje rozhovor, musí mít panely bubliny.")
+    "bubbles, nikdy do caption; caption je jen vyprávění. Když úryvek obsahuje rozhovor, musí mít panely bubliny. "
+    "Postavy: jen ty, které jsou v úryvku nebo v seznamu postav – žádné nové si nevymýšlej a nepřidávej ani do "
+    "obrázku. who = jméno přesně tak, jak je v seznamu postav nebo v textu; když z textu není jasné, kdo mluví, "
+    "nech who prázdné.")
 AI_CHARS = 6000
 
 
@@ -265,6 +268,32 @@ def ai_panels(paras: list[str], project: dict, complete, style: str = "", log=pr
         if on_part is not None and n < len(chunks):
             on_part([dict(p) for p in panels], n, len(chunks))
     return fit_count(panels, count) if count > 0 else panels
+
+
+def unknown_speakers(project: dict, paras: list[str], panels: list[dict]) -> list[str]:
+    """Mluvčí v bublinách, kteří nejsou v seznamu postav, ve vzhledu postav ani v textu kapitoly –
+    nejspíš je AI vymyslela (malé modely to dělají). Pořadí podle prvního výskytu."""
+    import image_ai as iai
+
+    names = [c.get("name") or "" for c in (project.get("outline") or {}).get("characters") or []]
+    names += list(iai.looks(project)) + list(cs.state(project).get("chars") or {})
+    def stem(w: str) -> str:  # kmen pro české pády (Jana → jan: najde i „Janě“, „Janou“)
+        w = w.lower()
+        return w[:-1] if len(w) >= 4 and w[-1] in "aeiouyáéíóúůý" else w
+
+    known = {stem(w) for n in names for w in n.split() if w.strip()}
+    text = " ".join(paras).lower()
+    out: list[str] = []
+    for p in panels:
+        for b in p.get("bubbles") or []:
+            who = (b.get("who") or "").strip()
+            if not who or who.lower() in ("vypravěč", "narrator", "?") or who in out:
+                continue
+            words = [w for w in re.split(r"[\s,/&]+|\s+a\s+", who) if len(w) > 1 and w[0].isupper()]
+            if not words or any(stem(w) in known or stem(w) in text for w in words):
+                continue
+            out.append(who)
+    return out
 
 
 def chapter_paras(project: dict, ci: int) -> tuple[str, list[str]]:

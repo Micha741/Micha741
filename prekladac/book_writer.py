@@ -288,7 +288,9 @@ class BookWriter:
         text = (
             f"Jsi zkušený spisovatel. Píšeš knihu v jazyce: {self.language}. Piš čtivě, přirozeně a s citem "
             "pro jazyk: živé popisy, uvěřitelné dialogy (v češtině s uvozovkami „ “), střídání tempa, "
-            "vnitřní prožitky postav. Drž se osnovy, jmen a povah postav; neprozrazuj předčasně, co se stane "
+            "vnitřní prožitky postav. Drž se osnovy, jmen a povah postav. Nové pojmenované postavy nepřidávej, pokud je "
+            "osnova kapitoly nevyžaduje; vedlejší osoby (prodavač, řidič, soused) jen bez jména a jen když to děj "
+            "nutně potřebuje. Neprozrazuj předčasně, co se stane "
             "v pozdějších kapitolách. Neopakuj stále stejné obraty. "
             "Text kapitoly piš jako souvislou prózu v odstavcích oddělených prázdným řádkem, bez nadpisu "
             "kapitoly, bez Markdownu a bez komentářů pro autora. Kromě textu vrať i " + self._summary_rule()

@@ -229,3 +229,24 @@ def test_script_saves_each_part_and_resumes_after_stop():
     assert len(asked) == len(paras) - 2 and panels[0]["caption"] == "Upraveno ručně." and len(panels) == len(paras)
     comic.save_panels(p, 0, panels, final=True)
     assert comic.has_script(p, 0) and comic.script_partial(p, 0) is None
+
+
+def test_ai_must_not_invent_characters():
+    """AI nesmí vymýšlet nové postavy; když to malý model přesto udělá, scénář na to upozorní."""
+    import book_writer as bw
+    import image_ai as iai
+
+    assert "žádné nové si nevymýšlej" in comic.AI_SYSTEM and "never add extra characters" in iai.PROMPT_SYSTEM
+    assert "Nepřidávej žádné nové postavy" in film.SHORT_SYSTEM
+    import inspect
+
+    assert "Nové pojmenované postavy nepřidávej" in inspect.getsource(bw)
+    p = {"outline": {"title": "T", "characters": [{"name": "Petr", "description": "kluk"}]}, "chapters": []}
+    paras = ["„Ahoj,“ řekl Petr Janě. Babička se usmála."]
+    panels = [{"bubbles": [{"who": "Petr", "text": "Ahoj"}, {"who": "Jana", "text": "Čau"},
+                           {"who": "Vypravěč", "text": "x"}, {"who": "", "text": "?"}]},
+              {"bubbles": [{"who": "Babička", "text": "Hm"}, {"who": "Kapitán Novák", "text": "Stát!"},
+                           {"who": "Kapitán Novák", "text": "Znovu"}]}]
+    assert comic.unknown_speakers(p, paras, panels) == ["Kapitán Novák"]
+    p["looks"] = {"Novák": "tall man"}
+    assert comic.unknown_speakers(p, paras, panels) == []
