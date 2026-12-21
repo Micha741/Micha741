@@ -73,6 +73,10 @@
 # Historie verzí
 
 **Nová verze**
+- 🖌 Kreslení více obrázků (FLUX, Stable Diffusion, Gemini): seznam panelů / scén jde za právě dokresleným obrázkem, takže je hned vidět, co je hotové – nemusí se listovat od začátku. Když si mezitím vyberete jiný panel nebo píšete do pole, seznam se nehýbe.
+- ✏ Oprava: při úpravě popisu obrázku nebo textu panelu v Komiksu a Obrázkovém filmu už kurzor neskáče na začátek, když AI na pozadí dopíše jiný popis nebo dokreslí obrázek (dřív se pole při každém hotovém popisu načetlo znovu). Popis, který mezitím napíšete sami, AI už nepřepíše.
+
+**1.0.292 (21. 12. 2026)**
 - 👤 AI si nevymýšlí postavy: psaní knihy, scénář komiksu, zkrácený film i popisy obrázků mají výslovné pravidlo – jen postavy ze seznamu a z textu, žádné nové pojmenované (vedlejší osoby v knize jen bez jména, když je děj nutně potřebuje). Hodí se hlavně u menších modelů Ollamy (aya-expanse:8b, gemma3:4b). Když AI ve scénáři komiksu přesto dá repliku neznámé postavě, záznam ukáže „⚠ Neznámá postava…“ – stačí opravit jméno v panelu.
 - 🤖 Scénář komiksu a 📝 zkrácený film průběžně: dlouhá kapitola se píše po částech a každá hotová část se hned ukáže v seznamu panelů a uloží – není potřeba čekat na celou kapitolu. Po Zastavit hotové části zůstanou a příště AI pokračuje od místa, kde skončila (nepíše kapitolu znovu od začátku). Rozepsanou kapitolu je možné mezitím ručně upravit, AI na úpravy naváže.
 - ▶ Ollama podle potřeby: když program Ollamu potřebuje (překlad, psaní knihy, popisy scén, stažení modelu) a ta neběží, sám ji spustí skrytě na pozadí – bez okna a bez ikony u hodin – a po zavření programu ji zase ukončí. Ollamu, kterou si spustíte sami, nechá běžet. Ollamě tak můžete vypnout spouštění s Windows. Volba a vlastní cesta k ollama.exe jsou v Nastavení → Služby a klíče → Ollama.

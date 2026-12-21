@@ -3014,6 +3014,85 @@ def test_comic_script_shows_parts_and_continues_after_stop(qapp, tmp_path, monke
     win.close()
 
 
+def test_editing_keeps_cursor_while_ai_works_in_background(qapp, tmp_path):
+    """Psaní popisu obrázku / textu panelu: když AI na pozadí dopíše jiný popis nebo dokreslí obrázek,
+    kurzor nesmí skočit na začátek a rozepsaný text zůstane."""
+    import qt_main
+    import test_film as tf
+    from qt_editor import BookEditor
+
+    win = qt_main.MainWindow()
+    proj, _a, _b = tf.book()
+    ed = BookEditor(proj, tmp_path / "f.kniha.json", None, text_assist={}, save_options=lambda: None, app_cfg=win.cfg)
+    win.show_editor(ed)
+    win.nav.setCurrentRow(win.MEDIA_ROW)
+    page = win.media_page.comic
+    page.ch_list.setCurrentRow(0)
+    page.add_panel()
+    page.panel_list.setCurrentRow(0)
+    for field in (page.prompt_edit, page.text):
+        field.setFocus()
+        c = field.textCursor()
+        c.movePosition(QtGui.QTextCursor.End)
+        field.setTextCursor(c)
+        field.insertPlainText(" a dragon")
+        end = field.textCursor().position()
+        assert end > 0
+        page._update_item(page.project, page.ci, page.panels, 1, {"prompt": "AI popis", "prompt_ai": True})
+        qapp.processEvents()
+        assert field.textCursor().position() == end and field.toPlainText().endswith(" a dragon")
+        assert page.panel_list.currentRow() == 0
+    # AI nepřepíše popis, který jste mezitím napsali sami
+    page._prompt_written(page.project, page.ci, page.panels, 0, "AI prompt", "sd")
+    assert page.panels[0]["prompt"].endswith("a dragon")
+    ed.dirty = False
+    win.close()
+
+
+def test_drawing_list_follows_the_drawn_picture(qapp, tmp_path, monkeypatch):
+    """🖌 Nakreslit chybějící: seznam panelů jde za právě dokresleným obrázkem (ne zpátky na začátek);
+    když si vyberete jiný panel, seznam se už nehýbe."""
+    import image_ai as iai
+    import qt_main
+    import test_film as tf
+    from qt_editor import BookEditor
+
+    win = qt_main.MainWindow()
+    proj, _a, _b = tf.book()
+    ed = BookEditor(proj, tmp_path / "f.kniha.json", None, text_assist={}, save_options=lambda: None, app_cfg=win.cfg)
+    win.show_editor(ed)
+    win.nav.setCurrentRow(win.MEDIA_ROW)
+    page = win.media_page.comic
+    page.ch_list.setCurrentRow(0)
+    for _ in range(4):
+        page.add_panel()
+    for p in page.panels:
+        p.update(prompt="a hill, comic book art", prompt_for="sd", prompt_ai=True, image=None)
+    page._store_items()
+    page.panel_list.setCurrentRow(0)
+    n = len(page.panels)
+    monkeypatch.setattr(iai, "draw", lambda prompt, engine, cfg, log=None, cancel=None: (tf._img((0, 200, 0), (96, 54)), "jpg"))
+    monkeypatch.setattr(page, "_confirm_downloads", lambda engine: True)
+    monkeypatch.setattr(page, "_ask_chapters", lambda title: [0])
+    monkeypatch.setattr(page, "_missing_script", lambda chapters: [])
+    page.draw_engine.setCurrentIndex(page.draw_engine.findData("sd-cpu"))
+    page.draw_items(all_missing=True)
+    for _ in range(1000):
+        qapp.processEvents()
+        if not page.busy:
+            break
+        QtCore.QThread.msleep(10)
+    qapp.processEvents()
+    assert all(p.get("image") for p in page.panels)
+    assert page.panel_list.currentRow() == n - 1                        # seznam došel až k poslednímu obrázku
+    page._follow_row = 0
+    page.panel_list.setCurrentRow(1)                                     # vybrali jste si jiný panel
+    page._follow(page.ci, 2)
+    assert page.panel_list.currentRow() == 1
+    ed.dirty = False
+    win.close()
+
+
 def test_film_writes_all_prompts_then_draws_and_stop_reaches_ollama(qapp, tmp_path, monkeypatch):
     """🖌 Nakreslit chybějící: nejdřív všechny popisy (AI v jednom kuse, hned se uloží), pak jen kreslení –
     Ollama se nestřídá s FLUX u každého obrázku. Ollama dostane ⏹ Zastavit i záznam pro čekání na grafiku."""
