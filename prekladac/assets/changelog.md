@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- ▶ Oprava: uvolnění grafické karty před kreslením a úklid při zavření programu už Ollamu zbytečně nespouštějí, když neběží.
 
 **1.0.296 (21. 12. 2026)**
 - 🗂 Strom míst (🏠 Místa → 🗂 Strom míst…): byt, dům, restaurace… a jejich místnosti přehledně ve stromu. Místnost přetáhnete myší k jinému bytu či domu, dvojklikem upravíte popis, pravým tlačítkem přejmenujete, přesunete nebo odeberete – popisy obrázků v komiksu i filmu se přejmenují samy. Místo přetažené na panel / scénu nebo do popisu obrázku vloží přesný název (např. {Dům – Koupelna}), takže se dvě koupelny nespletou. Když v popisu zůstane nejasné {Koupelna} (je v bytě i v domě), kreslení na to v záznamu upozorní.
