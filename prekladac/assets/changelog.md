@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- ▶ Ollama podle potřeby: když program Ollamu potřebuje (překlad, psaní knihy, popisy scén, stažení modelu) a ta neběží, sám ji spustí skrytě na pozadí – bez okna a bez ikony u hodin – a po zavření programu ji zase ukončí. Ollamu, kterou si spustíte sami, nechá běžet. Ollamě tak můžete vypnout spouštění s Windows. Volba a vlastní cesta k ollama.exe jsou v Nastavení → Služby a klíče → Ollama.
 
 **1.0.289 (21. 12. 2026)**
 - ⏹ Oprava: Zastavit v Komiksu a Obrázkovém filmu teď přeruší i rozepsanou odpověď Ollamy (scénář, popis obrázku, zkrácený text), čekání na grafickou kartu i čekání na restart Ollamy – dřív program vypadal zaseknutý, dokud Ollama nedopsala (u velkého modelu i minuty, po pádu Ollamy až 10 minut).

@@ -53,7 +53,11 @@ SERVICES = {
                                           ("batch", "Velikost dávky překladu", False, "auto",
                                            list(OllamaEngine.BATCHES.items())),
                                           ("threads", "Procesor pro Ollamu", False, "auto",
-                                           list(OllamaEngine.THREADS.items()))]),
+                                           list(OllamaEngine.THREADS.items())),
+                                          ("autostart", "Spouštění Ollamy", False, "on",
+                                           [("on", "Program ji spustí sám, když je potřeba (a po zavření ukončí)"),
+                                            ("off", "Ne – Ollamu spouštím sám (ikona u hodin)")]),
+                                          ("exe", "Cesta k ollama.exe (prázdné = najít samo)", False, "", None)]),
     "libre": ("LibreTranslate", [("url", "Adresa serveru", False, "http://localhost:5000", None),
                                  ("api_key", "API klíč (nepovinný)", True, "", None)]),
     "openai": ("OpenAI-kompatibilní (OpenAI, DeepSeek, Mistral, OpenRouter, Groq…)", [
@@ -156,10 +160,22 @@ def load_config() -> dict:
         for key in HIDDEN_SECRETS.get(name, ()):
             if sect.get(key):
                 sect[key] = components.unprotect_secret(sect[key])
+    _configure_ollama(cfg)
     return cfg
 
 
+def _configure_ollama(cfg: dict) -> None:
+    """Ollama podle potřeby (Nastavení → Ollama → Spouštění Ollamy)."""
+    try:
+        import ollama_launcher
+
+        ollama_launcher.configure(cfg.get("engines", {}).get("ollama", {}))
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def save_config(cfg: dict) -> None:
+    _configure_ollama(cfg)
     data = json.loads(json.dumps(cfg))
     for name, (_t, fields) in SERVICES.items():
         sect = data.get("engines", {}).get(name, {})
@@ -209,6 +225,9 @@ def make_engine(name: str, lang: str, cfg: dict, notes: str):
     if name == "gemini":
         return GeminiEngine(lang, key, cfg.get("model", ""), notes)
     if name == "ollama":
+        import ollama_launcher
+
+        ollama_launcher.configure(cfg)
         return OllamaEngine(lang, cfg.get("url", ""), cfg.get("model", ""), notes, cfg.get("batch", ""),
                             cfg.get("threads", ""))
     if name == "libre":

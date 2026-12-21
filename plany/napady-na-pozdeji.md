@@ -113,7 +113,7 @@ Potíže, které by bylo potřeba vyřešit:
 - Volitelně: AI s obrázky (Gemini, Claude, Ollama s modelem pro obrázky) se podívá i na nepovedenou kartu,
   aby věděla, co přesně opravit.
 
-# Nápad: Ollama se spustí sama, až je potřeba (zatím ne – domluveno 21. 12. 2026)
+# Nápad: Ollama se spustí sama, až je potřeba (HOTOVO 21. 12. 2026)
 
 - Dnes musí Ollama běžet sama (ikona v systémové liště). Nově: když program Ollamu potřebuje a server
   na adrese neodpovídá, najde `ollama.exe` (obvykle `%LOCALAPPDATA%\Programs\Ollama\ollama.exe`, nebo cesta

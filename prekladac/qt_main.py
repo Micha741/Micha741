@@ -3239,6 +3239,12 @@ class MainWindow(QtWidgets.QMainWindow):
             ollama_unload()
         except Exception:  # noqa: BLE001
             pass
+        try:  # Ollamu, kterou spustil program sám (Ollama podle potřeby), zase ukončit
+            import ollama_launcher
+
+            ollama_launcher.stop()
+        except Exception:  # noqa: BLE001
+            pass
         try:
             self.cfg["window_geometry"] = bytes(self.saveGeometry().toBase64()).decode("ascii")
             self.save_cfg()

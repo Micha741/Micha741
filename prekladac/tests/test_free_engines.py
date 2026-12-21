@@ -444,6 +444,9 @@ def test_refused_connection_is_explained_without_retries(monkeypatch, url, servi
         raise urllib.error.URLError(ConnectionRefusedError(10061, "[WinError 10061] Nemohlo být vytvořeno žádné "
                                                                   "připojení, protože cílový počítač je aktivně odmítl"))
 
+    import ollama_launcher
+
+    monkeypatch.setattr(ollama_launcher, "ensure_running", lambda *a, **k: False)  # Ollamu se spustit nepodařilo
     monkeypatch.setattr(fe.urllib.request, "urlopen", refused)
     monkeypatch.setattr(fe.time, "sleep", lambda *_: (_ for _ in ()).throw(AssertionError("nemá čekat")))
     with pytest.raises(fe.EngineError) as e:
