@@ -181,6 +181,7 @@ def http_request(url: str, *, data=None, headers: dict | None = None, method: st
         ctxs = [ssl.create_default_context(cafile=cafile)] + ctxs
     ctx_i = 0
     attempt = 0
+    autostarted = False
     while attempt <= retries:
         req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
         try:
@@ -227,6 +228,9 @@ def http_request(url: str, *, data=None, headers: dict | None = None, method: st
                     "Zkuste v antiviru vypnout kontrolu HTTPS pro Prekladac.exe."
                 ) from e
             if _is_refused(e):  # server neběží – opakování nepomůže, hned srozumitelná hláška
+                if service == "Ollama" and not autostarted and _start_ollama(url):
+                    autostarted = True  # Ollama podle potřeby: program ji právě spustil – zkusit znovu
+                    continue
                 raise _refused_error(url, service) from e
             last = str(getattr(e, "reason", e))
             delay = backoff[min(attempt, len(backoff) - 1)]
@@ -251,8 +255,9 @@ SERVER_HINTS = {
         "Na tom počítači musí LibreTranslate běžet s volbou --host 0.0.0.0 (v Dockeru je to samo) a brána firewall "
         "musí povolit port serveru. Návod je v Nastavení → Služby a klíče → LibreTranslate."),
     "Ollama": (
-        "Ollama asi neběží – spusťte aplikaci Ollama (ikona u hodin) a v příkazovém řádku zkuste „ollama list“. "
-        "Návod je v Nastavení → Služby a klíče → Ollama.",
+        "Ollama neběží a program ji nedokázal spustit sám. Je nainstalovaná (ollama.com)? Pokud ano, zadejte "
+        "cestu k ollama.exe v Nastavení → Služby a klíče → Ollama, nebo spusťte aplikaci Ollama sami (ikona u "
+        "hodin) a v příkazovém řádku zkuste „ollama list“.",
         "Na tom počítači musí Ollama běžet s nastavením OLLAMA_HOST=0.0.0.0 a brána firewall musí povolit port "
         "11434."),
 }
@@ -808,7 +813,27 @@ def http_json_lines(url: str, data: dict, timeout: float = 600, service: str = "
         stop.set()  # vlákno spojení zavře, jakmile od Ollamy přijde další kousek
 
 
-def _json_lines(url: str, data: dict, timeout: float, service: str, stop: threading.Event | None = None):
+def _start_ollama(url: str, log=None, cancel=None) -> bool:
+    """Ollama podle potřeby (ollama_launcher): neběží-li v tomto počítači, spustí ji. True = už běží."""
+    try:
+        import ollama_launcher
+
+        return ollama_launcher.ensure_running(url, log, cancel)
+    except Exception:  # noqa: BLE001 – spuštění je jen pomoc navíc, chyba ukáže původní hlášku
+        return False
+
+
+def _json_lines(url: str, data: dict, timeout: float, service: str, stop: threading.Event | None = None,
+                _again: bool = True):
+    if _again and service == "Ollama":
+        try:
+            yield from _json_lines(url, data, timeout, service, stop, _again=False)
+            return
+        except EngineError as e:
+            if not isinstance(e.__cause__, OSError) or not _is_refused(e.__cause__) or not _start_ollama(url):
+                raise
+        yield from _json_lines(url, data, timeout, service, stop, _again=False)
+        return
     req = urllib.request.Request(url, data=json.dumps(data).encode("utf-8"),
                                  headers={"Content-Type": "application/json"}, method="POST")
     try:
@@ -1186,6 +1211,9 @@ class OllamaEngine(_LLMEngine):
             # text, čekání nevyprší; navíc se hned pozná zacyklení
             import gpu_guard
 
+            # Ollama podle potřeby: neběží-li, program ji spustí (a napíše to do záznamu)
+            if not self._ok:  # jen na začátku – pak už Ollama běží (a když spadne, spustí ji http_request)
+                _start_ollama(self.url, self.on_log or getattr(self, "gpu_log", None), self.cancel_event)
             try:  # kreslení Stable Diffusion / FLUX a Ollama naráz se do grafiky nevejdou – počkat
                 gpu_guard.acquire("ollama", getattr(self, "gpu_log", None), self.cancel_event)
             except gpu_guard.Busy as e:

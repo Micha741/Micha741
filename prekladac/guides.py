@@ -94,8 +94,11 @@ NEJDŘÍV: zvládne to váš počítač?
   je jednodušší vestavěný „Offline v počítači“.
 
 1. Stáhněte a nainstalujte Ollama z https://ollama.com (Download → Windows).
-   Po instalaci běží na pozadí – ikona lamy vpravo dole u hodin. Když tam není, spusťte Ollama
-   z nabídky Start.
+   Po instalaci běží na pozadí – ikona lamy vpravo dole u hodin. Nemusí ale běžet pořád:
+   Překladač si ji sám spustí (skrytě, bez ikony), až ji potřebuje, a po zavření ji zase ukončí
+   (Nastavení → Ollama → Spouštění Ollamy). Ollamě pak můžete vypnout spouštění s Windows:
+   Nastavení Windows → Aplikace → Po spuštění → Ollama. Když ji program nenajde (jiná složka
+   instalace), napište cestu k ollama.exe do pole „Cesta k ollama.exe“.
 2. V příkazovém řádku (Win+R → cmd) stáhněte model:
       ollama pull gemma3:12b        (nebo:  ollama pull aya-expanse:8b  /  ollama pull gemma3:4b)
    Jednodušší: tady v Nastavení → Ollama → 📥 Stáhnout model… – stáhne doporučený model bez příkazového řádku.
@@ -105,8 +108,8 @@ NEJDŘÍV: zvládne to váš počítač?
    z „ollama list“ (např. gemma3:4b), Uložit → Otestovat.
 
 ČASTÉ CHYBY
-  „neběží žádný server (spojení odmítnuto)“ – Ollama není spuštěná (chybí ikona u hodin) nebo není
-    nainstalovaná.
+  „neběží žádný server (spojení odmítnuto)“ – Ollama není nainstalovaná, program nenašel ollama.exe
+    (napište cestu v Nastavení), nebo je spouštění Ollamy programem vypnuté a Ollama neběží.
   „model nenalezen (HTTP 404)“ – model není stažený nebo je v Nastavení napsaný jinak než v „ollama list“.
   Ollama na jiném počítači v síti: tam nastavte proměnnou prostředí OLLAMA_HOST=0.0.0.0, restartujte
     Ollama, povolte port 11434 ve firewallu a sem napište http://IP-adresa-počítače:11434.""",

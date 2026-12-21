@@ -73,6 +73,11 @@
 # Historie verzí
 
 **Nová verze**
+- 👤 AI si nevymýšlí postavy: psaní knihy, scénář komiksu, zkrácený film i popisy obrázků mají výslovné pravidlo – jen postavy ze seznamu a z textu, žádné nové pojmenované (vedlejší osoby v knize jen bez jména, když je děj nutně potřebuje). Hodí se hlavně u menších modelů Ollamy (aya-expanse:8b, gemma3:4b). Když AI ve scénáři komiksu přesto dá repliku neznámé postavě, záznam ukáže „⚠ Neznámá postava…“ – stačí opravit jméno v panelu.
+- 🤖 Scénář komiksu a 📝 zkrácený film průběžně: dlouhá kapitola se píše po částech a každá hotová část se hned ukáže v seznamu panelů a uloží – není potřeba čekat na celou kapitolu. Po Zastavit hotové části zůstanou a příště AI pokračuje od místa, kde skončila (nepíše kapitolu znovu od začátku). Rozepsanou kapitolu je možné mezitím ručně upravit, AI na úpravy naváže.
+- ▶ Ollama podle potřeby: když program Ollamu potřebuje (překlad, psaní knihy, popisy scén, stažení modelu) a ta neběží, sám ji spustí skrytě na pozadí – bez okna a bez ikony u hodin – a po zavření programu ji zase ukončí. Ollamu, kterou si spustíte sami, nechá běžet. Ollamě tak můžete vypnout spouštění s Windows. Volba a vlastní cesta k ollama.exe jsou v Nastavení → Služby a klíče → Ollama.
+
+**1.0.289 (21. 12. 2026)**
 - ⏹ Oprava: Zastavit v Komiksu a Obrázkovém filmu teď přeruší i rozepsanou odpověď Ollamy (scénář, popis obrázku, zkrácený text), čekání na grafickou kartu i čekání na restart Ollamy – dřív program vypadal zaseknutý, dokud Ollama nedopsala (u velkého modelu i minuty, po pádu Ollamy až 10 minut).
 - 🖌 Nakreslit chybějící: nejdřív se napíšou všechny chybějící popisy (AI v jednom kuse, každý se hned uloží – po zastavení zůstanou), pak se jen kreslí. Ollama a FLUX / Stable Diffusion se už nestřídají u každého obrázku, takže kreslení je rychlejší a bez dlouhých pauz.
 - ⏳ Grafická karta: když Ollama čeká, až se dokreslí obrázek, je to vidět v záznamu; Ollama a kreslení se střídají – kreslení mnoha obrázků za sebou už Ollamu (třeba scénář v komiksu) nepřeskakuje. Záznam ukáže i to, kolik modelu Ollamy se vešlo do grafické karty.

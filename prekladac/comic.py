@@ -170,7 +170,10 @@ AI_SYSTEM = (
     "obrázků (začni hlavní postavou a tím, co dělá – jak vypadá podle popisu postav –, pak prostředí, denní doba, "
     "světlo a nálada; jen to, co je vidět, bez jmen (kromě [Jméno] u postav s pevným vzhledem, jsou-li uvedené) a bez textu, nejvýš 40 slov). Zachovej děj i důležité repliky, vynech popisy, které ukáže obrázek. Asi jeden panel na "
     "80–150 slov textu. Texty piš v jazyce knihy. Přímá řeč (v uvozovkách „…“ nebo po pomlčce –) patří VŽDY do "
-    "bubbles, nikdy do caption; caption je jen vyprávění. Když úryvek obsahuje rozhovor, musí mít panely bubliny.")
+    "bubbles, nikdy do caption; caption je jen vyprávění. Když úryvek obsahuje rozhovor, musí mít panely bubliny. "
+    "Postavy: jen ty, které jsou v úryvku nebo v seznamu postav – žádné nové si nevymýšlej a nepřidávej ani do "
+    "obrázku. who = jméno přesně tak, jak je v seznamu postav nebo v textu; když z textu není jasné, kdo mluví, "
+    "nech who prázdné.")
 AI_CHARS = 6000
 
 
@@ -203,9 +206,11 @@ def _panels_brief(panels: list[dict], n: int = 3) -> str:
 
 
 def ai_panels(paras: list[str], project: dict, complete, style: str = "", log=print, cancel=None,
-              count: int = 0) -> list[dict]:
+              count: int = 0, resume: dict | None = None, on_part=None) -> list[dict]:
     """Scénář pomocí AI: text kapitoly po částech → panely s rámečky, bublinami a popisem obrázku.
-    count > 0 = přesně tolik panelů v kapitole (rozdělí se mezi části podle délky textu)."""
+    count > 0 = přesně tolik panelů v kapitole (rozdělí se mezi části podle délky textu).
+    on_part(panely, hotovo_částí, částí) = po každé části (průběžné zobrazení a uložení);
+    resume = {"done": n, "panels": [...]} – pokračovat po n hotových částech (po zastavení)."""
     import image_ai as iai
 
     chunks, cur = [], []
@@ -223,7 +228,13 @@ def ai_panels(paras: list[str], project: dict, complete, style: str = "", log=pr
     panels = []
     base = tempo_system(project, count)
     shares = _shares([sum(len(x) for x in c) for c in chunks], count) if count > 0 else []
+    skip = 0
+    if resume and 0 < int(resume.get("done") or 0) < len(chunks) and resume.get("panels"):
+        skip, panels = int(resume["done"]), [dict(p) for p in resume["panels"]]
+        log(f"   ↪ pokračuji od části {skip + 1}/{len(chunks)} ({len(panels)} panelů už je hotových)")
     for n, part in enumerate(chunks, 1):
+        if n <= skip:
+            continue
         if cancel is not None and cancel.is_set():
             raise ab.AudiobookError("Zastaveno.")
         log(f"   🤖 část {n}/{len(chunks)}…")
@@ -254,7 +265,35 @@ def ai_panels(paras: list[str], project: dict, complete, style: str = "", log=pr
                 panel.update(prompt=iai.with_style(prompt, style), prompt_for="sd", prompt_ai=True)
             if panel["caption"] or bubbles or prompt:
                 panels.append(panel)
+        if on_part is not None and n < len(chunks):
+            on_part([dict(p) for p in panels], n, len(chunks))
     return fit_count(panels, count) if count > 0 else panels
+
+
+def unknown_speakers(project: dict, paras: list[str], panels: list[dict]) -> list[str]:
+    """Mluvčí v bublinách, kteří nejsou v seznamu postav, ve vzhledu postav ani v textu kapitoly –
+    nejspíš je AI vymyslela (malé modely to dělají). Pořadí podle prvního výskytu."""
+    import image_ai as iai
+
+    names = [c.get("name") or "" for c in (project.get("outline") or {}).get("characters") or []]
+    names += list(iai.looks(project)) + list(cs.state(project).get("chars") or {})
+    def stem(w: str) -> str:  # kmen pro české pády (Jana → jan: najde i „Janě“, „Janou“)
+        w = w.lower()
+        return w[:-1] if len(w) >= 4 and w[-1] in "aeiouyáéíóúůý" else w
+
+    known = {stem(w) for n in names for w in n.split() if w.strip()}
+    text = " ".join(paras).lower()
+    out: list[str] = []
+    for p in panels:
+        for b in p.get("bubbles") or []:
+            who = (b.get("who") or "").strip()
+            if not who or who.lower() in ("vypravěč", "narrator", "?") or who in out:
+                continue
+            words = [w for w in re.split(r"[\s,/&]+|\s+a\s+", who) if len(w) > 1 and w[0].isupper()]
+            if not words or any(stem(w) in known or stem(w) in text for w in words):
+                continue
+            out.append(who)
+    return out
 
 
 def chapter_paras(project: dict, ci: int) -> tuple[str, list[str]]:
@@ -280,8 +319,28 @@ def panels_for(project: dict, ci: int) -> list[dict]:
 
 
 def has_script(project: dict, ci: int) -> bool:
-    """Kapitola má uložený scénář (od AI, nebo upravený ručně) – ne jen automatické rozdělení textu."""
-    return _saved(project, ci)[0] is not None
+    """Kapitola má uložený celý scénář (od AI, nebo upravený ručně) – ne jen automatické rozdělení textu
+    ani rozepsaný scénář (AI zastavená uprostřed kapitoly)."""
+    saved = _saved(project, ci)[0]
+    return saved is not None and not saved.get("partial")
+
+
+def script_partial(project: dict, ci: int, count: int | None = None) -> dict | None:
+    """Rozepsaný scénář kapitoly (AI zastavená uprostřed): {"done", "chunks", "count", "panels"}, nebo None.
+    count = jen když byl psaný na stejný počet panelů (jinak se píše znovu od začátku)."""
+    saved, stale = _saved(project, ci)
+    part = (saved or {}).get("partial")
+    if not part or stale or (count is not None and int(part.get("count") or 0) != int(count or 0)):
+        return None
+    return {**part, "panels": [dict(p) for p in saved["panels"]]}
+
+
+def save_partial(project: dict, ci: int, panels: list[dict], done: int, chunks: int, count: int = 0) -> None:
+    """Průběžně uloží rozepsaný scénář (po každé hotové části kapitoly)."""
+    _t, paras = chapter_paras(project, ci)
+    project.setdefault("comic", {}).setdefault("chapters", {})[str(ci)] = {
+        "hash": cs.text_hash(paras), "panels": panels,
+        "partial": {"done": done, "chunks": chunks, "count": int(count or 0)}}
 
 
 def script_outdated(project: dict, ci: int) -> bool:
@@ -289,10 +348,17 @@ def script_outdated(project: dict, ci: int) -> bool:
     return _saved(project, ci)[1]
 
 
-def save_panels(project: dict, ci: int, panels: list[dict]) -> None:
+def save_panels(project: dict, ci: int, panels: list[dict], final: bool = False) -> None:
+    """Uloží scénář kapitoly. Ruční úprava rozepsaného scénáře ho nechá rozepsaný (AI pak dopíše zbytek);
+    final=True = scénář je celý (AI dopsala poslední část)."""
     _t, paras = chapter_paras(project, ci)
-    project.setdefault("comic", {}).setdefault("chapters", {})[str(ci)] = {"hash": cs.text_hash(paras),
-                                                                            "panels": panels}
+    store = project.setdefault("comic", {}).setdefault("chapters", {})
+    h = cs.text_hash(paras)
+    old = store.get(str(ci)) or {}
+    entry = {"hash": h, "panels": panels}
+    if not final and old.get("partial") and old.get("hash") == h:
+        entry["partial"] = old["partial"]
+    store[str(ci)] = entry
 
 
 def panel_text(panel: dict) -> str:

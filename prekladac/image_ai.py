@@ -712,7 +712,8 @@ PROMPT_SYSTEM = (
     "names (except [Name] for characters with a fixed look, when listed), no feelings or story explanations, no dialogue, no text or letters. Return JSON {\"prompt\": ...}: "
     "one English line, at most 40 words, comma separated visual phrases, most important first. If the reader "
     "gives a wish for the picture, follow it exactly (it wins over the scene text) and add the rest – people, "
-    "place, light – from the scene and the story context.")
+    "place, light – from the scene and the story context. Draw only people who take part in the CURRENT scene "
+    "(named in it, or clearly there from the story context) or in the reader's wish – never add extra characters.")
 
 
 def characters_text(project: dict) -> str:

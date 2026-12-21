@@ -191,3 +191,62 @@ def test_ai_panels_exact_count():
     proj = {"outline": {"title": "T", "characters": []}, "chapters": []}
     panels = comic.ai_panels(["Drak letí nad horami. " * 20], proj, complete, count=5)
     assert len(panels) == 5 and "přesně 5 panelů" in asked[0] and comic.AI_PER_WORDS not in asked[0]
+
+
+def test_script_saves_each_part_and_resumes_after_stop():
+    """🤖 Scénář dlouhé kapitoly: panely se ukážou a uloží po každé části; po zastavení se pokračuje."""
+    import pytest
+
+    import audiobook as ab
+
+    p = {"outline": {"title": "T", "characters": []},
+         "chapters": [{"title": "K", "text": "\n\n".join(f"slovo{i} " * 900 for i in range(4))}]}
+    paras = comic.chapter_paras(p, 0)[1]
+    asked, parts = [], []
+
+    def complete(system, user, schema, max_tokens):
+        asked.append(user)
+        return {"panels": [{"caption": f"Panel {len(asked)}.", "bubbles": [], "prompt": "a hill"}]}
+
+    def on_part(panels, done, total):
+        parts.append(done)
+        comic.save_partial(p, 0, panels, done, total, 0)
+        if done == 2:
+            raise ab.AudiobookError("Zastaveno.")
+
+    with pytest.raises(ab.AudiobookError):
+        comic.ai_panels(paras, p, complete, "", log=lambda m: None, on_part=on_part)
+    assert parts == [1, 2] and [x["caption"] for x in comic.panels_for(p, 0)] == ["Panel 1.", "Panel 2."]
+    assert not comic.has_script(p, 0)                                              # rozepsaný ≠ hotový
+    assert comic.script_partial(p, 0, 5) is None                                   # jiný počet panelů
+    saved = comic.panels_for(p, 0)
+    saved[0]["caption"] = "Upraveno ručně."
+    comic.save_panels(p, 0, saved)                                                 # ruční úprava – zůstane rozepsaný
+    part = comic.script_partial(p, 0, 0)
+    assert part["done"] == 2 and part["panels"][0]["caption"] == "Upraveno ručně."
+    asked.clear()
+    panels = comic.ai_panels(paras, p, complete, "", log=lambda m: None, resume=part)
+    assert len(asked) == len(paras) - 2 and panels[0]["caption"] == "Upraveno ručně." and len(panels) == len(paras)
+    comic.save_panels(p, 0, panels, final=True)
+    assert comic.has_script(p, 0) and comic.script_partial(p, 0) is None
+
+
+def test_ai_must_not_invent_characters():
+    """AI nesmí vymýšlet nové postavy; když to malý model přesto udělá, scénář na to upozorní."""
+    import book_writer as bw
+    import image_ai as iai
+
+    assert "žádné nové si nevymýšlej" in comic.AI_SYSTEM and "never add extra characters" in iai.PROMPT_SYSTEM
+    assert "Nepřidávej žádné nové postavy" in film.SHORT_SYSTEM
+    import inspect
+
+    assert "Nové pojmenované postavy nepřidávej" in inspect.getsource(bw)
+    p = {"outline": {"title": "T", "characters": [{"name": "Petr", "description": "kluk"}]}, "chapters": []}
+    paras = ["„Ahoj,“ řekl Petr Janě. Babička se usmála."]
+    panels = [{"bubbles": [{"who": "Petr", "text": "Ahoj"}, {"who": "Jana", "text": "Čau"},
+                           {"who": "Vypravěč", "text": "x"}, {"who": "", "text": "?"}]},
+              {"bubbles": [{"who": "Babička", "text": "Hm"}, {"who": "Kapitán Novák", "text": "Stát!"},
+                           {"who": "Kapitán Novák", "text": "Znovu"}]}]
+    assert comic.unknown_speakers(p, paras, panels) == ["Kapitán Novák"]
+    p["looks"] = {"Novák": "tall man"}
+    assert comic.unknown_speakers(p, paras, panels) == []

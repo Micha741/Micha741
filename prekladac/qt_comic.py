@@ -267,6 +267,10 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         self.panels = comic.panels_for(self.project, ci)
         self.fill()
         self._undo_reset()
+        part = None if self.busy else comic.script_partial(self.project, ci)
+        if part:
+            self.append(tr("ℹ Scénář kapitoly {} je rozepsaný ({} z {} částí) – 🤖 Scénář pomocí AI ho dopíše od "
+                           "místa, kde se skončilo.").format(ci + 1, part["done"], part["chunks"]))
         if comic.script_outdated(self.project, ci):
             self.append(tr("ℹ Text kapitoly {} se od scénáře změnil – panely s replikami, popisy a obrázky "
                            "zůstaly. Nové rozdělení podle textu: ✂ Rozdělit bez AI nebo 🤖 Scénář pomocí AI.")
@@ -375,9 +379,9 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         self.win.cfg["comic_panel_count"] = n
         self.win.save_cfg()
 
-    def _save(self, select: int = 0):
+    def _save(self, select: int = 0, final: bool = False):
         self._undo_record()
-        comic.save_panels(self.project, self.ci, self.panels)
+        comic.save_panels(self.project, self.ci, self.panels, final)
         self.ed.mark_changed()
         self._keep_scroll(self.fill, select)
 
@@ -395,7 +399,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         _t, paras = comic.chapter_paras(self.project, self.ci)
         self.panels = comic.fit_count(comic.auto_panels(paras, cs.state(self.project)["chars"]),
                                       self.panel_count.value())
-        self._save()
+        self._save(final=True)
 
     def ai_script(self):
         """🤖 Scénář pomocí AI: v této kapitole, nebo v kapitolách od–do; pak se může rovnou kreslit."""
@@ -433,6 +437,8 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
             return
         proj, style, count = self.project, self.style.currentText(), self.panel_count.value()
         texts = {ci: comic.chapter_paras(proj, ci)[1] for ci in chapters}
+        # rozepsané scénáře (zastavené uprostřed kapitoly) – pokračuje se od hotové části
+        resumes = {ci: comic.script_partial(proj, ci, count) for ci in chapters}
         self._busy(True)
 
         def work():
@@ -442,7 +448,10 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
                     raise iai.ImageError(tr("Zastaveno."))
                 self.append(tr("🤖 Píšu scénář kapitoly {}…").format(ci + 1)
                             + (f" ({n}/{len(chapters)})" if len(chapters) > 1 else ""))
-                panels = comic.ai_panels(texts[ci], proj, complete, style, self.append, self.cancel, count=count)
+                panels = comic.ai_panels(
+                    texts[ci], proj, complete, style, self.append, self.cancel, count=count, resume=resumes[ci],
+                    on_part=lambda pn, d, t, ci=ci: bridge().later(
+                        lambda: self._script_part(proj, ci, pn, d, t, count)))
                 if not panels:
                     raise iai.ImageError(tr("AI nevrátila žádné panely."))
                 bridge().later(lambda ci=ci, panels=panels: self._script_done(proj, ci, panels))
@@ -452,22 +461,42 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
             self._busy(False)
             if err:
                 self.log.appendPlainText("✗ " + str(err))
+                if comic.script_partial(proj, self.ci) or any(comic.script_partial(proj, c) for c in chapters):
+                    self.log.appendPlainText(tr("ℹ Hotové části scénáře zůstaly uložené – 🤖 Scénář pomocí AI "
+                                                "příště pokračuje od místa, kde se skončilo."))
                 return
             if then_draw:
                 self._after_ai(then_draw)
 
         run_bg(work, done, owner=self)
 
+    def _script_part(self, proj, ci: int, panels: list[dict], done: int, total: int, count: int):
+        """Hotová část kapitoly: panely se hned ukážou a uloží – po zastavení zůstanou a AI na ně příště naváže."""
+        if proj is not self.project:
+            return
+        comic.save_partial(proj, ci, panels, done, total, count)
+        self.ed.mark_changed()
+        if ci == self.ci:
+            self.panels = [dict(p) for p in panels]
+            self._keep_scroll(self.fill, max(0, len(panels) - 1))
+        self.log.appendPlainText(tr("   ✓ část {}/{} hotová – zatím {} panelů (uloženo)").format(
+            done, total, len(panels)))
+
     def _script_done(self, proj, ci: int, panels: list[dict]):
         if proj is not self.project:
             return
         if ci == self.ci:
             self.panels = panels
-            self._save()
+            self._save(final=True)
         else:
-            comic.save_panels(proj, ci, panels)
+            comic.save_panels(proj, ci, panels, final=True)
             self.ed.mark_changed()
         self.log.appendPlainText(tr("✓ Scénář kapitoly {}: {} panelů.").format(ci + 1, len(panels)))
+        odd = comic.unknown_speakers(proj, comic.chapter_paras(proj, ci)[1], panels)
+        if odd:
+            self.log.appendPlainText(tr("⚠ Neznámá postava v bublinách kapitoly {}: {} – v textu kapitoly ani v "
+                                        "seznamu postav není, AI si ji nejspíš vymyslela. Opravte jméno v panelu "
+                                        "(nebo ji doplňte na kartu 👤 Postavy).").format(ci + 1, ", ".join(odd)))
 
     def _missing_script(self, chapters: list[int]) -> list[int]:
         return [c for c in chapters if not comic.has_script(self.project, c)]

@@ -101,3 +101,24 @@ Potíže, které by bylo potřeba vyřešit:
   stejný protokol jako `prekladac/mic_led.py`, podle projektu pd200x – licence MIT). Povolení k USB zařízení si
   Android vyžádá při připojení.
 - Vyžaduje nové sestavení APK (nativní modul) – jen až to uživatel odsouhlasí.
+
+---
+
+# Nápad: oprava karty postavy podle slovní výtky (zatím ne – domluveno 21. 12. 2026)
+
+- Na kartě postavy / místa tlačítko „💬 Nelíbí se mi…“: uživatel napíše, co je špatně („vypadá moc staře“,
+  „vlasy mají být kratší“). AI (služba pro popisy) podle výtky přepíše vzhled v 👤 Postavy (Jméno: vzhled | oblečení)
+  a kartu nakreslí znovu.
+- Na rozdíl od ✏ Upravit (jen Gemini a FLUX.1 Kontext) by fungovalo se všemi kreslicími modely, protože mění popis.
+- Volitelně: AI s obrázky (Gemini, Claude, Ollama s modelem pro obrázky) se podívá i na nepovedenou kartu,
+  aby věděla, co přesně opravit.
+
+# Nápad: Ollama se spustí sama, až je potřeba (HOTOVO 21. 12. 2026)
+
+- Dnes musí Ollama běžet sama (ikona v systémové liště). Nově: když program Ollamu potřebuje a server
+  na adrese neodpovídá, najde `ollama.exe` (obvykle `%LOCALAPPDATA%\Programs\Ollama\ollama.exe`, nebo cesta
+  v nastavení / PATH) a spustí `ollama serve` skrytě na pozadí (bez okna), počká až odpoví (~několik s).
+- Při zavření programu Ollamu ukončit jen tehdy, když ji spustil program sám (cizí běžící Ollamu nechat).
+- Volba v nastavení: „Spouštět Ollamu jen když je potřeba“ + tip vypnout Ollamě automatické spuštění
+  s Windows (Nastavení Windows → Aplikace → Po spuštění).
+- Když Ollama není nainstalovaná: srozumitelná hláška s odkazem na stažení.
