@@ -73,6 +73,9 @@
 # Historie verzí
 
 **Nová verze**
+- 🗂 Strom míst (🏠 Místa → 🗂 Strom míst…): byt, dům, restaurace… a jejich místnosti přehledně ve stromu. Místnost přetáhnete myší k jinému bytu či domu, dvojklikem upravíte popis, pravým tlačítkem přejmenujete, přesunete nebo odeberete – popisy obrázků v komiksu i filmu se přejmenují samy. Místo přetažené na panel / scénu nebo do popisu obrázku vloží přesný název (např. {Dům – Koupelna}), takže se dvě koupelny nespletou. Když v popisu zůstane nejasné {Koupelna} (je v bytě i v domě), kreslení na to v záznamu upozorní.
+
+**1.0.294 (21. 12. 2026)**
 - 🖌 Kreslení více obrázků (FLUX, Stable Diffusion, Gemini): seznam panelů / scén jde za právě dokresleným obrázkem, takže je hned vidět, co je hotové – nemusí se listovat od začátku. Když si mezitím vyberete jiný panel nebo píšete do pole, seznam se nehýbe.
 - ✏ Oprava: při úpravě popisu obrázku nebo textu panelu v Komiksu a Obrázkovém filmu už kurzor neskáče na začátek, když AI na pozadí dopíše jiný popis nebo dokreslí obrázek (dřív se pole při každém hotovém popisu načetlo znovu). Popis, který mezitím napíšete sami, AI už nepřepíše.
 

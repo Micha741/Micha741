@@ -195,6 +195,11 @@ class AiDraw:
         menu = QtWidgets.QMenu(self.b_place_add)
         menu.aboutToShow.connect(lambda m=menu: self._fill_place_menu(m))
         self.b_place_add.setMenu(menu)
+        self.b_place_tree = QtWidgets.QPushButton(tr("🗂 Strom míst…"))
+        self.b_place_tree.setToolTip(tr("Místa a jejich místnosti přehledně ve stromu (Byt ▸ Koupelna, Dům ▸ Koupelna). "
+                                        "Místnost přetáhněte myší k jinému bytu či domu; místo přetáhněte na panel / "
+                                        "scénu nebo do popisu obrázku – vloží se přesný název, koupelny se nespletou."))
+        self.b_place_tree.clicked.connect(self.open_places)
         self.b_refs2 = QtWidgets.QPushButton(self.b_refs.text())
         self.b_refs2.setToolTip(self.b_refs.toolTip())
         self.b_refs2.clicked.connect(self.open_refs)
@@ -215,7 +220,7 @@ class AiDraw:
             rb.group(tr("Pro koho"), [self.audience], [self.b_refs]))
         places_tab = rb.row(
             rb.group(tr("Místa děje (stejná na všech obrázcích)"), [lab_p, self.places_edit],
-                     [None, self.b_place_add, self.b_refs2]))
+                     [None, self.b_place_add, self.b_place_tree, self.b_refs2]))
         self.tempo_box = QtWidgets.QComboBox()
         for key, text in film.TEMPOS.items():
             self.tempo_box.addItem(tr(text), key)
@@ -673,6 +678,7 @@ class AiDraw:
             self.places_edit.setPlainText(text)
             self.places_edit.blockSignals(False)
         self.places_edit.setEnabled(bool(self.project))
+        self._refresh_places_dlg()
         i = self.audience.findData(iai.audience(self.project))
         if self.audience.currentIndex() != i:
             self.audience.blockSignals(True)
@@ -750,6 +756,90 @@ class AiDraw:
         if ed is not None:
             ed.mark_changed()
         self._looks_to_others()
+        self._refresh_places_dlg()
+
+    # ------------------------------------------------------------ 🗂 strom míst a přetažení místa na panel / scénu
+    def open_places(self):
+        if not self.project:
+            return
+        dlg = getattr(self, "_places_dlg", None)
+        if dlg is None or dlg.project is not self.project:
+            dlg = self._places_dlg = PlacesDialog(self)
+        self._enable_place_drop()
+        dlg.fill()
+        dlg.show()
+        dlg.raise_()
+
+    def _refresh_places_dlg(self):
+        dlg = getattr(self, "_places_dlg", None)
+        if dlg is not None and dlg.project is self.project and dlg.isVisible():
+            dlg.fill()
+
+    def places_changed(self):
+        """Strom míst změnil místa (přejmenování, přesun místnosti, odebrání) – uložit a ukázat všude."""
+        self._show_looks()
+        ed = getattr(self, "ed", None)
+        if ed is not None:
+            ed.mark_changed()
+        self._looks_to_others()
+        k = self._draw_current()
+        if k >= 0:
+            self._set_prompt_edit(k)  # {Místo} v popisu se mohlo přejmenovat
+
+    def _enable_place_drop(self):
+        """Seznam panelů / scén přijme místo přetažené ze stromu míst (popis obrázku do pole přijme i bez toho)."""
+        lst = self._list_widget()
+        if getattr(lst, "_place_drop", False):
+            return
+        lst._place_drop = True
+        lst.setAcceptDrops(True)
+        lst.viewport().setAcceptDrops(True)
+        lst.viewport().installEventFilter(self)
+
+    def eventFilter(self, obj, ev):
+        lst = self._list_widget() if hasattr(self, "_list_widget") else None
+        if lst is not None and obj is lst.viewport() and ev.type() in (
+                QtCore.QEvent.DragEnter, QtCore.QEvent.DragMove, QtCore.QEvent.Drop):
+            md = ev.mimeData()
+            if not md.hasFormat(PLACE_MIME):
+                return False
+            if ev.type() != QtCore.QEvent.Drop:
+                ev.acceptProposedAction()
+                return True
+            it = lst.itemAt(ev.position().toPoint())
+            if it is not None:
+                self.drop_place(lst.row(it), bytes(md.data(PLACE_MIME)).decode("utf-8"))
+                ev.acceptProposedAction()
+            return True
+        return super().eventFilter(obj, ev)
+
+    def drop_place(self, k: int, name: str):
+        """Místo přetažené na panel / scénu k: do popisu obrázku se doplní {přesný název} (nahradí jiné místo
+        se stejným jménem místnosti, třeba {Koupelna} → {Dům – Koupelna})."""
+        items = self._draw_items() if self.project else []
+        if not 0 <= k < len(items):
+            return
+        sc = items[k]
+        token = "{" + name + "}"
+        cur = (sc.get("prompt") or "").strip()
+        room = iai._norm(iai.ROOM_SEP_RE.split(name, 1)[-1])
+        replaced = [False]
+
+        def sub(m):
+            if not replaced[0] and iai._norm(iai.ROOM_SEP_RE.split(m.group(1), 1)[-1]) == room:
+                replaced[0] = True
+                return "{" + name + (":" + m.group(2) if m.group(2) is not None else "") + "}"
+            return m.group(0)
+
+        new = iai.PLACE_RE.sub(sub, cur)
+        if not replaced[0]:
+            new = f"{cur}, {token}" if cur else token
+        if new != cur:
+            sc["prompt"] = new
+            sc.pop("prompt_ai", None)  # vlastní přání – AI ho při kreslení spojí s dějem
+            sc.setdefault("prompt_for", self._prompt_kind())
+        self._draw_save(k)
+        self.append(tr("🏠 {} {}: místo {}").format(tr(self.DRAW_WHAT).capitalize(), k + 1, token))
 
     # ------------------------------------------------------------ ● neuloženo / ✓ uloženo
     def _save_row(self) -> QtWidgets.QWidget:
@@ -1410,6 +1500,11 @@ class AiDraw:
                     tr(self.DRAW_WHAT).capitalize(), k + 1, n, len(todo)))
                 wish = wishes[ci, k]
                 prompt = prompts.get((ci, k)) or write_prompt(ci, k)
+                for name, rooms in iai.ambiguous_places(prompt, proj):
+                    self.append(tr("   ⚠ {{{}}} je v {} – upřesněte (🗂 Strom míst: přetáhněte místo na {}), jinak "
+                                   "se místo nakreslí bez svého popisu.").format(
+                        name, tr(" i v ").join(iai.place_parent(r, iai.places(proj)) or r for r in rooms),
+                        tr(self.DRAW_WHAT)))
                 while True:
                     cur = cfg.get("draw_engine", engine_now)
                     if cur != engine_now and cur in iai.SD_ASSET and engine_now in iai.SD_ASSET:
@@ -1499,6 +1594,241 @@ class AiDraw:
         lst.setCurrentRow(k)
         lst.scrollToItem(lst.item(k))
         self._follow_row = k
+
+
+PLACE_MIME = "application/x-prekladac-place"
+
+
+class PlaceTree(QtWidgets.QTreeWidget):
+    """Strom míst: přetažení místnosti na jiné místo ji přesune (Byt – Koupelna → Dům – Koupelna); místo jde
+    přetáhnout i ven – na panel / scénu nebo do popisu obrázku (vloží se {přesný název})."""
+
+    def __init__(self, dlg):
+        super().__init__(dlg)
+        self.dlg = dlg
+        self.setHeaderLabels([tr("Místo"), tr("Popis")])
+        self.setDragEnabled(True)
+        self.setAcceptDrops(True)
+        self.setDropIndicatorShown(True)
+        self.setDragDropMode(QtWidgets.QAbstractItemView.DragDrop)
+        self.setDefaultDropAction(QtCore.Qt.MoveAction)
+        self.setSelectionMode(QtWidgets.QAbstractItemView.SingleSelection)
+
+    def mimeTypes(self):
+        return [PLACE_MIME, "text/plain"]
+
+    def mimeData(self, items):
+        md = QtCore.QMimeData()
+        if items:
+            name = items[0].data(0, QtCore.Qt.UserRole)
+            md.setData(PLACE_MIME, name.encode("utf-8"))
+            md.setText("{" + name + "}")  # do popisu obrázku (textového pole) se vloží {přesný název}
+        return md
+
+    def supportedDropActions(self):
+        return QtCore.Qt.MoveAction | QtCore.Qt.CopyAction
+
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasFormat(PLACE_MIME):
+            e.acceptProposedAction()
+        else:
+            e.ignore()
+
+    def dragMoveEvent(self, e):
+        if e.mimeData().hasFormat(PLACE_MIME):
+            e.acceptProposedAction()
+        else:
+            e.ignore()
+
+    def dropEvent(self, e):
+        md = e.mimeData()
+        if not md.hasFormat(PLACE_MIME):
+            e.ignore()
+            return
+        name = bytes(md.data(PLACE_MIME)).decode("utf-8")
+        it = self.itemAt(e.position().toPoint())
+        while it is not None and it.parent() is not None:
+            it = it.parent()  # puštěno na místnost = k jejímu bytu / domu
+        target = it.data(0, QtCore.Qt.UserRole) if it is not None else None
+        e.setDropAction(QtCore.Qt.IgnoreAction)  # strom se znovu naplní sám (výchozí přesun Qt nechceme)
+        e.accept()
+        if target and target != name:
+            QtCore.QTimer.singleShot(0, lambda: self.dlg.move(name, target))
+
+
+class PlacesDialog(QtWidgets.QDialog):
+    """🗂 Strom míst: byt, dům, restaurace… a jejich místnosti. Přehledně, s přetahováním."""
+
+    def __init__(self, page):
+        super().__init__(page)
+        self.page, self.project = page, page.project
+        self.setWindowTitle(tr("🗂 Místa děje"))
+        self.resize(560, 420)
+        lay = QtWidgets.QVBoxLayout(self)
+        info = QtWidgets.QLabel(tr(
+            "Místnost přetáhněte myší k jinému bytu nebo domu. Místo přetáhněte na panel / scénu v seznamu nebo do "
+            "popisu obrázku – vloží se přesný název, např. {Dům – Koupelna}, takže dvě koupelny se nespletou. "
+            "Dvojklik = upravit popis, pravé tlačítko = další možnosti."))
+        info.setWordWrap(True)
+        lay.addWidget(info)
+        self.tree = PlaceTree(self)
+        self.tree.itemDoubleClicked.connect(lambda it, _c: self.edit_look(it.data(0, QtCore.Qt.UserRole)))
+        self.tree.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+        self.tree.customContextMenuRequested.connect(self._context_menu)
+        self.tree.itemSelectionChanged.connect(self._buttons)
+        lay.addWidget(self.tree, 1)
+        row = QtWidgets.QHBoxLayout()
+        self.b_add = QtWidgets.QPushButton(tr("➕ Místo"))
+        m = QtWidgets.QMenu(self.b_add)
+        m.aboutToShow.connect(lambda: self.page._fill_place_menu(m))
+        self.b_add.setMenu(m)
+        self.b_room = QtWidgets.QPushButton(tr("🚪 Místnost"))
+        self.b_room.setToolTip(tr("Přidat místnost k vybranému místu"))
+        rm = QtWidgets.QMenu(self.b_room)
+        rm.aboutToShow.connect(lambda: self._fill_room_menu(rm, self._top_selected()))
+        self.b_room.setMenu(rm)
+        self.b_look = QtWidgets.QPushButton(tr("✏ Popis…"))
+        self.b_look.clicked.connect(lambda: self.edit_look(self.selected()))
+        self.b_rename = QtWidgets.QPushButton(tr("✏ Přejmenovat…"))
+        self.b_rename.clicked.connect(lambda: self.rename(self.selected()))
+        self.b_del = QtWidgets.QPushButton(tr("🗑 Odebrat"))
+        self.b_del.clicked.connect(lambda: self.remove(self.selected()))
+        for b in (self.b_add, self.b_room, self.b_look, self.b_rename, self.b_del):
+            row.addWidget(b)
+        row.addStretch(1)
+        lay.addLayout(row)
+        self.fill()
+
+    def fill(self):
+        sel = self.selected()
+        self.tree.clear()
+        icons = {**{h: "🏢" for h in iai.HOMES}, "Dům": "🏠", "Park": "🌳"}
+        for k, rooms in iai.place_tree(self.project):
+            pl = iai.places(self.project)
+            top = QtWidgets.QTreeWidgetItem([f"{icons.get(k, '📍')} {k}", pl[k]["look"]])
+            top.setData(0, QtCore.Qt.UserRole, k)
+            top.setToolTip(1, pl[k]["look"])
+            for r in rooms:
+                ch = QtWidgets.QTreeWidgetItem([f"🚪 {iai.ROOM_SEP_RE.split(r, 1)[1]}", pl[r]["look"]])
+                ch.setData(0, QtCore.Qt.UserRole, r)
+                ch.setToolTip(0, "{" + r + "}")
+                ch.setToolTip(1, pl[r]["look"])
+                top.addChild(ch)
+            self.tree.addTopLevelItem(top)
+            top.setExpanded(True)
+            if sel in [k, *rooms]:
+                self.tree.setCurrentItem(top if sel == k else top.child(rooms.index(sel)))
+        self.tree.resizeColumnToContents(0)
+        self._buttons()
+
+    def selected(self) -> str | None:
+        it = self.tree.currentItem()
+        return it.data(0, QtCore.Qt.UserRole) if it is not None else None
+
+    def _top_selected(self) -> str | None:
+        it = self.tree.currentItem()
+        while it is not None and it.parent() is not None:
+            it = it.parent()
+        return it.data(0, QtCore.Qt.UserRole) if it is not None else None
+
+    def _buttons(self):
+        on = self.selected() is not None
+        for b in (self.b_room, self.b_look, self.b_rename, self.b_del):
+            b.setEnabled(on)
+
+    def _fill_room_menu(self, menu: QtWidgets.QMenu, parent: str | None):
+        menu.clear()
+        if not parent:
+            return
+        for r in iai.area_rooms(parent):
+            menu.addAction(tr(r), lambda r=r: (self.page.add_rooms(parent, [r]), self.fill()))
+        menu.addSeparator()
+        menu.addAction(tr("✏ Jiná místnost…"), lambda: (self.page.add_own_room(parent), self.fill()))
+
+    def _context_menu(self, pos):
+        it = self.tree.itemAt(pos)
+        menu = QtWidgets.QMenu(self)
+        if it is not None:
+            self.tree.setCurrentItem(it)
+            name = it.data(0, QtCore.Qt.UserRole)
+            self._fill_room_menu(menu.addMenu(tr("🚪 Přidat místnost")), self._top_selected())
+            menu.addAction(tr("✏ Upravit popis…"), lambda: self.edit_look(name))
+            menu.addAction(tr("✏ Přejmenovat…"), lambda: self.rename(name))
+            if it.parent() is not None:
+                mv = menu.addMenu(tr("↪ Přesunout k…"))
+                for k, _r in iai.place_tree(self.project):
+                    if k != it.parent().data(0, QtCore.Qt.UserRole):
+                        mv.addAction(k, lambda k=k: self.move(name, k))
+            menu.addAction(tr("🗑 Odebrat"), lambda: self.remove(name))
+            menu.addSeparator()
+        self.page._fill_place_menu(menu.addMenu(tr("➕ Přidat místo")))
+        menu.exec(self.tree.viewport().mapToGlobal(pos))
+
+    def _changed(self):
+        self.page.places_changed()
+        self.fill()
+
+    def move(self, name: str, parent: str) -> str | None:
+        new = iai.move_room(self.project, name, parent)
+        if new is None:
+            QtWidgets.QMessageBox.information(self, tr("Místa"), tr("{} už místnost {} má.").format(
+                parent, iai.ROOM_SEP_RE.split(name, 1)[-1]))
+            return None
+        self.page.append(tr("🚪 {} → {} (popisy obrázků upraveny)").format(name, new))
+        self._changed()
+        return new
+
+    def edit_look(self, name: str | None, text: str | None = None) -> bool:
+        if not name:
+            return False
+        pl = dict(self.project.get("places") or {})
+        if name not in pl:
+            return False
+        if text is None:
+            text, ok = QtWidgets.QInputDialog.getMultiLineText(
+                self, tr("Popis místa"), tr("{} – jak místo vypadá (anglicky, pro kreslení):").format(name),
+                iai.places(self.project).get(name, {}).get("look", ""))
+            if not ok:
+                return False
+        if not text.strip():
+            return False
+        pl[name] = {"look": text.strip()}
+        self.project["places"] = pl
+        self._changed()
+        return True
+
+    def rename(self, name: str | None, new: str | None = None) -> bool:
+        if not name:
+            return False
+        parts = iai.ROOM_SEP_RE.split(name, 1)
+        short = parts[-1]
+        if new is None:
+            new, ok = QtWidgets.QInputDialog.getText(self, tr("Přejmenovat místo"), tr("Nový název:"), text=short)
+            if not ok:
+                return False
+        new = new.strip()
+        full = iai.room_name(parts[0], new) if len(parts) == 2 else new
+        if not new or not iai.rename_place(self.project, name, full):
+            if new and new != short:
+                QtWidgets.QMessageBox.information(self, tr("Místa"), tr("Místo {} už je.").format(full))
+            return False
+        self.page.append(tr("✏ {} → {} (popisy obrázků upraveny)").format(name, full))
+        self._changed()
+        return True
+
+    def remove(self, name: str | None, ask: bool = True) -> bool:
+        if not name:
+            return False
+        rooms = [r for k, rs in iai.place_tree(self.project) if k == name for r in rs]
+        if ask and QtWidgets.QMessageBox.question(
+                self, tr("Odebrat místo"), tr("Odebrat {}?").format(name) + (
+                    "\n" + tr("Odeberou se i jeho místnosti: {}").format(
+                        ", ".join(iai.ROOM_SEP_RE.split(r, 1)[1] for r in rooms)) if rooms else "")) \
+                != QtWidgets.QMessageBox.Yes:
+            return False
+        iai.remove_place(self.project, name)
+        self._changed()
+        return True
 
 
 class RefsDialog(QtWidgets.QDialog):

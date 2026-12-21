@@ -1072,6 +1072,93 @@ def add_place_presets(project: dict, names) -> list[str]:
     return added
 
 
+def place_tree(project: dict | None) -> list[tuple[str, list[str]]]:
+    """🗂 Místa jako strom: [(místo, [jeho místnosti])] – „Byt – koupelna“ patří pod „Byt“, když kniha místo Byt má."""
+    pl = places(project)
+    kids: dict[str, list[str]] = {}
+    top = []
+    for k in pl:
+        parent = place_parent(k, pl)
+        if parent:
+            kids.setdefault(parent, []).append(k)
+        else:
+            top.append(k)
+    return [(k, kids.get(k, [])) for k in top]
+
+
+def ambiguous_places(prompt: str, project: dict | None) -> list[tuple[str, list[str]]]:
+    """{Koupelna}, když je koupelna v bytě i v domě: [(„Koupelna“, [„Byt – Koupelna“, „Dům – Koupelna“])]."""
+    pl = places(project)
+    out = []
+    for m in PLACE_RE.finditer(prompt or ""):
+        name = m.group(1).strip()
+        key = _norm(name)
+        if any(_norm(k) == key for k in pl):
+            continue
+        rooms = [k for k in pl if len(ROOM_SEP_RE.split(k, 1)) == 2 and _norm(ROOM_SEP_RE.split(k, 1)[1]) == key]
+        if len(rooms) > 1 and name not in [o[0] for o in out]:
+            out.append((name, rooms))
+    return out
+
+
+def _all_items(project: dict):
+    import book_images
+
+    yield from book_images._panels_and_scenes(project)
+
+
+def rename_place(project: dict, old: str, new: str) -> bool:
+    """Přejmenuje místo (i jeho místnosti „Staré – x“ → „Nové – x“), jeho kartu a {Místo} ve všech popisech
+    obrázků komiksu i filmu. False = nové jméno už má jiné místo."""
+    new = new.strip()
+    pl = dict(project.get("places") or {})
+    if not new or old not in pl or new == old:
+        return False
+    if any(_norm(k) == _norm(new) for k in pl if k != old):
+        return False
+    names = {old: new}
+    for k in pl:
+        parts = ROOM_SEP_RE.split(k, 1)
+        if k != old and len(parts) == 2 and _norm(parts[0]) == _norm(old):
+            names[k] = room_name(new, parts[1])
+    project["places"] = {names.get(k, k): v for k, v in pl.items()}
+    refs = project.get("place_refs") or {}
+    for o, n in names.items():
+        if o in refs:
+            refs[n] = refs.pop(o)
+    by_norm = {_norm(o): n for o, n in names.items()}
+
+    def sub(m):
+        n = by_norm.get(_norm(m.group(1)))
+        if not n:
+            return m.group(0)
+        return "{" + n + (":" + m.group(2) if m.group(2) is not None else "") + "}"
+
+    for it in _all_items(project):
+        if isinstance(it, dict) and it.get("prompt") and "{" in it["prompt"]:
+            it["prompt"] = PLACE_RE.sub(sub, it["prompt"])
+    return True
+
+
+def move_room(project: dict, room: str, parent: str) -> str | None:
+    """🚪 Místnost k jinému místu (přetažení ve stromu): „Byt – Koupelna“ → „Dům – Koupelna“. Vrátí nové jméno,
+    nebo None (tam už stejná místnost je)."""
+    parts = ROOM_SEP_RE.split(room.strip(), 1)
+    new = room_name(parent, parts[1] if len(parts) == 2 else room)
+    return new if rename_place(project, room, new) else None
+
+
+def remove_place(project: dict, name: str) -> list[str]:
+    """Odebere místo i s jeho místnostmi a kartami. Vrátí odebraná jména."""
+    pl = dict(project.get("places") or {})
+    gone = [k for k in pl if k == name or place_parent(k, pl) == name]
+    for k in gone:
+        pl.pop(k, None)
+        (project.get("place_refs") or {}).pop(k, None)
+    project["places"] = pl
+    return gone
+
+
 def places_text(project: dict | None) -> str:
     return "\n".join(f"{k}: {v['look']}" for k, v in places(project).items())
 
