@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🖌 Kreslení více obrázků (FLUX, Stable Diffusion, Gemini): seznam panelů / scén jde za právě dokresleným obrázkem, takže je hned vidět, co je hotové – nemusí se listovat od začátku. Když si mezitím vyberete jiný panel nebo píšete do pole, seznam se nehýbe.
 - ✏ Oprava: při úpravě popisu obrázku nebo textu panelu v Komiksu a Obrázkovém filmu už kurzor neskáče na začátek, když AI na pozadí dopíše jiný popis nebo dokreslí obrázek (dřív se pole při každém hotovém popisu načetlo znovu). Popis, který mezitím napíšete sami, AI už nepřepíše.
 
 **1.0.292 (21. 12. 2026)**

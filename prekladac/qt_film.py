@@ -1442,6 +1442,7 @@ class AiDraw:
             self._busy(False)
             self.append("✗ " + str(err) if err else tr("✓ Obrázky jsou hotové."))
 
+        self._follow_row = self._draw_current()  # seznam jde za právě dokresleným obrázkem (viz _follow)
         run_bg(work, done, owner=self)
 
     def _prompt_written(self, proj, ci: int, items: list[dict], k: int, prompt: str, kind: str):
@@ -1483,6 +1484,21 @@ class AiDraw:
         if ai:
             upd["prompt_ai"] = True
         self._update_item(proj, ci, items, k, upd, () if ai else ("prompt_ai",))
+        self._follow(ci, k)
+
+    def _follow(self, ci: int, k: int):
+        """Kreslení více obrázků: seznam se posune na právě dokreslený obrázek, ať je vidět, co je hotové.
+        Když si mezitím vyberete jiný panel / scénu nebo píšete do pole, seznam se nehýbe (nepřekáží vám)."""
+        if ci != self.ci:
+            return
+        lst = self._list_widget()
+        if lst.currentRow() != getattr(self, "_follow_row", None) or not 0 <= k < lst.count():
+            return
+        if any(getattr(self, n, None) is not None and getattr(self, n).hasFocus() for n in ("prompt_edit", "text")):
+            return
+        lst.setCurrentRow(k)
+        lst.scrollToItem(lst.item(k))
+        self._follow_row = k
 
 
 class RefsDialog(QtWidgets.QDialog):
