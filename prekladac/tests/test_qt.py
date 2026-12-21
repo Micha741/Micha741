@@ -2957,6 +2957,51 @@ def test_comic_script_then_draws_by_itself(qapp, tmp_path, monkeypatch):
     win.close()
 
 
+def test_film_writes_all_prompts_then_draws_and_stop_reaches_ollama(qapp, tmp_path, monkeypatch):
+    """🖌 Nakreslit chybějící: nejdřív všechny popisy (AI v jednom kuse, hned se uloží), pak jen kreslení –
+    Ollama se nestřídá s FLUX u každého obrázku. Ollama dostane ⏹ Zastavit i záznam pro čekání na grafiku."""
+    import app as core
+    import free_engines as fe
+    import image_ai as iai
+    import qt_main
+    import test_film as tf
+    from qt_editor import BookEditor
+
+    win = qt_main.MainWindow()
+    proj, _a, _b = tf.book()
+    ed = BookEditor(proj, tmp_path / "f.kniha.json", None, text_assist={}, save_options=lambda: None, app_cfg=win.cfg)
+    win.show_editor(ed)
+    win.nav.setCurrentRow(win.FILM_ROW)
+    page = win.media_page.film
+    page.refresh()
+    page.scenes = [{"start": 0, "image": None}, {"start": 1, "image": None}, {"start": 2, "image": None}]
+    page._save()
+    order = []
+    monkeypatch.setattr(iai, "draw", lambda prompt, engine, cfg, log=None, cancel=None: (
+        order.append("draw"), (tf._img((0, 200, 0), (96, 54)), "jpg"))[1])
+    monkeypatch.setattr(page, "_confirm_downloads", lambda engine: True)
+    monkeypatch.setattr(page, "_ask_chapters", lambda title: [0])
+    monkeypatch.setattr(page, "_ai_complete", lambda: (lambda s, u, schema, m: (
+        order.append("prompt"), {"prompt": f"a scene number {order.count('prompt')}"})[1]))
+    page.draw_engine.setCurrentIndex(page.draw_engine.findData("sd-cpu"))
+    page.draw_items(all_missing=True)
+    for _ in range(1500):
+        qapp.processEvents()
+        if order.count("draw") >= 3 and not page.busy:
+            break
+        QtCore.QThread.msleep(10)
+    assert order == ["prompt"] * 3 + ["draw"] * 3, order
+    assert "Popisy hotové" in page.log.toPlainText()
+    assert all(s.get("image") and s.get("prompt", "").startswith("a scene number") for s in page.scenes)
+    eng = fe.OllamaEngine("čeština", model="m")
+    monkeypatch.setattr(core, "make_engine", lambda *a, **k: eng)
+    page.prompt_service.setCurrentIndex(page.prompt_service.findData("ollama"))
+    type(page)._ai_complete(page)                           # opravdová cesta: Ollama dostane Zastavit
+    assert eng.cancel_event is page.cancel and eng.gpu_log == page.append
+    ed.dirty = False
+    win.close()
+
+
 def test_comic_and_film_have_ribbon(qapp):
     """Komiks a obrázkový film mají pás karet jako okno knihy (Domů, Kreslení AI, Prostředí…)."""
     import qt_main
