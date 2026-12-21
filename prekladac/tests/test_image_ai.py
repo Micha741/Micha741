@@ -662,3 +662,34 @@ def test_up_to_four_place_cards():
     text = iai.gemini_refs_prompt("x", [(k, n, b"") for k, n in got])
     assert "Several places" in text and "Image 4: place „Ulice“" in text
     assert "Several places" not in iai.gemini_refs_prompt("x", [("place", "Ulice", b"")])
+
+
+def test_place_tree_move_rename_and_ambiguous_rooms():
+    """🗂 Strom míst: místnosti pod bytem / domem, přesun místnosti, přejmenování i v popisech obrázků,
+    a upozornění na {Koupelna}, když jsou koupelny dvě."""
+    import image_ai as iai
+
+    p = {"places": {}, "comic": {"chapters": {"0": {"panels": [{"prompt": "Petr in {Koupelna: at the mirror}"},
+                                                                {"prompt": "{Byt – Koupelna}, morning"}]}}},
+         "film": {"scenes": {"0": {"list": [{"prompt": "{Byt – Kuchyň}"}]}}}}
+    iai.add_rooms(p, "Byt", ["Koupelna", "Kuchyň"])
+    iai.add_rooms(p, "Dům", ["Koupelna"])
+    iai.add_place_presets(p, ["Park"])
+    tree = dict(iai.place_tree(p))
+    assert tree["Byt"] == ["Byt – Koupelna", "Byt – Kuchyň"] and tree["Dům"] == ["Dům – Koupelna"]
+    assert tree["Park"] == []
+    amb = iai.ambiguous_places("a {Koupelna} and {Byt – Koupelna} and {Park}", p)
+    assert amb == [("Koupelna", ["Byt – Koupelna", "Dům – Koupelna"])]
+    assert not iai.ambiguous_places("{Kuchyň}", p)                               # kuchyň je jen jedna
+    p["place_refs"] = {"Byt – Kuchyň": "img1"}
+    assert iai.move_room(p, "Byt – Kuchyň", "Dům") == "Dům – Kuchyň"
+    assert "Dům – Kuchyň" in p["places"] and p["place_refs"] == {"Dům – Kuchyň": "img1"}
+    assert p["film"]["scenes"]["0"]["list"][0]["prompt"] == "{Dům – Kuchyň}"     # popis obrázku se přejmenoval
+    assert iai.move_room(p, "Byt – Koupelna", "Dům") is None                      # dům už koupelnu má
+    assert iai.rename_place(p, "Byt", "Podkroví")                                 # i s místnostmi
+    assert "Podkroví – Koupelna" in p["places"] and "Byt" not in p["places"]
+    panels = p["comic"]["chapters"]["0"]["panels"]
+    assert panels[1]["prompt"] == "{Podkroví – Koupelna}, morning" and "{Koupelna: at the mirror}" in panels[0]["prompt"]
+    assert not iai.rename_place(p, "Park", "dům")                                 # jméno už má jiné místo
+    assert iai.remove_place(p, "Podkroví") == ["Podkroví", "Podkroví – Koupelna"]
+    assert set(p["places"]) == {"Dům", "Dům – Koupelna", "Dům – Kuchyň", "Park"}

@@ -3093,6 +3093,79 @@ def test_drawing_list_follows_the_drawn_picture(qapp, tmp_path, monkeypatch):
     win.close()
 
 
+def test_places_tree_and_drop_place_on_panel(qapp, tmp_path, monkeypatch):
+    """🗂 Strom míst: byt a dům s místnostmi, přesun / přejmenování / popis / odebrání; místo přetažené na panel
+    doplní {přesný název} (i místo nejasné {Koupelna}); při kreslení upozornění na nejasné místo."""
+    import image_ai as iai
+    import qt_film
+    import qt_main
+    import test_film as tf
+    from qt_editor import BookEditor
+
+    win = qt_main.MainWindow()
+    proj, _a, _b = tf.book()
+    ed = BookEditor(proj, tmp_path / "f.kniha.json", None, text_assist={}, save_options=lambda: None, app_cfg=win.cfg)
+    win.show_editor(ed)
+    win.nav.setCurrentRow(win.MEDIA_ROW)
+    page = win.media_page.comic
+    page.ch_list.setCurrentRow(0)
+    page.add_rooms("Byt", ["Koupelna", "Kuchyň"])
+    page.add_rooms("Dům", ["Koupelna"])
+    page.open_places()
+    dlg = page._places_dlg
+    tops = {dlg.tree.topLevelItem(i).data(0, QtCore.Qt.UserRole): dlg.tree.topLevelItem(i)
+            for i in range(dlg.tree.topLevelItemCount())}
+    assert set(tops) == {"Byt", "Dům"} and tops["Byt"].childCount() == 2 and tops["Dům"].childCount() == 1
+    md = dlg.tree.mimeData([tops["Dům"].child(0)])
+    assert md.text() == "{Dům – Koupelna}" and bytes(md.data(qt_film.PLACE_MIME)).decode() == "Dům – Koupelna"
+    # přetažení na panel: {Koupelna} se upřesní, jinak se místo doplní na konec
+    page.panels[0].update(prompt="Petr in {Koupelna: at the mirror}", prompt_ai=True)
+    page._store_items()
+    page.drop_place(0, "Dům – Koupelna")
+    assert page.panels[0]["prompt"] == "Petr in {Dům – Koupelna: at the mirror}" and not page.panels[0].get("prompt_ai")
+    page.drop_place(1, "Byt – Kuchyň")
+    assert page.panels[1]["prompt"].endswith("{Byt – Kuchyň}")
+    assert iai.ambiguous_places("{Koupelna}", page.project)
+    # skutečné puštění myší: na panel v seznamu a na dům ve stromu
+    page.panel_list.setCurrentRow(len(page.panels) - 1)
+    page.add_panel()
+    tops = {dlg.tree.topLevelItem(i).data(0, QtCore.Qt.UserRole): dlg.tree.topLevelItem(i)
+            for i in range(dlg.tree.topLevelItemCount())}                        # strom se po změně naplnil znovu
+    lst = page.panel_list
+    last = len(page.panels) - 1
+    lst.scrollToItem(lst.item(last))
+    pt = lst.visualItemRect(lst.item(last)).center()
+    md1 = dlg.tree.mimeData([tops["Byt"]])                                     # událost data nevlastní – držet
+    drop = QtGui.QDropEvent(QtCore.QPointF(pt), QtCore.Qt.CopyAction, md1, QtCore.Qt.LeftButton,
+                            QtCore.Qt.NoModifier)
+    assert page.eventFilter(lst.viewport(), drop) and page.panels[last]["prompt"] == "{Byt}"
+    tops = {dlg.tree.topLevelItem(i).data(0, QtCore.Qt.UserRole): dlg.tree.topLevelItem(i)
+            for i in range(dlg.tree.topLevelItemCount())}                        # strom se po změně naplnil znovu
+    dlg.tree.scrollToItem(tops["Dům"])
+    pt = dlg.tree.visualItemRect(tops["Dům"]).center()
+    md2 = dlg.tree.mimeData([tops["Byt"].child(0)])
+    drop = QtGui.QDropEvent(QtCore.QPointF(pt), QtCore.Qt.MoveAction, md2, QtCore.Qt.LeftButton,
+                            QtCore.Qt.NoModifier)
+    monkeypatch.setattr(QtWidgets.QMessageBox, "information", lambda *a, **k: None)
+    dlg.tree.dropEvent(drop)
+    qapp.processEvents()
+    assert "Byt – Koupelna" in iai.places(page.project)                         # dům koupelnu už má – nic se nezměnilo
+    # přesun místnosti a přejmenování – i v popisu obrázku
+    assert dlg.move("Byt – Kuchyň", "Dům") == "Dům – Kuchyň"
+    assert page.panels[1]["prompt"].endswith("{Dům – Kuchyň}")
+    assert "Dům – Kuchyň: " in page.places_edit.toPlainText()                  # pole na kartě Místa se obnovilo
+    assert dlg.move("Byt – Koupelna", "Dům") is None                           # dům už koupelnu má
+    assert dlg.rename("Dům – Koupelna", "Lázeň")
+    assert page.panels[0]["prompt"] == "Petr in {Dům – Lázeň: at the mirror}"
+    assert dlg.edit_look("Dům – Lázeň", text="old tiled bathroom")
+    assert iai.places(page.project)["Dům – Lázeň"]["look"] == "old tiled bathroom"
+    assert dlg.remove("Byt", ask=False) and "Byt – Koupelna" not in iai.places(page.project)
+    assert dlg.tree.topLevelItemCount() == 1
+    dlg.close()
+    ed.dirty = False
+    win.close()
+
+
 def test_film_writes_all_prompts_then_draws_and_stop_reaches_ollama(qapp, tmp_path, monkeypatch):
     """🖌 Nakreslit chybějící: nejdřív všechny popisy (AI v jednom kuse, hned se uloží), pak jen kreslení –
     Ollama se nestřídá s FLUX u každého obrázku. Ollama dostane ⏹ Zastavit i záznam pro čekání na grafiku."""
