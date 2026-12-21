@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.298 (21. 12. 2026)**
 - 📍 Místo každého panelu / scény ze stromu míst: vpravo nad popisem obrázku vyberete, kde se obrázek odehrává (Byt › koupelna, Dům › koupelna), v seznamu je to vidět („· 📍 Dům › koupelna“). AI to dostane při psaní popisu a místa nesplete; další panely bez vlastního místa převezmou místo předchozího (scéna pokračuje) a nejasné {Koupelna} se upřesní podle domu nebo bytu, kde děj právě je. 🤖 Scénář pomocí AI místa určí sám, pro hotové scénáře je 📍 Doplnit místa (karta 🏠 Místa) – text scénáře se nemění a ručně vybraná místa zůstanou. Když kapitola místa nemá, kreslení je před psaním popisů určí samo. Přetažení místa ze stromu na panel / scénu ho nastaví taky.
 - ▶ Oprava: uvolnění grafické karty před kreslením a úklid při zavření programu už Ollamu zbytečně nespouštějí, když neběží.
 
