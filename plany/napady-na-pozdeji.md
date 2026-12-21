@@ -122,3 +122,15 @@ Potíže, které by bylo potřeba vyřešit:
 - Volba v nastavení: „Spouštět Ollamu jen když je potřeba“ + tip vypnout Ollamě automatické spuštění
   s Windows (Nastavení Windows → Aplikace → Po spuštění).
 - Když Ollama není nainstalovaná: srozumitelná hláška s odkazem na stažení.
+
+# Nápad: rychlejší FLUX na pomalém disku a s málo pamětí (zatím ne – domluveno 21. 12. 2026)
+
+- Zjištěno u uživatele: 12 GB RAM, plotnový HDD (systémový disk i se stránkovacím souborem), čtení 2–6 MB/s
+  při 73 % aktivním čase. sd-cli se spouští pro každý obrázek znovu → FLUX (~7 GB) se z disku načítá
+  u každého obrázku; do mezipaměti Windows se nevejde.
+- Načíst FLUX jen jednou pro celou dávku (sd-server ze stable-diffusion.cpp, pokud ho použitá verze má; model
+  zůstane v grafické kartě, další obrázky jdou rovnou). Ověřit nejdřív, co verze sd-cli v programu umí.
+- Přísnější kontrola paměti: při těsné paměti (dostupná RAM jen kolem hranice) rovnou SD-Turbo.
+- Hlídání zaseknutí: 3 min bez jediného kroku kreslení → zastavit FLUX a nakreslit SD-Turbem (s ⚠ v záznamu).
+- Ukládat výstup sd-cli do souboru (pro hledání chyb).
+- Uživatel plánuje přeinstalovat PC na jiný (SSD) disk – pak to nemusí být potřeba.

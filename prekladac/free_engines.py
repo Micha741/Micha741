@@ -861,10 +861,13 @@ OLLAMA_USED: set = set()  # (adresa, model) použité v tomto běhu programu
 
 def ollama_unload(timeout: float = 3) -> None:
     """Zavření programu: Ollama hned uvolní model z grafické karty a paměti (jinak ho drží ještě 5 minut)."""
+    import ollama_launcher
+
     for url, model in list(OLLAMA_USED):
         try:
-            http_json(f"{url.rstrip('/')}/api/generate", data={"model": model, "keep_alive": 0},
-                      service="Ollama", timeout=timeout, retries=0)
+            with ollama_launcher.no_autostart():  # neběží → nic nedrží (a kvůli tomu ji nespouštět)
+                http_json(f"{url.rstrip('/')}/api/generate", data={"model": model, "keep_alive": 0},
+                          service="Ollama", timeout=timeout, retries=0)
         except Exception:  # noqa: BLE001 – jen úklid
             pass
     OLLAMA_USED.clear()

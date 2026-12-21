@@ -27,6 +27,22 @@ _NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1", "0.0.0.0")
 
 
+_local = threading.local()
+
+
+class no_autostart:
+    """with no_autostart(): … – dotazy, kvůli kterým se Ollama spouštět nemá (uvolnění grafiky před kreslením,
+    úklid při zavření programu): když Ollama neběží, není co uvolňovat."""
+
+    def __enter__(self):
+        _local.off = getattr(_local, "off", 0) + 1
+        return self
+
+    def __exit__(self, *_exc):
+        _local.off -= 1
+        return False
+
+
 def configure(sect: dict | None) -> None:
     sect = sect or {}
     SETTINGS["autostart"] = str(sect.get("autostart") or "on")
@@ -86,7 +102,7 @@ def started_by_us() -> bool:
 def ensure_running(url: str, log=None, cancel: threading.Event | None = None) -> bool:
     """Ollama na adrese url neodpovídá: zkusí ji spustit. True = teď běží (dotaz se může zopakovat)."""
     global _proc
-    if not enabled() or not is_local(url):
+    if not enabled() or not is_local(url) or getattr(_local, "off", 0):
         return False
     base = _base(url)
     with _lock:

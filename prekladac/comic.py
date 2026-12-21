@@ -175,6 +175,18 @@ AI_SYSTEM = (
     "obrázku. who = jméno přesně tak, jak je v seznamu postav nebo v textu; když z textu není jasné, kdo mluví, "
     "nech who prázdné.")
 AI_CHARS = 6000
+# 📍 místo panelu ze stromu míst (jen když kniha místa má)
+AI_PLACE_RULE = (" place = kde se panel odehrává: přesný název ze seznamu „Místa“ (i s pomlčkou, třeba "
+                 "„Dům – koupelna“), nebo prázdné, když žádné z nich; místnosti různých bytů a domů nepleť – "
+                 "rozhoduje, kde postavy právě jsou. V promptu pak použij stejné {Místo}.")
+
+
+def _place_schema() -> dict:
+    import copy
+
+    sch = copy.deepcopy(AI_SCHEMA)
+    sch["properties"]["panels"]["items"]["properties"]["place"] = {"type": "string"}
+    return sch
 
 
 AI_PER_WORDS = "Asi jeden panel na 80–150 slov textu."
@@ -226,7 +238,10 @@ def ai_panels(paras: list[str], project: dict, complete, style: str = "", log=pr
     import film
 
     panels = []
-    base = tempo_system(project, count)
+    pl = iai.places(project)
+    base = tempo_system(project, count) + (AI_PLACE_RULE if pl else "")
+    schema = _place_schema() if pl else AI_SCHEMA
+    tree = "\n".join(f"- {name}" for _l, name in iai.place_choices(project))
     shares = _shares([sum(len(x) for x in c) for c in chunks], count) if count > 0 else []
     skip = 0
     if resume and 0 < int(resume.get("done") or 0) < len(chunks) and resume.get("panels"):
@@ -244,9 +259,13 @@ def ai_panels(paras: list[str], project: dict, complete, style: str = "", log=pr
                    if setting else "")
                 + (f"Poslední panely předchozí části (už hotové – neopakuj je, navaž na ně):\n{_panels_brief(panels)}\n\n"
                    if panels and film.tempo(project) else "")
+                + (f"Místa (place – přesné názvy):\n{tree}\n"
+                   + (f"Poslední panel byl v: {last}\n" if (last := next(
+                       (q["place"] for q in reversed(panels) if q.get("place")), "")) else "") + "\n"
+                   if pl else "")
                 + "Úryvek:\n" + "\n\n".join(part))
         system = base.replace(AI_PER_WORDS, f"Udělej přesně {shares[n - 1]} panelů.") if shares else base
-        res = complete(system, user, AI_SCHEMA, 8000) or {}
+        res = complete(system, user, schema, 8000) or {}
         got = res.get("panels") or []
         speech = any(seg["k"] == "s" for para in cs.chapter_segments(part) for seg in para)
         if speech and not any(p.get("bubbles") for p in got):
@@ -263,8 +282,13 @@ def ai_panels(paras: list[str], project: dict, complete, style: str = "", log=pr
             panel = {"caption": (p.get("caption") or "").strip(), "bubbles": bubbles, "image": None}
             if prompt:
                 panel.update(prompt=iai.with_style(prompt, style), prompt_for="sd", prompt_ai=True)
+            where = iai._strict_place(str(p.get("place") or ""), pl) if pl else None
+            if where:
+                panel["place"] = where  # 📍 od AI – 🤖 Doplnit místa ho smí opravit, ruční výběr ano
             if panel["caption"] or bubbles or prompt:
                 panels.append(panel)
+                if pl and panel.get("prompt"):
+                    panel["prompt"] = iai.fix_prompt_places(panel["prompt"], project, panels, len(panels) - 1)
         if on_part is not None and n < len(chunks):
             on_part([dict(p) for p in panels], n, len(chunks))
     return fit_count(panels, count) if count > 0 else panels

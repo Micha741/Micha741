@@ -121,3 +121,16 @@ def test_settings_have_autostart_and_path():
     assert "autostart" in keys and "exe" in keys
     core.make_engine("ollama", "čeština", {"autostart": "off", "exe": "C:/x"}, "")
     assert not ol.enabled() and ol.SETTINGS["exe"] == "C:/x"
+
+
+def test_freeing_gpu_before_drawing_does_not_start_ollama(monkeypatch):
+    """Před kreslením se Ollama jen uvolní, když běží – kvůli tomu se nespouští (ani při zavření programu)."""
+    import gpu_guard
+
+    started = []
+    monkeypatch.setattr(ol, "find_exe", lambda: started.append(1))
+    url = f"http://127.0.0.1:{free_port()}"
+    assert gpu_guard.free_ollama(url) == []
+    fe.OLLAMA_USED.add((url, "m"))
+    fe.ollama_unload(timeout=1)
+    assert not started and not fe.OLLAMA_USED

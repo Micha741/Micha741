@@ -87,7 +87,14 @@ def free_ollama(url: str = "", log=None, timeout: float = 5) -> list[str]:
     """Před kreslením: Ollama uvolní všechny načtené modely z grafiky i paměti. Vrátí jejich názvy."""
     import free_engines as fe
 
+    import ollama_launcher
+
     url = (url or "http://localhost:11434").rstrip("/")
+    with ollama_launcher.no_autostart():  # neběží → není co uvolňovat (a kvůli tomu ji nespouštět)
+        return _free_ollama(fe, url, log, timeout)
+
+
+def _free_ollama(fe, url: str, log, timeout: float) -> list[str]:
     try:
         data = fe.http_json(f"{url}/api/ps", service="Ollama", timeout=timeout, retries=0)
     except Exception:  # noqa: BLE001 – Ollama neběží → není co uvolňovat

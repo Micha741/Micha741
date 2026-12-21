@@ -200,6 +200,11 @@ class AiDraw:
                                         "Místnost přetáhněte myší k jinému bytu či domu; místo přetáhněte na panel / "
                                         "scénu nebo do popisu obrázku – vloží se přesný název, koupelny se nespletou."))
         self.b_place_tree.clicked.connect(self.open_places)
+        self.b_place_fill = QtWidgets.QPushButton(tr("📍 Doplnit místa"))
+        self.b_place_fill.setToolTip(tr("AI (zvolená u „popis píše“) přečte scénář a ke každému panelu / scéně "
+                                        "přiřadí místo ze stromu míst – Byt › koupelna, nebo Dům › koupelna. Text "
+                                        "scénáře se nemění, ručně vybraná místa (📍 vpravo nad popisem) zůstanou."))
+        self.b_place_fill.clicked.connect(lambda: self.fill_places())
         self.b_refs2 = QtWidgets.QPushButton(self.b_refs.text())
         self.b_refs2.setToolTip(self.b_refs.toolTip())
         self.b_refs2.clicked.connect(self.open_refs)
@@ -220,7 +225,7 @@ class AiDraw:
             rb.group(tr("Pro koho"), [self.audience], [self.b_refs]))
         places_tab = rb.row(
             rb.group(tr("Místa děje (stejná na všech obrázcích)"), [lab_p, self.places_edit],
-                     [None, self.b_place_add, self.b_place_tree, self.b_refs2]))
+                     [None, self.b_place_add, self.b_place_tree, self.b_place_fill, self.b_refs2]))
         self.tempo_box = QtWidgets.QComboBox()
         for key, text in film.TEMPOS.items():
             self.tempo_box.addItem(tr(text), key)
@@ -569,7 +574,7 @@ class AiDraw:
         self.prompt_edit = ed
         return ed
 
-    def _text_and_prompt_tabs(self, text_widget: QtWidgets.QWidget, text_title: str) -> QtWidgets.QTabWidget:
+    def _text_and_prompt_tabs(self, text_widget: QtWidgets.QWidget, text_title: str) -> QtWidgets.QWidget:
         """Text (scénář panelu / text scény) a popis obrázku na dvou záložkách – každý má celé místo,
         i dlouhý popis jde pohodlně psát a číst. Na záložce popisu je vidět, jestli popis je (✓)."""
         tabs = QtWidgets.QTabWidget()
@@ -584,7 +589,131 @@ class AiDraw:
         except (AttributeError, ValueError):
             pass
         tabs.currentChanged.connect(self._text_tab_changed)
-        return tabs
+        box = QtWidgets.QWidget()  # 📍 místo obrázku nad záložkami (v rohu by záložkám vzalo místo)
+        vl = QtWidgets.QVBoxLayout(box)
+        vl.setContentsMargins(0, 0, 0, 0)
+        vl.setSpacing(2)
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(QtWidgets.QLabel(tr("Místo:")))
+        row.addWidget(self._make_place_box(), 1)
+        vl.addLayout(row)
+        vl.addWidget(tabs, 1)
+        return box
+
+    # ------------------------------------------------------------ 📍 místo okénka (ze stromu míst)
+    def _make_place_box(self) -> QtWidgets.QComboBox:
+        box = QtWidgets.QComboBox()
+        box.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        box.setMinimumContentsLength(12)
+        box.setToolTip(tr("📍 Kde se tento obrázek odehrává – místo ze stromu míst (Byt › koupelna, Dům › "
+                          "koupelna). AI pak při popisu obrázku místa nesplete. „Jako předchozí“ = platí místo "
+                          "předchozího obrázku v kapitole (scéna pokračuje). Místa umí doplnit i 📍 Doplnit "
+                          "místa na kartě 🏠 Místa a sama je určí i AI při psaní scénáře."))
+        box.activated.connect(self._place_chosen)
+        self.place_box = box
+        return box
+
+    def _show_place_box(self, k: int):
+        box = getattr(self, "place_box", None)
+        if box is None:
+            return
+        proj = self.project
+        items = self._draw_items() if proj else []
+        ok = bool(proj) and 0 <= k < len(items) and bool(iai.places(proj))
+        box.blockSignals(True)
+        box.clear()
+        if ok:
+            name, own = iai.item_place(proj, items, k)
+            inherit = iai.item_place(proj, items, k - 1)[0] if k > 0 else None
+            box.addItem(tr("📍 jako předchozí: {}").format(iai.place_label(inherit)) if inherit
+                        else tr("📍 bez místa"), "")
+            for text, n in iai.place_choices(proj):
+                box.addItem(text, n)
+            box.setCurrentIndex(max(0, box.findData(name)) if own else 0)
+        else:
+            box.addItem(tr("📍 místo") if not proj or iai.places(proj) else tr("📍 (kniha nemá místa)"), "")
+        box.setEnabled(ok and not getattr(self, "busy", False))
+        box.blockSignals(False)
+
+    def _place_chosen(self, i: int):
+        self.set_place(self._draw_current(), self.place_box.itemData(i) or None)
+
+    def set_place(self, k: int, name: str | None):
+        """📍 Místo okénka k vybrané ručně (None = jako předchozí okénko) – {místo} v popisu se upraví."""
+        items = self._draw_items() if self.project and not self.busy else []
+        if not iai.set_item_place(self.project, items, k, name, manual=True):
+            return
+        self._draw_save(k)
+        self.append(tr("📍 {} {}: {}").format(tr(self.DRAW_WHAT).capitalize(), k + 1,
+                                              iai.place_label(name) if name else tr("jako předchozí")))
+
+    def _place_suffix(self, item: dict) -> str:
+        """Do seznamu panelů / scén: „ · 📍 Dům › koupelna“ u okénka s vlastním místem."""
+        name = iai.own_place(self.project, item) if self.project else None
+        return " · 📍 " + iai.place_label(name) if name else ""
+
+    def fill_places(self, chapters: list[int] | None = None):
+        """📍 Doplnit místa: AI ke každému panelu / scéně přiřadí místo ze stromu míst. Text scénáře ani ručně
+        vybraná místa se nemění; {místo} v popisech obrázků se upřesní."""
+        proj = self.project
+        if self.busy or not proj or not self._draw_items():
+            return
+        if not iai.places(proj):
+            self.append(tr("📍 Kniha zatím nemá místa – přidejte je na kartě 🏠 Místa (➕ Přidat místo)."))
+            return
+        chapters = chapters or self._ask_chapters(tr("📍 Doplnit místa"))
+        if not chapters:
+            return
+        try:
+            complete = self._ai_complete()
+        except Exception as e:  # noqa: BLE001
+            self.append("✗ " + str(e))
+            return
+        self.win.cfg["draw_prompt_service"] = self.prompt_service.currentData()
+        self.win.save_cfg()
+        _todo, lists = self._chapter_jobs(chapters, lambda items, k: False)
+        texts = {ci: [self._text_of(ci, items, k) for k in range(len(items))] for ci, items in lists.items()}
+        self._busy(True)
+        many = len(chapters) > 1
+
+        def work():
+            out = {}
+            for ci in chapters:
+                if self.cancel.is_set():
+                    raise iai.ImageError(tr("Zastaveno."))
+                self.append(self._chapter_prefix(ci, many) + tr("📍 Určuji místa ({} obrázků)…").format(
+                    len(texts[ci])))
+                out[ci] = iai.assign_places(complete, proj, texts[ci], self.append, self.cancel)
+                bridge().later(lambda ci=ci, got=out[ci]: self._places_assigned(proj, ci, lists[ci], got))
+            return out
+
+        def done(_res, err):
+            self._busy(False)
+            self.append("✗ " + str(err) if err else tr("✓ Místa jsou doplněná – změnit je jde u každého "
+                                                        "obrázku vpravo nahoře (📍)."))
+
+        run_bg(work, done, owner=self)
+
+    def _places_assigned(self, proj, ci: int, items: list[dict], got: list[str | None]) -> int:
+        """Místa od AI do panelů / scén (ručně vybraná zůstanou). Vrátí, kolika se místo nastavilo."""
+        if proj is not self.project:
+            return 0
+        if ci == self.ci:
+            items = self._draw_items()
+        n = 0
+        for k, name in enumerate(got[:len(items)]):
+            if items[k].get("place_manual"):
+                continue
+            if name and name != items[k].get("place"):
+                iai.set_item_place(proj, items, k, name, manual=False)
+                n += 1
+            elif not name and items[k].get("place"):
+                iai.set_item_place(proj, items, k, None)
+        self._store_of(ci, items)
+        if ci == self.ci:
+            self._draw_save(max(0, self._draw_current()))
+        self.append(tr("   📍 kapitola {}: místo u {} obrázků").format(ci + 1, n))
+        return n
 
     def _prompt_tab_title(self):
         tabs = getattr(self, "text_tabs", None)
@@ -834,6 +963,8 @@ class AiDraw:
         new = iai.PLACE_RE.sub(sub, cur)
         if not replaced[0]:
             new = f"{cur}, {token}" if cur else token
+        if iai.places(self.project).get(name) is not None:
+            sc["place"], sc["place_manual"] = name, True  # 📍 místo okénka
         if new != cur:
             sc["prompt"] = new
             sc.pop("prompt_ai", None)  # vlastní přání – AI ho při kreslení spojí s dějem
@@ -1093,6 +1224,7 @@ class AiDraw:
         self.set_text_keep(self.prompt_edit, self._prompt_of(sc) if sc else "")
         self.prompt_edit.setEnabled(sc is not None)
         self._prompt_tab_title()
+        self._show_place_box(k)
 
     def _prompt_of(self, sc: dict, kind: str | None = None) -> str:
         """Popis obrázku pro zvolený způsob kreslení. Vlastní (ručně napsaný) popis platí pro všechny způsoby –
@@ -1126,7 +1258,8 @@ class AiDraw:
         if k < 0 or not self.project:
             return
         kind = self._prompt_kind()
-        sc = self._draw_items()[k]
+        items0 = self._draw_items()
+        sc = items0[k]
         source = self._draw_text(k)
         context = self._draw_context(k)
         cur = self._prompt_of(sc, kind)
@@ -1173,7 +1306,8 @@ class AiDraw:
         def write_ai():
             style = self.style.currentText()
             if kind == "gemini":
-                ed.setPlainText(iai.gemini_scene_prompt(source, self.project, style, context))
+                ed.setPlainText(iai.gemini_scene_prompt(source, self.project, style, context,
+                                                        place=iai.place_hint(self.project, items0, k, gemini=True)))
                 return
             try:
                 complete = self._ai_complete()
@@ -1193,7 +1327,9 @@ class AiDraw:
                     ed.setPlainText(text)
                     result["ai_text"] = text
 
-            run_bg(lambda: iai.scene_prompt(complete, source, proj, style, context), done, owner=dlg)
+            hint = iai.place_hint(proj, items0, k)
+            run_bg(lambda: iai.fix_prompt_places(iai.scene_prompt(complete, source, proj, style, context,
+                                                                  place=hint), proj, items0, k), done, owner=dlg)
 
         b_ai.clicked.connect(write_ai)
         self._prompt_dialog = dlg  # pro testy
@@ -1461,9 +1597,12 @@ class AiDraw:
             if wish:
                 self.append(tr("   🤖 popis podle vašeho přání a děje z knihy…"))
             if kind == "gemini":
-                return iai.gemini_scene_prompt(texts[ci, k], proj, style, ctxs[ci, k], wish)
+                return iai.gemini_scene_prompt(texts[ci, k], proj, style, ctxs[ci, k], wish,
+                                               place=iai.place_hint(proj, lists[ci], k, gemini=True))
             try:
-                prompt = iai.scene_prompt(complete, texts[ci, k], proj, style, ctxs[ci, k], wish)
+                prompt = iai.scene_prompt(complete, texts[ci, k], proj, style, ctxs[ci, k], wish,
+                                          place=iai.place_hint(proj, lists[ci], k))
+                prompt = iai.fix_prompt_places(prompt, proj, lists[ci], k)
             except Exception as e:  # noqa: BLE001
                 if not wish or self.cancel.is_set():
                     raise
@@ -1477,6 +1616,7 @@ class AiDraw:
             engine_now = engine
             if any(not readies[j] for j in todo):
                 self._ensure_looks(complete, proj)
+                self._auto_places(complete, proj, todo, lists, readies, many)
             # 1) nejdřív všechny chybějící popisy (AI v jednom kuse – Ollama se nestřídá s kreslením u každého
             #    obrázku), hotový popis od AI se hned uloží, takže po zastavení zůstane
             prompts = {}
@@ -1500,11 +1640,12 @@ class AiDraw:
                     tr(self.DRAW_WHAT).capitalize(), k + 1, n, len(todo)))
                 wish = wishes[ci, k]
                 prompt = prompts.get((ci, k)) or write_prompt(ci, k)
+                if kind == "sd":
+                    prompt = iai.fix_prompt_places(prompt, proj, lists[ci], k)  # 📍 místo okénka platí
                 for name, rooms in iai.ambiguous_places(prompt, proj):
-                    self.append(tr("   ⚠ {{{}}} je v {} – upřesněte (🗂 Strom míst: přetáhněte místo na {}), jinak "
-                                   "se místo nakreslí bez svého popisu.").format(
-                        name, tr(" i v ").join(iai.place_parent(r, iai.places(proj)) or r for r in rooms),
-                        tr(self.DRAW_WHAT)))
+                    self.append(tr("   ⚠ {{{}}} je v {} – vyberte 📍 místo vpravo nad popisem (nebo 📍 Doplnit "
+                                   "místa na kartě 🏠 Místa), jinak se nakreslí bez svého popisu.").format(
+                        name, tr(" i v ").join(iai.place_parent(r, iai.places(proj)) or r for r in rooms)))
                 while True:
                     cur = cfg.get("draw_engine", engine_now)
                     if cur != engine_now and cur in iai.SD_ASSET and engine_now in iai.SD_ASSET:
@@ -1539,6 +1680,30 @@ class AiDraw:
 
         self._follow_row = self._draw_current()  # seznam jde za právě dokresleným obrázkem (viz _follow)
         run_bg(work, done, owner=self)
+
+    def _auto_places(self, complete, proj, todo, lists, readies, many: bool):
+        """📍 Před psaním popisů: kapitolám, kde žádný obrázek nemá místo a kniha má víc míst, je AI přiřadí
+        (jeden dotaz na kapitolu) – aby nespletla koupelnu v bytě a v domě. Chyba nevadí, kreslí se dál."""
+        if complete is None or self._prompt_kind() != "sd" or len(iai.places(proj)) < 2:
+            return
+        for ci in dict.fromkeys(ci for ci, k in todo if not readies[ci, k]):
+            items = lists[ci]
+            if any(it.get("place") for it in items):
+                continue
+            if self.cancel.is_set():
+                return
+            self.append(self._chapter_prefix(ci, many) + tr("📍 Určuji, kde se obrázky odehrávají…"))
+            try:
+                got = iai.assign_places(complete, proj, [self._text_of(ci, items, k) for k in range(len(items))],
+                                        self.append, self.cancel)
+            except Exception as e:  # noqa: BLE001
+                self.append(tr("   ⚠ místa se nepodařilo určit ({}) – kreslím dál").format(e))
+                continue
+            for k, name in enumerate(got[:len(items)]):
+                if name and not items[k].get("place"):
+                    items[k]["place"] = name
+            if any(got):
+                bridge().later(lambda ci=ci, items=items: self._store_of(ci, items))
 
     def _prompt_written(self, proj, ci: int, items: list[dict], k: int, prompt: str, kind: str):
         """Popis od AI napsaný před kreslením – uloží se hned (po ⏹ Zastavit se nemusí psát znovu)."""
@@ -2799,7 +2964,7 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
             start = paras[s["start"]] if s["start"] < len(paras) else ""
             where = (tr("odstavec {}").format(end) if end - s["start"] <= 1
                      else tr("odstavce {}–{}").format(s["start"] + 1, end))
-            text = (tr("Scéna {} · {} · asi {} s").format(k + 1, where, round(words / 2.3))
+            text = (tr("Scéna {} · {} · asi {} s").format(k + 1, where, round(words / 2.3)) + self._place_suffix(s)
                     + "\n„" + (start[:110] + "…" if len(start) > 110 else start) + "“"
                     + ("" if s.get("image") else "\n" + tr("(titulní karta – bez obrázku)")))
             it = QtWidgets.QListWidgetItem(self._thumb(s.get("image")), text)
@@ -2982,6 +3147,8 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         for w in (self.b_draw, self.b_draw_all, self.b_prompt, self.b_describe, self.b_test, self.b_add, self.b_del, self.b_reset,
                   self.b_image, self.b_short_ai, self.b_short_edit):
             w.setEnabled(not on)  # seznam kapitol zůstává – při kreslení jde nahlížet do hotových kapitol
+        self.b_place_fill.setEnabled(not on)
+        self._show_place_box(self._draw_current())
         self._undo_buttons()
         self.b_start.setText(tr("⏹ Zastavit") if on else tr("🎬 Vytvořit obrázkový film"))
 
