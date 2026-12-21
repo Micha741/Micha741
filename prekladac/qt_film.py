@@ -979,14 +979,28 @@ class AiDraw:
 
         run_bg(lambda: iai.write_cast(complete, proj), done, owner=self)
 
+    @staticmethod
+    def set_text_keep(ed: QtWidgets.QPlainTextEdit, text: str) -> None:
+        """Text do pole bez skoku kurzoru: stejný text se nepřepisuje (obnovení seznamu, když AI na pozadí dopíše
+        jiný popis nebo dokreslí obrázek); jiný text – kurzor a posun zůstanou, kde byly (jak to jde)."""
+        if ed.toPlainText().strip() == text.strip():  # uložený popis je bez mezer na konci – i tak stejný
+            return
+        pos, bar = ed.textCursor().position(), ed.verticalScrollBar().value()
+        ed.blockSignals(True)
+        ed.setPlainText(text)
+        ed.blockSignals(False)
+        if ed.hasFocus():
+            c = ed.textCursor()
+            c.setPosition(min(pos, len(text)))
+            ed.setTextCursor(c)
+            ed.verticalScrollBar().setValue(bar)
+
     def _set_prompt_edit(self, k: int):
         self._show_setting()
         self._show_looks()
         items = self._draw_items() if self.project else []
         sc = items[k] if 0 <= k < len(items) else None
-        self.prompt_edit.blockSignals(True)
-        self.prompt_edit.setPlainText(self._prompt_of(sc) if sc else "")
-        self.prompt_edit.blockSignals(False)
+        self.set_text_keep(self.prompt_edit, self._prompt_of(sc) if sc else "")
         self.prompt_edit.setEnabled(sc is not None)
         self._prompt_tab_title()
 
@@ -1434,6 +1448,9 @@ class AiDraw:
         """Popis od AI napsaný před kreslením – uloží se hned (po ⏹ Zastavit se nemusí psát znovu)."""
         if proj is not self.project or k >= len(items) or items[k].get("image"):
             return
+        if ci == self.ci and k < len(cur := self._draw_items()) and (cur[k].get("prompt") or "").strip() \
+                and not cur[k].get("prompt_ai"):
+            return  # mezitím jste popis napsali sami – váš popis platí, AI ho nepřepíše
         items[k].update(prompt=prompt, prompt_for=kind, prompt_ai=True)
         self._store_of(ci, items)
 

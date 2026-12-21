@@ -301,9 +301,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         self.show_panel(k)
 
     def show_panel(self, k: int):
-        self.text.blockSignals(True)
-        self.text.setPlainText(comic.panel_text(self.panels[k]) if 0 <= k < len(self.panels) else "")
-        self.text.blockSignals(False)
+        self.set_text_keep(self.text, comic.panel_text(self.panels[k]) if 0 <= k < len(self.panels) else "")
         self.text.setEnabled(0 <= k < len(self.panels))
         f = float(self.panels[k].get("text_size") or 1.0) if 0 <= k < len(self.panels) else 1.0
         self.text_size.setCurrentIndex(max(0, self.text_size.findData(f)))
