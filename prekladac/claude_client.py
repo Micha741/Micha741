@@ -68,6 +68,9 @@ BLOCKS_SCHEMA = {
 class Cancelled(Exception):
     """Uživatel zastavil zpracování."""
 
+    def __init__(self, msg: str = "Zastaveno."):
+        super().__init__(msg)
+
 
 class ModelError(Exception):
     """Model nevrátil použitelnou odpověď (odmítnutí, useknutí, špatný počet úseků)."""

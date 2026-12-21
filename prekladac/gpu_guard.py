@@ -10,33 +10,62 @@ from __future__ import annotations
 import threading
 import time
 
-_LOCK = threading.RLock()
-_HOLDER = threading.local()
+_COND = threading.Condition()
+_STATE = {"owner": None, "depth": 0, "who": None, "next": None}
+_WAITING = {"ollama": 0, "sd": 0}
 
 
 class Busy(Exception):
     pass
 
 
+def _other(who: str) -> str:
+    return "sd" if who == "ollama" else "ollama"
+
+
 def acquire(who: str, log=None, cancel=None) -> None:
-    """Počká, než grafiku uvolní druhý (Ollama ↔ kreslení). who = "ollama" / "sd"."""
-    if _LOCK.acquire(blocking=False):
-        _HOLDER.who = who
-        return
-    other = "Ollama dopíše odpověď" if who == "sd" else "se dokreslí obrázek (Stable Diffusion / FLUX)"
-    if log:
-        log(f"   ⏳ Grafická karta je obsazená – čekám, až {other}…")
-    while not _LOCK.acquire(timeout=0.5):
-        if cancel is not None and cancel.is_set():
-            raise Busy("Zastaveno.")
-    _HOLDER.who = who
+    """Počká, než grafiku uvolní druhý (Ollama ↔ kreslení). who = "ollama" / "sd".
+
+    Stejné vlákno smí vstoupit znovu. Střídají se: když na grafiku čeká druhý, ten, kdo ji právě pustil, ji hned
+    znovu nedostane (kreslení mnoha obrázků za sebou Ollamu nepřeskočí)."""
+    me = threading.get_ident()
+    with _COND:
+        if _STATE["owner"] == me:
+            _STATE["depth"] += 1
+            return
+        _WAITING[who] += 1
+        try:
+            told = False
+            while not (_STATE["owner"] is None and _STATE["next"] in (None, who)):
+                if not told and log:
+                    other = "Ollama dopíše odpověď" if who == "sd" else "se dokreslí obrázek (Stable Diffusion / FLUX)"
+                    if _STATE["owner"] is None:
+                        other = "na grafické kartě vystřídá druhá úloha"
+                    log(f"   ⏳ Grafická karta je obsazená – čekám, až {other}…")
+                    told = True
+                if cancel is not None and cancel.is_set():
+                    raise Busy("Zastaveno.")
+                _COND.wait(0.5)
+            _STATE.update(owner=me, depth=1, who=who, next=None)
+        finally:
+            _WAITING[who] -= 1
+            if _STATE["next"] == who and not _WAITING[who] and _STATE["owner"] != me:
+                _STATE["next"] = None  # čekající to vzdal (Zastavit)
+                _COND.notify_all()
 
 
 def release() -> None:
-    try:
-        _LOCK.release()
-    except RuntimeError:
-        pass
+    with _COND:
+        if _STATE["owner"] != threading.get_ident():
+            return
+        _STATE["depth"] -= 1
+        if _STATE["depth"] > 0:
+            return
+        who = _STATE["who"]
+        _STATE.update(owner=None, who=None)
+        if who and _WAITING[_other(who)]:
+            _STATE["next"] = _other(who)  # na řadě je ten, kdo čeká
+        _COND.notify_all()
 
 
 class use:

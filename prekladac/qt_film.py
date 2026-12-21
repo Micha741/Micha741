@@ -1127,10 +1127,19 @@ class AiDraw:
                 raise iai.ImageError(tr("Chybí Claude API klíč – zadejte ho v Nastavení, nebo zvolte jinou AI pro "
                                         "popis obrázku (Ollama je zdarma)."))
             return bw.ClaudeBackend(key, c.get("model") or DEFAULT_MODEL, "čeština", self.append, self.cancel).complete
-        eng = core.make_engine(svc, "čeština", engines.get(svc, {}), "")
+        eng = self._wire(core.make_engine(svc, "čeština", engines.get(svc, {}), ""))
         fn = lambda system, user, schema, max_tokens: eng._complete_json(  # noqa: E731
             system, [{"text": user}], schema, max_tokens=max_tokens, temperature=0.4)
         return fn if svc == "ollama" else self._with_ollama_fallback(fn)
+
+    def _wire(self, eng):
+        """⏹ Zastavit přeruší i rozepsanou odpověď Ollamy (a čekání na grafickou kartu nebo na restart Ollamy);
+        čekání na grafickou kartu je vidět v záznamu."""
+        eng.cancel_event = self.cancel
+        eng.gpu_log = self.append
+        if hasattr(eng, "on_log"):
+            eng.on_log = self.append  # Ollama jednou napíše, kolik modelu se vešlo do grafické karty
+        return eng
 
     def _ai_vision(self):
         """AI, která rozumí obrázkům (📝 Popis z obrázku): Gemini, Claude nebo Ollama s modelem pro obrázky.
@@ -1161,7 +1170,7 @@ class AiDraw:
         if svc not in ("gemini", "ollama"):
             raise iai.ImageError(tr("Popsat obrázek umí Gemini, Claude a Ollama (s modelem pro obrázky, např. "
                                     "gemma3) – zvolte je v „popis píše“ (karta 🖌 Kreslení AI)."))
-        eng = core.make_engine(svc, "čeština", engines.get(svc, {}), "")
+        eng = self._wire(core.make_engine(svc, "čeština", engines.get(svc, {}), ""))
 
         def other(system, text, schema, max_tokens, image):
             part = {"inline_data": {"mime_type": iai._mime(image), "data": base64.b64encode(image).decode("ascii")}}
@@ -1223,7 +1232,7 @@ class AiDraw:
         if not models:
             return None
         model = o.get("model") if o.get("model") in models else models[0]
-        eng = fe.OllamaEngine("čeština", url, model)
+        eng = self._wire(fe.OllamaEngine("čeština", url, model))
         fn = lambda system, user, schema, max_tokens: eng._complete_json(  # noqa: E731
             system, [{"text": user}], schema, max_tokens=max_tokens, temperature=0.4)
         fn.model = model
@@ -1339,35 +1348,54 @@ class AiDraw:
         self._engine_switch = False
         self._busy(True)
 
+        def write_prompt(ci, k):
+            prompt, wish = readies[ci, k], wishes[ci, k]
+            if prompt:
+                return prompt
+            if kind == "sd" and wish and complete is None:
+                return wish
+            if wish:
+                self.append(tr("   🤖 popis podle vašeho přání a děje z knihy…"))
+            if kind == "gemini":
+                return iai.gemini_scene_prompt(texts[ci, k], proj, style, ctxs[ci, k], wish)
+            try:
+                prompt = iai.scene_prompt(complete, texts[ci, k], proj, style, ctxs[ci, k], wish)
+            except Exception as e:  # noqa: BLE001
+                if not wish or self.cancel.is_set():
+                    raise
+                # AI popis nenapsala – kreslí se přímo podle vlastního popisu
+                self.append(tr("   ⚠ AI popis nenapsala ({}) – kreslím přímo podle vašeho popisu").format(e))
+                return iai.with_style(wish, style)
+            self.append("   " + prompt)
+            return prompt
+
         def work():
             engine_now = engine
             if any(not readies[j] for j in todo):
                 self._ensure_looks(complete, proj)
+            # 1) nejdřív všechny chybějící popisy (AI v jednom kuse – Ollama se nestřídá s kreslením u každého
+            #    obrázku), hotový popis od AI se hned uloží, takže po zastavení zůstane
+            prompts = {}
+            need = [j for j in todo if not readies[j] and kind == "sd" and complete is not None]
+            for n, (ci, k) in enumerate(need, 1):
+                if self.cancel.is_set():
+                    raise iai.ImageError(tr("Zastaveno."))
+                self.append(self._chapter_prefix(ci, many) + tr("🤖 Popis: {} {} ({} z {})…").format(
+                    tr(self.DRAW_WHAT).capitalize(), k + 1, n, len(need)))
+                prompts[ci, k] = write_prompt(ci, k)
+                if not wishes[ci, k]:
+                    bridge().later(lambda ci=ci, k=k, pr=prompts[ci, k]: self._prompt_written(proj, ci, lists[ci],
+                                                                                            k, pr, kind))
+            if need:
+                self.append(tr("✓ Popisy hotové – teď se jen kreslí."))
+            # 2) kreslení
             for n, (ci, k) in enumerate(todo, 1):
                 if self.cancel.is_set():
                     raise iai.ImageError(tr("Zastaveno."))
                 self.append(self._chapter_prefix(ci, many) + tr("🖌 {} {} ({} z {})…").format(
                     tr(self.DRAW_WHAT).capitalize(), k + 1, n, len(todo)))
-                prompt, wish = readies[ci, k], wishes[ci, k]
-                if not prompt and kind == "sd" and wish and complete is None:
-                    prompt = wish
-                elif not prompt:
-                    if wish:
-                        self.append(tr("   🤖 popis podle vašeho přání a děje z knihy…"))
-                    if kind == "gemini":
-                        prompt = iai.gemini_scene_prompt(texts[ci, k], proj, style, ctxs[ci, k], wish)
-                    else:
-                        try:
-                            prompt = iai.scene_prompt(complete, texts[ci, k], proj, style, ctxs[ci, k], wish)
-                        except Exception as e:  # noqa: BLE001
-                            if not wish:
-                                raise
-                            # AI popis nenapsala – kreslí se přímo podle vlastního popisu
-                            self.append(tr("   ⚠ AI popis nenapsala ({}) – kreslím přímo podle vašeho popisu")
-                                        .format(e))
-                            prompt = iai.with_style(wish, style)
-                    if kind == "sd":
-                        self.append("   " + prompt)
+                wish = wishes[ci, k]
+                prompt = prompts.get((ci, k)) or write_prompt(ci, k)
                 while True:
                     cur = cfg.get("draw_engine", engine_now)
                     if cur != engine_now and cur in iai.SD_ASSET and engine_now in iai.SD_ASSET:
@@ -1401,6 +1429,13 @@ class AiDraw:
             self.append("✗ " + str(err) if err else tr("✓ Obrázky jsou hotové."))
 
         run_bg(work, done, owner=self)
+
+    def _prompt_written(self, proj, ci: int, items: list[dict], k: int, prompt: str, kind: str):
+        """Popis od AI napsaný před kreslením – uloží se hned (po ⏹ Zastavit se nemusí psát znovu)."""
+        if proj is not self.project or k >= len(items) or items[k].get("image"):
+            return
+        items[k].update(prompt=prompt, prompt_for=kind, prompt_ai=True)
+        self._store_of(ci, items)
 
     def _script_question(self, missing: list[int]) -> str:
         """Některé kapitoly nemají scénář: write = napsat ho AI a pak kreslit, draw = kreslit i tak, cancel."""

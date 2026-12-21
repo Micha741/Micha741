@@ -1187,7 +1187,7 @@ class OllamaEngine(_LLMEngine):
             import gpu_guard
 
             try:  # kreslení Stable Diffusion / FLUX a Ollama naráz se do grafiky nevejdou – počkat
-                gpu_guard.acquire("ollama", None, self.cancel_event)
+                gpu_guard.acquire("ollama", getattr(self, "gpu_log", None), self.cancel_event)
             except gpu_guard.Busy as e:
                 raise EngineError(str(e)) from e
             try:

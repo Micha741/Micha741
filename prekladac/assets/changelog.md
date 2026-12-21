@@ -73,6 +73,11 @@
 # Historie verzí
 
 **Nová verze**
+- ⏹ Oprava: Zastavit v Komiksu a Obrázkovém filmu teď přeruší i rozepsanou odpověď Ollamy (scénář, popis obrázku, zkrácený text), čekání na grafickou kartu i čekání na restart Ollamy – dřív program vypadal zaseknutý, dokud Ollama nedopsala (u velkého modelu i minuty, po pádu Ollamy až 10 minut).
+- 🖌 Nakreslit chybějící: nejdřív se napíšou všechny chybějící popisy (AI v jednom kuse, každý se hned uloží – po zastavení zůstanou), pak se jen kreslí. Ollama a FLUX / Stable Diffusion se už nestřídají u každého obrázku, takže kreslení je rychlejší a bez dlouhých pauz.
+- ⏳ Grafická karta: když Ollama čeká, až se dokreslí obrázek, je to vidět v záznamu; Ollama a kreslení se střídají – kreslení mnoha obrázků za sebou už Ollamu (třeba scénář v komiksu) nepřeskakuje. Záznam ukáže i to, kolik modelu Ollamy se vešlo do grafické karty.
+
+**1.0.287 (20. 12. 2026)**
 - 🖼 Kreslení podle karet: na jeden obrázek až **4 karty míst** (dřív 1) a 3 postavy – třeba obývák a chodba, nebo pokoj a za oknem ulice. Gemini dostane pokyn, jak místa spojit v jednom obrázku (přes okno, dveře nebo v širokém záběru). U FLUX Kontextu se karty skládají vedle sebe do jednoho obrázku, takže s víc kartami jsou menší.
 
 **1.0.285 (20. 12. 2026)**
