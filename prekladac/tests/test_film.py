@@ -189,3 +189,34 @@ def test_comic_tempo_prompt():
     comic.ai_panels(["x " * 4000] * 3, proj, complete, "", log=lambda m: None)
     assert len(asked) == 3 and "200–300" in asked[0][0]
     assert "Poslední panely" not in asked[0][1] and "Panel 1." in asked[1][1] and "neopakuj je" in asked[1][1]
+
+
+def test_short_film_saves_each_part_and_resumes_after_stop():
+    """📝 Zkrácení dlouhé kapitoly: každá hotová část se hned uloží; po zastavení AI pokračuje, kde skončila."""
+    p = {"outline": {"title": "T"}, "chapters": [{"text": "\n\n".join(f"věta{i} " * 400 for i in range(8))}]}
+    asked, parts = [], []
+
+    def complete(system, user, schema, max_tokens):
+        asked.append(user)
+        return {"paragraphs": [f"Část {len(asked)}."]}
+
+    def on_part(paras, done, total):
+        parts.append((done, total))
+        film.set_short_partial(p, 0, paras, done, total, 2)
+        if done == 1:
+            raise film.FilmError("Zastaveno.")  # jako Zastavit po první části
+
+    with pytest.raises(film.FilmError):
+        film.ai_short(p, 0, complete, 2, log=lambda m: None, on_part=on_part)
+    total = parts[0][1]
+    assert total >= 3 and film.short_paras(p, 0) == ["Část 1."]
+    assert film.missing_short(p, [0]) == [0]                                      # rozepsané = ještě chybí
+    assert film.short_partial(p, 0, 3) is None                                    # jiná délka → znovu od začátku
+    part = film.short_partial(p, 0, 2)
+    assert part["done"] == 1
+    asked.clear()
+    out = film.ai_short(p, 0, complete, 2, log=lambda m: None, resume=part)
+    assert len(asked) == total - 1 and out[0] == "Část 1." and len(out) == total  # první část se nepíše znovu
+    assert "věta0" not in asked[0] and "Část 1." in asked[0]                    # navazuje na hotový text
+    film.set_short(p, 0, out)
+    assert not film.missing_short(p, [0]) and film.short_partial(p, 0) is None

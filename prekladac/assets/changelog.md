@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🤖 Scénář komiksu a 📝 zkrácený film průběžně: dlouhá kapitola se píše po částech a každá hotová část se hned ukáže v seznamu panelů a uloží – není potřeba čekat na celou kapitolu. Po Zastavit hotové části zůstanou a příště AI pokračuje od místa, kde skončila (nepíše kapitolu znovu od začátku). Rozepsanou kapitolu je možné mezitím ručně upravit, AI na úpravy naváže.
 - ▶ Ollama podle potřeby: když program Ollamu potřebuje (překlad, psaní knihy, popisy scén, stažení modelu) a ta neběží, sám ji spustí skrytě na pozadí – bez okna a bez ikony u hodin – a po zavření programu ji zase ukončí. Ollamu, kterou si spustíte sami, nechá běžet. Ollamě tak můžete vypnout spouštění s Windows. Volba a vlastní cesta k ollama.exe jsou v Nastavení → Služby a klíče → Ollama.
 
 **1.0.289 (21. 12. 2026)**

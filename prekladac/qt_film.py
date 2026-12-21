@@ -2329,6 +2329,8 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
             QtWidgets.QMessageBox.warning(self, tr("Obrázkový film"), str(e))
             return
         proj, ratio = self.project, film.short_ratio(self.project)
+        # rozepsaná zkrácení (zastavená uprostřed kapitoly) – pokračuje se od hotové části
+        resumes = {ci: film.short_partial(proj, ci, ratio) for ci in chapters}
         self._busy(True)
 
         def work():
@@ -2337,18 +2339,33 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
                     raise film.FilmError(tr("Zastaveno."))
                 self.append(tr("📝 Zkracuji kapitolu {}…").format(ci + 1)
                             + (f" ({n}/{len(chapters)})" if len(chapters) > 1 else ""))
-                paras = film.ai_short(proj, ci, complete, ratio, self.append, self.cancel)
+                paras = film.ai_short(proj, ci, complete, ratio, self.append, self.cancel, resume=resumes[ci],
+                                      on_part=lambda ps, d, t, ci=ci: bridge().later(
+                                          lambda: self._short_part(proj, ci, ps, d, t, ratio)))
                 bridge().later(lambda ci=ci, paras=paras: self._short_done(proj, ci, paras))
 
         def done(_res, err):
             self._busy(False)
             if err:
                 self.log.appendPlainText("✗ " + str(err))
+                if any(film.short_partial(proj, c) for c in chapters):
+                    self.log.appendPlainText(tr("ℹ Hotové části zkrácení zůstaly uložené – 🤖 Zkrátit text "
+                                                "příště pokračuje od místa, kde se skončilo."))
                 return
             if then is not None:
                 then()
 
         run_bg(work, done, owner=self)
+
+    def _short_part(self, proj, ci: int, paras: list[str], done: int, total: int, ratio: int):
+        """Hotová část zkrácení: hned se uloží a ukáže – po zastavení zůstane a AI na ni příště naváže."""
+        if proj is not self.project:
+            return
+        film.set_short_partial(proj, ci, paras, done, total, ratio)
+        self.ed.mark_changed()
+        self.log.appendPlainText(tr("   ✓ část {}/{} zkrácena (uloženo)").format(done, total))
+        if ci == self.ci and film.short_on(proj):
+            self.show_chapter(ci)
 
     def _short_done(self, proj, ci: int, paras: list[str]):
         if proj is not self.project:

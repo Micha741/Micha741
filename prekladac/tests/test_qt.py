@@ -2957,6 +2957,63 @@ def test_comic_script_then_draws_by_itself(qapp, tmp_path, monkeypatch):
     win.close()
 
 
+def test_comic_script_shows_parts_and_continues_after_stop(qapp, tmp_path, monkeypatch):
+    """🤖 Scénář dlouhé kapitoly: panely přibývají po každé části (hned uložené); Zastavit je nechá a příští
+    🤖 Scénář pomocí AI pokračuje od další části."""
+    import comic
+    import qt_main
+    from qt_editor import BookEditor
+
+    win = qt_main.MainWindow()
+    proj = {"outline": {"title": "T", "characters": [], "chapters": [{"title": "K"}]}, "language": "čeština",
+            "chapters": [{"text": "\n\n".join(f"slovo{i} " * 900 for i in range(4)), "html": ""}]}
+    ed = BookEditor(proj, tmp_path / "f.kniha.json", None, text_assist={}, save_options=lambda: None, app_cfg=win.cfg)
+    win.show_editor(ed)
+    win.nav.setCurrentRow(win.MEDIA_ROW)
+    page = win.media_page.comic
+    page.auto_draw.setChecked(False)
+    page.ch_list.setCurrentRow(0)
+    asked, seen = [], []
+
+    def complete(s, u, schema, m):
+        asked.append(u)
+        if len(asked) == 2:
+            page.cancel.set()                                # Zastavit během druhé části
+        return {"panels": [{"caption": f"Panel {len(asked)}.", "prompt": "a hill"}]}
+
+    monkeypatch.setattr(page, "_ai_complete", lambda: complete)
+    monkeypatch.setattr(page, "_ask_chapters", lambda title: [0])
+    page.write_scripts([0])
+    for _ in range(500):
+        qapp.processEvents()
+        if "část 1/4 hotová" in page.log.toPlainText() and not seen:
+            seen.append(page.panel_list.count())             # panely první části už jsou vidět
+        if not page.busy:
+            break
+        QtCore.QThread.msleep(10)
+    qapp.processEvents()
+    assert seen and seen[0] in (1, 2) and "část 1/4 hotová" in page.log.toPlainText()
+    part = comic.script_partial(ed.project, 0, page.panel_count.value())
+    assert part and part["done"] == 2 and not comic.has_script(ed.project, 0)
+    assert page.panel_list.count() == 2
+    assert "zůstaly uložené" in page.log.toPlainText()
+    page.show_chapter(0)
+    qapp.processEvents()
+    assert "je rozepsaný (2 z 4 částí)" in page.log.toPlainText()
+    asked.clear()
+    page.ai_script()                                         # pokračuje od 3. části
+    for _ in range(500):
+        qapp.processEvents()
+        if not page.busy:
+            break
+        QtCore.QThread.msleep(10)
+    qapp.processEvents()
+    assert len(asked) == 2 and "pokračuji od části 3/4" in page.log.toPlainText()
+    assert comic.has_script(ed.project, 0) and page.panel_list.count() == 4
+    ed.dirty = False
+    win.close()
+
+
 def test_film_writes_all_prompts_then_draws_and_stop_reaches_ollama(qapp, tmp_path, monkeypatch):
     """🖌 Nakreslit chybějící: nejdřív všechny popisy (AI v jednom kuse, hned se uloží), pak jen kreslení –
     Ollama se nestřídá s FLUX u každého obrázku. Ollama dostane ⏹ Zastavit i záznam pro čekání na grafiku."""

@@ -97,9 +97,27 @@ def set_short(project: dict, ci: int, paras: list[str]) -> None:
         store.pop(str(ci), None)
 
 
+def short_partial(project: dict, ci: int, ratio: int | None = None) -> dict | None:
+    """Rozepsané zkrácení kapitoly (AI zastavená uprostřed): {"done", "chunks", "ratio", "paras"}, nebo None.
+    Platí jen pro stejný text kapitoly a stejnou délku zkrácení."""
+    e = short_entry(project, ci)
+    part = (e or {}).get("partial")
+    if not part or short_outdated(project, ci) or (ratio is not None and part.get("ratio") != ratio):
+        return None
+    return {**part, "paras": list(e.get("paras") or [])}
+
+
+def set_short_partial(project: dict, ci: int, paras: list[str], done: int, chunks: int, ratio: int) -> None:
+    """Průběžně uloží rozepsané zkrácení (po každé hotové části kapitoly)."""
+    set_short(project, ci, paras)
+    e = short_entry(project, ci)
+    if e:
+        e["partial"] = {"done": done, "chunks": chunks, "ratio": ratio}
+
+
 def missing_short(project: dict, chapters) -> list[int]:
-    """Kapitoly, které ve zkráceném filmu ještě nemají zkrácený text."""
-    return [ci for ci in chapters if not short_paras(project, ci)]
+    """Kapitoly, které ve zkráceném filmu ještě nemají (celý) zkrácený text."""
+    return [ci for ci in chapters if not short_paras(project, ci) or (short_entry(project, ci) or {}).get("partial")]
 
 
 SHORT_SYSTEM = (
@@ -112,8 +130,10 @@ SHORT_SCHEMA = {"type": "object", "properties": {"paragraphs": {"type": "array",
                 "required": ["paragraphs"]}
 
 
-def ai_short(project: dict, ci: int, complete, ratio: int | None = None, log=print, cancel=None) -> list[str]:
-    """📝 Zkrácené převyprávění kapitoly od AI (asi na 1/ratio délky) – odstavce pro vypravěče filmu."""
+def ai_short(project: dict, ci: int, complete, ratio: int | None = None, log=print, cancel=None,
+             resume: dict | None = None, on_part=None) -> list[str]:
+    """📝 Zkrácené převyprávění kapitoly od AI (asi na 1/ratio délky) – odstavce pro vypravěče filmu.
+    on_part(odstavce, hotovo_částí, částí) = po každé části; resume = {"done": n, "paras": [...]} – pokračovat."""
     ratio = ratio or short_ratio(project)
     _t, paras = ab.chapter_texts(project)[ci]
     chunks, cur = [], []
@@ -127,7 +147,13 @@ def ai_short(project: dict, ci: int, complete, ratio: int | None = None, log=pri
     chars = "\n".join(f"- {c.get('name')}: {c.get('description', '')}"
                       for c in (project.get("outline") or {}).get("characters") or [] if c.get("name"))
     out: list[str] = []
+    skip = 0
+    if resume and 0 < int(resume.get("done") or 0) < len(chunks) and resume.get("paras"):
+        skip, out = int(resume["done"]), list(resume["paras"])
+        log(f"   ↪ pokračuji od části {skip + 1}/{len(chunks)}")
     for n, part in enumerate(chunks, 1):
+        if n <= skip:
+            continue
         if cancel is not None and cancel.is_set():
             raise FilmError("Zastaveno.")
         if len(chunks) > 1:
@@ -140,6 +166,8 @@ def ai_short(project: dict, ci: int, complete, ratio: int | None = None, log=pri
                 + f"Zkrať na asi {words} slov.\n\nÚryvek:\n" + "\n\n".join(part))
         res = complete(SHORT_SYSTEM, user, SHORT_SCHEMA, 8000) or {}
         out += [p.strip() for p in res.get("paragraphs") or [] if isinstance(p, str) and p.strip()]
+        if on_part is not None and n < len(chunks) and out:
+            on_part(list(out), n, len(chunks))
     if not out:
         raise FilmError("AI nevrátila zkrácený text.")
     return out
