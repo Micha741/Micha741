@@ -250,3 +250,31 @@ def test_ai_must_not_invent_characters():
     assert comic.unknown_speakers(p, paras, panels) == ["Kapitán Novák"]
     p["looks"] = {"Novák": "tall man"}
     assert comic.unknown_speakers(p, paras, panels) == []
+
+
+def test_ai_panels_place_from_tree():
+    """📍 Scénář od AI: model dostane strom míst a ke každému panelu zapíše místo; {Koupelna} v popisu se upřesní."""
+    import image_ai as iai
+
+    p, _a, _b = book()
+    iai.add_rooms(p, "Byt", ["Koupelna"])
+    iai.add_rooms(p, "Dům", ["Koupelna"])
+    seen = []
+
+    def complete(system, user, schema, max_tokens):
+        seen.append((system, user, schema))
+        return {"panels": [{"caption": "Petr vejde.", "bubbles": [], "prompt": "a boy in {Koupelna}",
+                            "place": "Dům – Koupelna"},
+                           {"caption": "Myje se.", "bubbles": [], "prompt": "a boy at the sink, {Koupelna}",
+                            "place": "Hrad"}]}
+
+    panels = comic.ai_panels(["Petr přišel domů. " * 30], p, complete, "", log=lambda m: None)
+    system, user, schema = seen[0]
+    assert "place" in schema["properties"]["panels"]["items"]["properties"] and "Dům – koupelna" in system
+    assert "- Dům – Koupelna" in user and "- Byt – Koupelna" in user
+    assert panels[0]["place"] == "Dům – Koupelna" and panels[0]["prompt"] == "a boy in {Dům – Koupelna}"
+    assert "place" not in panels[1]                                     # neznámé místo se nezapíše
+    assert panels[1]["prompt"] == "a boy at the sink, {Dům – Koupelna}"  # scéna pokračuje v domě
+    plain = comic.ai_panels(["x"], {"outline": {"title": "T", "characters": []}, "chapters": []},
+                            lambda *a: seen.append(a) or {"panels": []}, log=lambda m: None)
+    assert plain == [] and "place" not in seen[-1][2]["properties"]["panels"]["items"]["properties"]

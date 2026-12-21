@@ -290,7 +290,8 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         self.panel_list.clear()
         for k, p in enumerate(self.panels):
             text = comic.plain(comic.panel_text(p)) or tr("(prázdný panel)")
-            head = tr("Panel {}").format(k + 1) + ("" if p.get("image") else " · " + tr("bez obrázku"))
+            head = (tr("Panel {}").format(k + 1) + ("" if p.get("image") else " · " + tr("bez obrázku"))
+                    + self._place_suffix(p))
             self.panel_list.addItem(QtWidgets.QListWidgetItem(
                 self._thumb(p.get("image")), head + "\n" + (text[:160] + "…" if len(text) > 160 else text)))
         self.panel_list.blockSignals(False)
@@ -653,6 +654,8 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
                   self.b_add, self.b_del, self.b_up, self.b_down, self.b_film, self.b_whisper, self.b_book,
                   self.text):
             w.setEnabled(not on)  # seznam kapitol zůstává – při kreslení jde nahlížet do hotových kapitol
+        self.b_place_fill.setEnabled(not on)
+        self._show_place_box(self._draw_current())
         self._undo_buttons()
         if not on:
             self._move_buttons()

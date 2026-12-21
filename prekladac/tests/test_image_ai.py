@@ -693,3 +693,60 @@ def test_place_tree_move_rename_and_ambiguous_rooms():
     assert not iai.rename_place(p, "Park", "dům")                                 # jméno už má jiné místo
     assert iai.remove_place(p, "Podkroví") == ["Podkroví", "Podkroví – Koupelna"]
     assert set(p["places"]) == {"Dům", "Dům – Koupelna", "Dům – Kuchyň", "Park"}
+
+
+def test_item_place_fix_prompt_and_assign():
+    """📍 Místo okénka: vlastní místo platí v popisu obrázku, bez něj se převezme od předchozího okénka
+    a nejasná {Koupelna} se upřesní podle domu; AI místa přiřadí jen ze seznamu."""
+    import image_ai as iai
+
+    p = {"places": {}}
+    iai.add_rooms(p, "Byt", ["Koupelna", "Kuchyň"])
+    iai.add_rooms(p, "Dům", ["Koupelna", "Obývák"])
+    style = iai.STYLES["Komiks"]
+    items = [{"prompt": "Petr walks in, {Dům – Obývák}"}, {"prompt": f"Petr at the mirror in {{Koupelna}}, {style}"},
+             {"prompt": "Petr cooks"}, {}]
+    assert iai.item_place(p, items, 0) == ("Dům – Obývák", True)
+    assert iai.item_place(p, items, 2) == ("Dům – Obývák", False)               # scéna pokračuje
+    # bez vlastního místa: {Koupelna} → koupelna domu, kde byl předchozí obrázek
+    assert iai.fix_prompt_places(items[1]["prompt"], p, items, 1).startswith("Petr at the mirror in {Dům – Koupelna}")
+    assert iai.fix_prompt_places("Petr cooks", p, items, 2) == "Petr cooks"     # převzaté místo se nevnucuje
+    assert "{Dům – Obývák}" in iai.place_hint(p, items, 2) and "never a room of another home" in iai.place_hint(p, items, 2)
+    # vlastní místo: nahradí jiné místo (úhel pohledu zůstane), nebo se doplní před styl
+    assert iai.set_item_place(p, items, 1, "Byt – Koupelna")
+    assert items[1]["prompt"] == f"Petr at the mirror in {{Byt – Koupelna}}, {style}" and items[1]["place_manual"]
+    assert "PLACE of this picture (fixed): {Byt – Koupelna}" in iai.place_hint(p, items, 1)
+    assert "Místo obrázku: Byt – Koupelna (" in iai.place_hint(p, items, 1, gemini=True)
+    items[2]["prompt"] = f"Petr cooks, {style}"
+    iai.set_item_place(p, items, 2, "Byt – Kuchyň", manual=False)
+    assert items[2]["prompt"] == f"Petr cooks, {{Byt – Kuchyň}}, {style}" and "place_manual" not in items[2]
+    items[0]["prompt"] = "{Koupelna: from the door}"
+    iai.set_item_place(p, items, 0, "Dům – Koupelna")
+    assert items[0]["prompt"] == "{Dům – Koupelna: from the door}"
+    assert [n for _l, n in iai.place_choices(p)] == ["Byt", "Byt – Koupelna", "Byt – Kuchyň", "Dům", "Dům – Koupelna",
+                                                     "Dům – Obývák"]
+    assert iai.place_label("Dům – Koupelna") == "Dům › Koupelna"
+    # přejmenování a odebrání místa jde i do 📍 okének
+    p["comic"] = {"chapters": {"0": {"panels": items}}}
+    assert iai.rename_place(p, "Dům", "Chalupa") and items[0]["place"] == "Chalupa – Koupelna"
+    iai.remove_place(p, "Chalupa")
+    assert "place" not in items[0] and items[1]["place"] == "Byt – Koupelna"
+    # 🤖 přiřazení míst: jen místa ze seznamu (i bez háčků), po dávkách s předchozím místem
+    asked = []
+
+    def complete(system, user, schema, max_tokens):
+        asked.append(user)
+        return {"places": [{"n": 1, "place": "byt – koupelna"}, {"n": 2, "place": "Vesmírná loď"},
+                           {"n": 3, "place": "Kuchyn"}, {"n": 99, "place": "Byt"}]}
+
+    got = iai.assign_places(complete, p, ["Petr se myje.", "Letí.", "Vaří."], log=lambda m: None)
+    assert got == ["Byt – Koupelna", None, "Byt – Kuchyň"]
+    assert "- Byt – Koupelna" in asked[0] and "1. Petr se myje." in asked[0]
+    iai.ASSIGN_BATCH, old = 2, iai.ASSIGN_BATCH
+    try:
+        asked.clear()
+        iai.assign_places(complete, p, ["a", "b", "c"], log=lambda m: None)
+        assert len(asked) == 2 and "Předchozí obrázek se odehrával v: Byt – Koupelna" in asked[1]
+    finally:
+        iai.ASSIGN_BATCH = old
+    assert iai.assign_places(lambda *a: {"prompt": "x"}, p, ["a"]) == [None]   # jiná odpověď nevadí

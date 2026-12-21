@@ -1137,6 +1137,8 @@ def rename_place(project: dict, old: str, new: str) -> bool:
     for it in _all_items(project):
         if isinstance(it, dict) and it.get("prompt") and "{" in it["prompt"]:
             it["prompt"] = PLACE_RE.sub(sub, it["prompt"])
+        if isinstance(it, dict) and it.get("place") and _norm(it["place"]) in by_norm:
+            it["place"] = by_norm[_norm(it["place"])]  # 📍 místo okénka jde s místem
     return True
 
 
@@ -1156,7 +1158,193 @@ def remove_place(project: dict, name: str) -> list[str]:
         pl.pop(k, None)
         (project.get("place_refs") or {}).pop(k, None)
     project["places"] = pl
+    gone_n = {_norm(k) for k in gone}
+    for it in _all_items(project):
+        if isinstance(it, dict) and _norm(it.get("place") or "") in gone_n:
+            it.pop("place", None)
+            it.pop("place_manual", None)
     return gone
+
+
+# ------------------------------------------------------------------ 📍 místo okénka (panelu / scény)
+def _strict_place(name: str, pl: dict) -> str | None:
+    """Místo jen podle přesného jména (bez háčků a velikosti písmen), nebo jediná místnost toho jména –
+    žádné hádání podle prvního slova (Byt ≠ Byt – koupelna)."""
+    key = _norm(name or "")
+    if not key:
+        return None
+    exact = next((k for k in pl if _norm(k) == key), None)
+    if exact:
+        return exact
+    rooms = [k for k in pl if len(ROOM_SEP_RE.split(k, 1)) == 2 and _norm(ROOM_SEP_RE.split(k, 1)[1]) == key]
+    return rooms[0] if len(rooms) == 1 else None
+
+
+def place_label(name: str, project: dict | None = None) -> str:
+    """„Dům – koupelna“ → „Dům › koupelna“ (pro seznam a výběr místa)."""
+    parts = ROOM_SEP_RE.split(name.strip(), 1)
+    return f"{parts[0]} › {parts[1]}" if len(parts) == 2 else name
+
+
+def place_choices(project: dict | None) -> list[tuple[str, str]]:
+    """📍 Výběr místa okénka podle stromu: [(popisek, jméno)] – místo a pod ním jeho místnosti."""
+    out = []
+    for top, rooms in place_tree(project):
+        out.append((top, top))
+        out += [("    " + place_label(r), r) for r in rooms]
+    return out
+
+
+def own_place(project: dict | None, item: dict | None) -> str | None:
+    """Místo, které má okénko samo (vybrané ručně nebo od AI ve scénáři) – jen když ho kniha pořád má."""
+    return _strict_place((item or {}).get("place") or "", places(project)) if item else None
+
+
+def item_place(project: dict | None, items: list[dict], k: int) -> tuple[str | None, bool]:
+    """📍 Kde se okénko k odehrává: (místo, vlastní). Bez vlastního místa platí místo předchozího okénka
+    v kapitole (scéna pokračuje) – podle jeho 📍 nebo jednoznačného {Místa} v jeho popisu."""
+    pl = places(project)
+    if not pl or not 0 <= k < len(items):
+        return None, False
+    for j in range(k, -1, -1):
+        name = own_place(project, items[j])
+        if name:
+            return name, j == k
+        found = [n for m in PLACE_RE.finditer(items[j].get("prompt") or "") if (n := _strict_place(m.group(1), pl))]
+        if found:
+            return found[0], j == k
+    return None, False
+
+
+def place_hint(project: dict | None, items: list[dict], k: int, gemini: bool = False) -> str:
+    """Pro AI, která píše popis obrázku: kde se obrázek odehrává (aby nespletla koupelnu v bytě a v domě).
+    gemini = česky i s popisem místa (Gemini kreslí rovnou podle textu, {Místo} se mu nerozbalí)."""
+    name, own = item_place(project, items, k)
+    if not name:
+        return ""
+    if gemini:
+        look = place_look(places(project), name)
+        return (f"Místo obrázku: {name} ({look})." if own else
+                f"Předchozí obrázek se odehrával v místě {name} ({look}) – pokud scéna pokračuje tam, nakresli "
+                f"stejné místo.")
+    if own:
+        return (f"PLACE of this picture (fixed): {{{name}}} – write exactly {{{name}}} (camera angle or what "
+                f"differs may follow after a colon) and use no other place.")
+    home = place_parent(name, places(project)) or ROOM_SEP_RE.split(name, 1)[0]
+    return (f"The previous picture happened in {{{name}}}. If this picture still happens there, write exactly "
+            f"{{{name}}}; a room of the same home is {{{home} – room}} – never a room of another home.")
+
+
+def _add_token(prompt: str, token: str) -> str:
+    """{Místo} do popisu – před styl na konci (Stable Diffusion dbá víc na začátek, styl je poslední)."""
+    cur = (prompt or "").strip()
+    if not cur:
+        return token
+    for v in STYLES.values():
+        if v and cur.endswith(v):
+            head = cur[: -len(v)].rstrip(" ,")
+            return f"{head}, {token}, {v}" if head else f"{token}, {v}"
+    return f"{cur}, {token}"
+
+
+def fix_prompt_places(prompt: str, project: dict | None, items: list[dict], k: int) -> str:
+    """📍 Místo okénka do popisu obrázku: vlastní místo nahradí jiné {místo} (úhel pohledu zůstane), nebo se
+    doplní; bez vlastního místa se nejasné {Koupelna} upřesní podle bytu / domu předchozího okénka."""
+    pl = places(project)
+    if not pl or not prompt:
+        return prompt
+    name, own = item_place(project, items, k)
+    if not name:
+        return prompt
+    if own:
+        hit = [False]
+
+        def sub(m):
+            if hit[0]:
+                return m.group(0)
+            hit[0] = True
+            return "{" + name + (":" + m.group(2) if m.group(2) is not None else "") + "}"
+
+        out = PLACE_RE.sub(sub, prompt)
+        return out if hit[0] else _add_token(prompt, "{" + name + "}")
+    home = place_parent(name, pl) or (name if any(place_parent(r, pl) == name for r in pl) else None)
+    if not home:
+        return prompt
+
+    def sub2(m):
+        n = m.group(1).strip()
+        if any(_norm(x) == _norm(n) for x in pl):
+            return m.group(0)
+        room = next((r for r in pl if place_parent(r, pl) == home
+                     and _norm(ROOM_SEP_RE.split(r, 1)[1]) == _norm(n)), None)
+        return "{" + room + (":" + m.group(2) if m.group(2) is not None else "") + "}" if room else m.group(0)
+
+    return PLACE_RE.sub(sub2, prompt)
+
+
+def set_item_place(project: dict | None, items: list[dict], k: int, name: str | None, manual: bool = True) -> bool:
+    """📍 Okénku k nastaví místo (None = bez místa, převezme se od předchozího) a upraví {místo} v jeho
+    popisu. manual = vybrali jste ho sami (🤖 Doplnit místa ho pak nepřepíše)."""
+    if not 0 <= k < len(items):
+        return False
+    it = items[k]
+    if name:
+        it["place"] = name
+        if manual:
+            it["place_manual"] = True
+        else:
+            it.pop("place_manual", None)
+    else:
+        it.pop("place", None)
+        it.pop("place_manual", None)
+    if name and it.get("prompt"):
+        it["prompt"] = fix_prompt_places(it["prompt"], project, items, k)
+    return True
+
+
+ASSIGN_SCHEMA = {"type": "object", "properties": {"places": {"type": "array", "items": {
+    "type": "object", "properties": {"n": {"type": "integer"}, "place": {"type": "string"}},
+    "required": ["n", "place"]}}}, "required": ["places"]}
+ASSIGN_SYSTEM = (
+    "Jsi pomocník scenáristy. Ke každému očíslovanému obrázku příběhu urči, KDE se odehrává: place = přesný "
+    "název ze seznamu míst (zkopíruj ho i s pomlčkou, třeba „Dům – koupelna“), nebo prázdný řetězec, když se "
+    "neodehrává v žádném z nich. Navazující obrázky bývají na stejném místě, dokud text nenaznačí přesun. "
+    "Místnosti různých bytů a domů nepleť: koupelna v domě není koupelna v bytě – rozhodni podle toho, kde "
+    "postavy právě jsou. Nic nevymýšlej, jiná místa než ze seznamu nepoužívej.")
+ASSIGN_BATCH = 30
+
+
+def assign_places(complete, project: dict, texts: list[str], log=print, cancel=None) -> list[str | None]:
+    """🤖 Doplnit místa: AI ke každému okénku kapitoly přiřadí místo ze stromu míst (text scénáře nemění).
+    Vrátí seznam jmen míst (None = žádné ze seznamu)."""
+    pl = places(project)
+    out: list[str | None] = [None] * len(texts)
+    if not pl or not texts:
+        return out
+    tree = "\n".join(f"- {name}" for _l, name in place_choices(project))
+    prev = None
+    for start in range(0, len(texts), ASSIGN_BATCH):
+        if cancel is not None and cancel.is_set():
+            raise ImageError("Zastaveno.")
+        part = texts[start:start + ASSIGN_BATCH]
+        user = (f"Místa (přesné názvy):\n{tree}\n\n"
+                + (f"Předchozí obrázek se odehrával v: {prev}\n\n" if prev else "")
+                + "Obrázky:\n" + "\n".join(f"{start + i + 1}. {(t or '').strip()[:400] or '-'}"
+                                            for i, t in enumerate(part)))
+        res = complete(ASSIGN_SYSTEM, user, ASSIGN_SCHEMA, 3000) or {}
+        rows = res.get("places") if isinstance(res, dict) else None
+        for r in rows or []:
+            if not isinstance(r, dict):
+                continue
+            try:
+                n = int(r.get("n")) - 1
+            except (TypeError, ValueError):
+                continue
+            name = _strict_place(str(r.get("place") or ""), pl)
+            if start <= n < start + len(part) and name:
+                out[n] = name
+        prev = next((x for x in reversed(out[:start + len(part)]) if x), prev)
+    return out
 
 
 def places_text(project: dict | None) -> str:
@@ -1503,10 +1691,12 @@ def is_ai_prompt(item: dict) -> bool:
     return bool(item.get("prompt_ai")) or any(v and v in p for v in STYLES.values())
 
 
-def scene_prompt(complete, scene_text: str, project: dict, style: str, context: str = "", wish: str = "") -> str:
+def scene_prompt(complete, scene_text: str, project: dict, style: str, context: str = "", wish: str = "",
+                 place: str = "") -> str:
     """Anglický popis obrázku pro Stable Diffusion (napíše AI); styl se přidá na konec.
 
-    context = okolní děj (předchozí políčka/scéna) – aby AI věděla, kde se scéna odehrává a kdo v ní je."""
+    context = okolní děj (předchozí políčka/scéna) – aby AI věděla, kde se scéna odehrává a kdo v ní je;
+    place = 📍 místo okénka (place_hint)."""
     setting = story_setting(project)
     user = (f"Book: {(project.get('outline') or {}).get('title', '')}\n"
             f"Characters:\n{characters_text(project) or '-'}\n\n"
@@ -1515,6 +1705,7 @@ def scene_prompt(complete, scene_text: str, project: dict, style: str, context: 
                f"consistent with it; draw only what happens in the CURRENT scene:\n{setting}\n\n" if setting else "")
             + (f"Story context before this scene (do not draw, only for place and people):\n{context[-2500:]}\n\n"
                if context.strip() else "")
+            + (f"{place}\n\n" if place.strip() else "")
             + f"CURRENT scene text to draw (may be Czech):\n{scene_text[:4000]}"
             + (f"\n\nReader's wish for this picture (may be Czech, follow it):\n{wish[:1500]}" if wish.strip() else ""))
     # s rezervou: novější modely (Gemini) nejdřív přemýšlejí a přemýšlení se počítá do limitu odpovědi
@@ -1525,7 +1716,8 @@ def scene_prompt(complete, scene_text: str, project: dict, style: str, context: 
     return with_style(prompt, style)
 
 
-def gemini_scene_prompt(scene_text: str, project: dict, style: str, context: str = "", wish: str = "") -> str:
+def gemini_scene_prompt(scene_text: str, project: dict, style: str, context: str = "", wish: str = "",
+                        place: str = "") -> str:
     """Zadání pro Gemini – rozumí česky, popis scény napíše sám."""
     chars = characters_text(project)
     return ("Nakresli jeden obrázek (ilustraci) k této scéně z knihy "
@@ -1538,6 +1730,7 @@ def gemini_scene_prompt(scene_text: str, project: dict, style: str, context: str
                f"děje v této scéně):\n{setting}" if (setting := story_setting(project)) else "")
             + (f"\n\nPředchozí děj (jen pro představu, kde a s kým se scéna odehrává – nekresli ho):\n"
                f"{context[-2500:]}" if context.strip() else "")
+            + (f"\n\n{place}" if place.strip() else "")
             + f"\n\nText scény:\n{scene_text[:4000]}"
             + (f"\n\nPřání čtenáře k obrázku (dodrž ho, zbytek doplň podle scény):\n{wish[:1500]}"
                if wish.strip() else ""))

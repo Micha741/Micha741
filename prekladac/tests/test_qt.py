@@ -3874,3 +3874,86 @@ def test_comic_preview_move_bubble_and_tail(qapp, tmp_path):
     assert comic.has_script(ed.project, 0)
     ed.dirty = False
     win.close()
+
+
+def test_panel_place_box_fill_places_and_draw(qapp, tmp_path, monkeypatch):
+    """📍 Místo panelu: výběr vpravo nad popisem, v seznamu panelů, 📍 Doplnit místa od AI (ruční výběr zůstane)
+    a při kreslení: místa se samy určí, AI popisu dostane místo a {Koupelna} se upřesní."""
+    import image_ai as iai
+    import qt_main
+    import test_film as tf
+    from qt_editor import BookEditor
+
+    win = qt_main.MainWindow()
+    proj, _a, _b = tf.book()
+    ed = BookEditor(proj, tmp_path / "f.kniha.json", None, text_assist={}, save_options=lambda: None, app_cfg=win.cfg)
+    win.show_editor(ed)
+    win.nav.setCurrentRow(win.MEDIA_ROW)
+    page = win.media_page.comic
+    page.ch_list.setCurrentRow(0)
+    page.panel_list.setCurrentRow(0)
+    assert not page.place_box.isEnabled()                                   # kniha zatím nemá místa
+    page.add_rooms("Byt", ["Koupelna"])
+    page.add_rooms("Dům", ["Koupelna"])
+    while len(page.panels) < 3:
+        page.add_panel()
+    for p in page.panels:
+        p.update(prompt="", image=None)
+        p.pop("prompt", None)
+    page._store_items()
+    page.panel_list.setCurrentRow(0)
+    box = page.place_box
+    assert box.isEnabled() and box.itemData(0) == "" and box.findData("Dům – Koupelna") > 0
+    box.setCurrentIndex(box.findData("Dům – Koupelna"))
+    box.activated.emit(box.currentIndex())
+    assert page.panels[0]["place"] == "Dům – Koupelna" and page.panels[0]["place_manual"]
+    assert "📍 Dům › Koupelna" in page.panel_list.item(0).text()
+    page.panel_list.setCurrentRow(1)
+    assert page.place_box.currentIndex() == 0 and "jako předchozí: Dům › Koupelna" in page.place_box.itemText(0)
+    # 📍 Doplnit místa: AI přiřadí místa, ručně vybrané zůstane
+    monkeypatch.setattr(page, "_ai_complete", lambda: (lambda s, u, schema, m: {"places": [
+        {"n": i + 1, "place": "Byt – Koupelna"} for i in range(len(page.panels))]}))
+    page.fill_places([0])
+    for _ in range(500):
+        qapp.processEvents()
+        if not page.busy:
+            break
+        QtCore.QThread.msleep(10)
+    qapp.processEvents()
+    assert page.panels[0]["place"] == "Dům – Koupelna" and page.panels[1]["place"] == "Byt – Koupelna"
+    assert "place_manual" not in page.panels[1]
+    assert ed.project["comic"]["chapters"]["0"]["panels"][1]["place"] == "Byt – Koupelna"   # uloženo v knize
+    # kreslení: kapitola bez míst → AI je určí sama, popis dostane místo
+    for p in page.panels:
+        p.pop("place", None)
+        p.pop("place_manual", None)
+    page._store_items()
+    users = []
+
+    def complete(s, u, schema, m):
+        if "places" in schema["properties"]:
+            return {"places": [{"n": 1, "place": "Dům – Koupelna"}]}
+        users.append(u)
+        return {"prompt": "a boy at the mirror in {Koupelna}"}
+
+    drawn = []
+    monkeypatch.setattr(page, "_ai_complete", lambda: complete)
+    monkeypatch.setattr(iai, "draw", lambda prompt, engine, cfg, log=None, cancel=None: (
+        drawn.append(prompt), (tf._img((0, 200, 0), (96, 54)), "jpg"))[1])
+    monkeypatch.setattr(page, "_confirm_downloads", lambda engine: True)
+    monkeypatch.setattr(page, "_missing_script", lambda chapters: [])
+    monkeypatch.setattr(iai, "sd_prompt", lambda prompt, log=None, cfg=None: prompt)
+    page.draw_engine.setCurrentIndex(page.draw_engine.findData("sd-cpu"))
+    page.draw_items(all_missing=True, chapters=[0])
+    for _ in range(1000):
+        qapp.processEvents()
+        if not page.busy:
+            break
+        QtCore.QThread.msleep(10)
+    qapp.processEvents()
+    assert page.panels[0]["place"] == "Dům – Koupelna" and "PLACE of this picture (fixed): {Dům – Koupelna}" in users[0]
+    assert "The previous picture happened in {Dům – Koupelna}" in users[1]
+    assert all("{Dům – Koupelna}" in p["prompt"] for p in page.panels)
+    assert drawn and "{" not in drawn[0]                                   # místo se rozbalilo do popisu domu
+    ed.dirty = False
+    win.close()
