@@ -1212,7 +1212,8 @@ class OllamaEngine(_LLMEngine):
             import gpu_guard
 
             # Ollama podle potřeby: neběží-li, program ji spustí (a napíše to do záznamu)
-            _start_ollama(self.url, self.on_log or getattr(self, "gpu_log", None), self.cancel_event)
+            if not self._ok:  # jen na začátku – pak už Ollama běží (a když spadne, spustí ji http_request)
+                _start_ollama(self.url, self.on_log or getattr(self, "gpu_log", None), self.cancel_event)
             try:  # kreslení Stable Diffusion / FLUX a Ollama naráz se do grafiky nevejdou – počkat
                 gpu_guard.acquire("ollama", getattr(self, "gpu_log", None), self.cancel_event)
             except gpu_guard.Busy as e:
