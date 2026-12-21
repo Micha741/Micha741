@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.289 (21. 12. 2026)**
 - ⏹ Oprava: Zastavit v Komiksu a Obrázkovém filmu teď přeruší i rozepsanou odpověď Ollamy (scénář, popis obrázku, zkrácený text), čekání na grafickou kartu i čekání na restart Ollamy – dřív program vypadal zaseknutý, dokud Ollama nedopsala (u velkého modelu i minuty, po pádu Ollamy až 10 minut).
 - 🖌 Nakreslit chybějící: nejdřív se napíšou všechny chybějící popisy (AI v jednom kuse, každý se hned uloží – po zastavení zůstanou), pak se jen kreslí. Ollama a FLUX / Stable Diffusion se už nestřídají u každého obrázku, takže kreslení je rychlejší a bez dlouhých pauz.
 - ⏳ Grafická karta: když Ollama čeká, až se dokreslí obrázek, je to vidět v záznamu; Ollama a kreslení se střídají – kreslení mnoha obrázků za sebou už Ollamu (třeba scénář v komiksu) nepřeskakuje. Záznam ukáže i to, kolik modelu Ollamy se vešlo do grafické karty.
