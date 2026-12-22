@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.300 (22. 12. 2026)**
 - ▶ Oprava: Ollama spouštěná programem na pomalém (plotnovém) disku má na rozběhnutí 90 s místo 40 s a záznam ukazuje, že se ještě spouští. Když se nerozběhne, program napíše proč – třeba že adresu drží zaseknutá Ollama (ukončit ve Správci úloh). Výpis Ollamy je v %APPDATA%\Prekladac\ollama-serve.txt. Další pokus počká na už spuštěnou Ollamu a nespouští druhou.
 
 **1.0.298 (21. 12. 2026)**
