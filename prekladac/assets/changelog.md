@@ -73,6 +73,9 @@
 # Historie verzí
 
 **Nová verze**
+- ▶ Oprava: Ollama spouštěná programem na pomalém (plotnovém) disku má na rozběhnutí 90 s místo 40 s a záznam ukazuje, že se ještě spouští. Když se nerozběhne, program napíše proč – třeba že adresu drží zaseknutá Ollama (ukončit ve Správci úloh). Výpis Ollamy je v %APPDATA%\Prekladac\ollama-serve.txt. Další pokus počká na už spuštěnou Ollamu a nespouští druhou.
+
+**1.0.298 (21. 12. 2026)**
 - 📍 Místo každého panelu / scény ze stromu míst: vpravo nad popisem obrázku vyberete, kde se obrázek odehrává (Byt › koupelna, Dům › koupelna), v seznamu je to vidět („· 📍 Dům › koupelna“). AI to dostane při psaní popisu a místa nesplete; další panely bez vlastního místa převezmou místo předchozího (scéna pokračuje) a nejasné {Koupelna} se upřesní podle domu nebo bytu, kde děj právě je. 🤖 Scénář pomocí AI místa určí sám, pro hotové scénáře je 📍 Doplnit místa (karta 🏠 Místa) – text scénáře se nemění a ručně vybraná místa zůstanou. Když kapitola místa nemá, kreslení je před psaním popisů určí samo. Přetažení místa ze stromu na panel / scénu ho nastaví taky.
 - ▶ Oprava: uvolnění grafické karty před kreslením a úklid při zavření programu už Ollamu zbytečně nespouštějí, když neběží.
 

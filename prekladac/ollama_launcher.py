@@ -18,10 +18,13 @@ from pathlib import Path
 
 # Nastavení → Služby a klíče → Ollama (nastaví app.load_config / save_config / make_engine)
 SETTINGS = {"autostart": "on", "exe": ""}
-START_WAIT = 40  # kolik sekund počkat, než spuštěná Ollama začne odpovídat
+START_WAIT = 90  # kolik sekund počkat, než spuštěná Ollama začne odpovídat (pomalý plotnový disk)
+PROGRESS_EVERY = 15  # po kolika sekundách napsat „ještě se spouští…“
+LOG_NAME = "ollama-serve.txt"  # výstup Ollamy spuštěné programem (důvod, když se nerozběhne)
 
 _lock = threading.Lock()
 _proc: subprocess.Popen | None = None
+_log_file = None  # otevřený soubor s výstupem _proc
 _failed: dict[str, float] = {}  # adresa → kdy se spuštění nepovedlo (ať se to nezkouší při každém dotazu)
 _NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1", "0.0.0.0")
@@ -95,25 +98,60 @@ def is_up(url: str, timeout: float = 2) -> bool:
         return False
 
 
+def log_path() -> Path:
+    try:
+        import components
+
+        d = components.app_dir()
+    except Exception:  # noqa: BLE001
+        d = Path.home()
+    return Path(d) / LOG_NAME
+
+
+def _tail(path: Path, start: int, n: int = 3) -> str:
+    """Posledních n neprázdných řádků výstupu Ollamy od pozice start (jen z tohoto spuštění)."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(start)
+            lines = [x.strip() for x in f.read().decode("utf-8", "replace").splitlines() if x.strip()]
+    except OSError:
+        return ""
+    return " | ".join(lines[-n:])[:400]
+
+
+PORT_BUSY = ("bind", "address already in use", "only one usage of each socket address")
+
+
+def why_failed(tail: str) -> str:
+    """Srozumitelný důvod podle výstupu Ollamy."""
+    low = tail.lower()
+    if any(w in low for w in PORT_BUSY):
+        return ("adresu (port) už drží jiný program – nejspíš zaseknutá Ollama: ve Správci úloh ukončete "
+                "všechny procesy „ollama“ a zkuste to znovu")
+    return tail or "bez výpisu"
+
+
 def started_by_us() -> bool:
     return _proc is not None and _proc.poll() is None
 
 
 def ensure_running(url: str, log=None, cancel: threading.Event | None = None) -> bool:
     """Ollama na adrese url neodpovídá: zkusí ji spustit. True = teď běží (dotaz se může zopakovat)."""
-    global _proc
+    global _proc, _log_file
     if not enabled() or not is_local(url) or getattr(_local, "off", 0):
         return False
     base = _base(url)
     with _lock:
         if is_up(base):
             return True
-        if time.monotonic() - _failed.get(base, -1e9) < 60:
-            return False
+        if time.monotonic() - _failed.get(base, -1e9) < 60 and not started_by_us():
+            return False  # (spuštěná Ollama, která se ještě rozbíhá, se čeká dál)
         exe = find_exe()
         if exe is None:
             _failed[base] = time.monotonic()
             return False
+        lp = log_path()
+        start = 0
         if not started_by_us():
             if log:
                 log("▶ Ollama neběží – spouštím ji na pozadí…")
@@ -121,35 +159,61 @@ def ensure_running(url: str, log=None, cancel: threading.Event | None = None) ->
             port = urllib.parse.urlsplit(base).port or 11434
             env["OLLAMA_HOST"] = f"127.0.0.1:{port}"
             try:
+                if _log_file is not None:
+                    _log_file.close()
+                lp.parent.mkdir(parents=True, exist_ok=True)
+                if lp.is_file() and lp.stat().st_size > 1_000_000:
+                    lp.unlink()  # ať soubor neroste donekonečna
+                _log_file = open(lp, "ab")
+                start = _log_file.tell()
                 _proc = subprocess.Popen([str(exe), "serve"], env=env, stdin=subprocess.DEVNULL,
-                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                         creationflags=_NO_WINDOW)
+                                         stdout=_log_file, stderr=subprocess.STDOUT, creationflags=_NO_WINDOW)
             except OSError as e:
                 _failed[base] = time.monotonic()
                 if log:
                     log(f"✗ Ollamu se nepodařilo spustit ({e}).")
                 return False
-        end = time.monotonic() + START_WAIT
+        t0 = time.monotonic()
+        end, said = t0 + START_WAIT, t0
         while time.monotonic() < end:
             if cancel is not None and cancel.is_set():
                 return False
             if is_up(base, 1):
                 if log:
-                    log("✓ Ollama běží.")
+                    log(f"✓ Ollama běží ({round(time.monotonic() - t0)} s).")
                 return True
             if _proc is not None and _proc.poll() is not None:
-                break  # hned skončila (např. port obsadil jiný program)
+                _failed[base] = time.monotonic()
+                if log:
+                    log(f"✗ Ollama se hned ukončila: {why_failed(_tail(lp, start))}")
+                return False
+            if log and time.monotonic() - said >= PROGRESS_EVERY:
+                said = time.monotonic()
+                log(f"   … Ollama se ještě spouští ({round(said - t0)} s) – na pomalém disku to chvíli trvá")
             time.sleep(0.5)
         _failed[base] = time.monotonic()
         if log:
-            log("✗ Spuštěná Ollama neodpověděla.")
+            log(f"✗ Ollama se do {START_WAIT} s nerozběhla – nechávám ji spouštět dál, zkuste to za chvíli "
+                f"znovu. Výpis Ollamy: {lp}" + (f" (poslední: {t})" if (t := _tail(lp, start)) else ""))
         return False
 
 
 def stop() -> None:
     """Zavření programu: ukončí Ollamu, jen pokud ji spustil tento program."""
-    global _proc
+    global _proc, _log_file
     p, _proc = _proc, None
+    f, _log_file = _log_file, None
+    try:
+        _stop(p)
+    finally:
+        if f is not None:
+            try:
+                f.close()
+            except OSError:
+                pass
+
+
+def _stop(p) -> None:
     if p is None or p.poll() is not None:
         return
     if sys.platform == "win32":  # „ollama serve“ si spouští pomocné procesy (runner) – ukončit celý strom

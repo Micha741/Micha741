@@ -18,9 +18,10 @@ def free_port() -> int:
 
 
 @pytest.fixture(autouse=True)
-def clean(monkeypatch):
+def clean(monkeypatch, tmp_path):
     monkeypatch.setattr(ol, "SETTINGS", {"autostart": "on", "exe": ""})
     monkeypatch.setattr(ol, "_failed", {})
+    monkeypatch.setattr(ol, "log_path", lambda: tmp_path / "ollama-serve.txt")
     ol.stop()
     yield
     ol.stop()
@@ -134,3 +135,33 @@ def test_freeing_gpu_before_drawing_does_not_start_ollama(monkeypatch):
     fe.OLLAMA_USED.add((url, "m"))
     fe.ollama_unload(timeout=1)
     assert not started and not fe.OLLAMA_USED
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="falešná Ollama je skript s #!")
+def test_ollama_that_exits_or_starts_slowly_says_why(tmp_path, monkeypatch):
+    """Ollama se hned ukončí (port drží zaseknutá Ollama) → důvod v záznamu; pomalé spuštění → průběh a
+    další pokus na ni počká (nespouští druhou)."""
+    exe = tmp_path / "ollama"
+    exe.write_text(f"#!{sys.executable}\nimport sys\nprint('Error: listen tcp 127.0.0.1:11434: bind: Only one usage "
+                   "of each socket address is normally permitted.', file=sys.stderr)\nsys.exit(1)\n")
+    exe.chmod(0o755)
+    ol.configure({"exe": str(exe)})
+    url = f"http://localhost:{free_port()}"
+    logs = []
+    assert not ol.ensure_running(url, logs.append)
+    assert "hned ukončila" in logs[-1] and "Správci úloh" in logs[-1]
+    assert "bind" in (tmp_path / "ollama-serve.txt").read_text()
+    # pomalá Ollama: odpoví až po chvíli
+    slow = tmp_path / "slow"
+    slow.write_text(FAKE.format(py=sys.executable).replace("import json, os, sys", "import json, os, sys, time; time.sleep(2.5)"))
+    slow.chmod(0o755)
+    ol.configure({"exe": str(slow)})
+    monkeypatch.setattr(ol, "START_WAIT", 1)
+    monkeypatch.setattr(ol, "PROGRESS_EVERY", 0.4)
+    logs.clear()
+    assert not ol.ensure_running(url, logs.append)
+    assert any("se ještě spouští" in m for m in logs) and "nerozběhla" in logs[-1] and ol.started_by_us()
+    monkeypatch.setattr(ol, "START_WAIT", 20)
+    logs.clear()
+    assert ol.ensure_running(url, logs.append)                     # počká na tu samou, nespouští další
+    assert not any("spouštím" in m for m in logs) and logs[-1].startswith("✓ Ollama běží")
