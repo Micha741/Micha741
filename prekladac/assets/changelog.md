@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.302 (23. 12. 2026)**
 - ▶ Poslech u zvuků na pozadí (déšť, hrom…): když chybí FFmpeg, program nabídne jeho stažení – dřív tlačítko nic neudělalo.
 - 🎧 Okno Namluvit audioknihu má pás karet jako Word a ostatní okna: Domů (kapitoly, rychlost, ukázka hlasu, postavy jinými hlasy), 👥 Postavy (hlasy mužských a ženských postav, Najít postavy, Určit mluvčí pomocí AI) a 💾 Uložení (kvalita MP3, uložené věty). Hlasy vypravěče jsou pod sebou vlevo, tabulka postav vpravo, průběh a záznam dole; tlačítka Namluvit a Zavřít jsou vždy vpravo nahoře.
 - 🤖 Určit mluvčí pomocí AI ukládá výsledek po každé kapitole – po zastavení, chybě nebo zavření okna hotové kapitoly zůstanou v knize a znovu se neurčují. Nalezené postavy (🔍 Najít postavy) se taky hned uloží.
