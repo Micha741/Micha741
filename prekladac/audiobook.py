@@ -360,6 +360,8 @@ def _make_synth(voice: str, rate: float = 1.0, engines: dict | None = None):
     if "azure" not in tts_win._cloud:
         raise AudiobookError("Hlasy Vlasta a Antonín potřebují klíč Microsoft Azure – Nastavení → Služby a klíče → "
                              "Hlasy Microsoft Azure (je tam Návod).")
+    if tts_win._cloud["azure"][2]:  # špatná oblast – říct hned, ne až po spuštění namlouvání
+        raise AudiobookError(tts_win._cloud["azure"][2])
     return lambda text, out: tts_win.cloud_synthesize(text, "azure", v["voice"], rate, out)
 
 

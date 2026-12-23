@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- ▶ Hlasy Azure (Vlasta, Antonín): program kontroluje pole Umístění/oblast. Pozná i „West Europe“, český název z portálu (Západní Evropa) a vloženou celou adresu. Prázdná nebo nesmyslná oblast i chyba „getaddrinfo failed“ teď hlásí srozumitelně, co opravit a kde v portálu Azure najdete správný kód (např. westeurope).
 
 **1.0.300 (22. 12. 2026)**
 - ▶ Oprava: Ollama spouštěná programem na pomalém (plotnovém) disku má na rozběhnutí 90 s místo 40 s a záznam ukazuje, že se ještě spouští. Když se nerozběhne, program napíše proč – třeba že adresu drží zaseknutá Ollama (ukončit ve Správci úloh). Výpis Ollamy je v %APPDATA%\Prekladac\ollama-serve.txt. Další pokus počká na už spuštěnou Ollamu a nespouští druhou.
