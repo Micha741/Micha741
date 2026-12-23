@@ -256,3 +256,34 @@ def test_chirp3_hd_voices_listed_and_sent_to_google(monkeypatch, tmp_path):
     assert sent["body"]["voice"] == {"languageCode": "cs-CZ", "name": "cs-CZ-Chirp3-HD-Kore"}
     assert sent["body"]["audioConfig"]["speakingRate"] == 1.1 and out.read_bytes()[:4] == b"RIFF"
     t.configure_cloud({})
+
+
+def test_azure_region_check(monkeypatch, tmp_path):
+    """Oblast Azure: krátký kód, „West Europe“, český název i vložená adresa projdou; prázdná, nesmyslná nebo
+    neznámá oblast dá srozumitelnou hlášku (ne „služba neodpovídá“)."""
+    import pytest
+
+    import free_engines
+
+    r = tts_win.azure_region
+    assert r("westeurope") == ("westeurope", "") and r(" West Europe ") == ("westeurope", "")
+    assert r("Západní Evropa") == ("westeurope", "") and r("Německo – středozápad")[0] == "germanywestcentral"
+    assert r("https://westeurope.api.cognitive.microsoft.com/") == ("westeurope", "")
+    assert r("westeurope.tts.speech.microsoft.com")[0] == "westeurope" and r("eastus2") == ("eastus2", "")
+    assert r("")[1].startswith("Hlas Azure: chybí oblast") and "Klíče a koncový bod" in r("")[1]
+    assert not r("https://muj-prostredek.cognitiveservices.azure.com/")[0]
+    assert "není kód oblasti" in r("1234")[1]
+    tts_win.configure_cloud({"azure_speech": {"api_key": "AZ", "region": ""}})
+    assert tts_win.cloud_voices("cs")                                    # hlasy jsou, hláška řekne, co chybí
+    with pytest.raises(free_engines.EngineError, match="chybí oblast"):
+        tts_win.cloud_synthesize("Ahoj", "azure", "cs-CZ-VlastaNeural", 1.0, str(tmp_path / "o.wav"))
+    tts_win.configure_cloud({"azure_speech": {"api_key": "AZ", "region": "westeurope"}})
+
+    def dns(url, **k):
+        raise free_engines.EngineError("Hlas Azure: služba neodpovídá ([Errno 11001] getaddrinfo failed). "
+                                       "Zkontrolujte připojení k internetu.")
+
+    monkeypatch.setattr(free_engines, "http_request", dns)
+    with pytest.raises(free_engines.EngineError, match="westeurope.tts.speech.microsoft.com nejde najít"):
+        tts_win.cloud_synthesize("Ahoj", "azure", "cs-CZ-VlastaNeural", 1.0, str(tmp_path / "o.wav"))
+    tts_win.configure_cloud({})

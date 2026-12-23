@@ -15,6 +15,7 @@ import cast as cs
 from i18n import tr
 from qt_common import GpuLine, label, run_bg
 from qt_common import bridge
+import qt_ribbon as rb
 
 
 class AudiobookDialog(QtWidgets.QDialog):
@@ -35,101 +36,65 @@ class AudiobookDialog(QtWidgets.QDialog):
         self._avail = (screen or QtGui.QGuiApplication.primaryScreen()).availableGeometry()
         self.resize(min(760, self._avail.width() - 40), min(700, self._avail.height() - 80))
         outer = QtWidgets.QVBoxLayout(self)
-        top = QtWidgets.QHBoxLayout()
-        top.addStretch(1)
-        self.b_full = QtWidgets.QPushButton(tr("⛶ Na celou obrazovku"))
-        self.b_full.setToolTip(tr("Roztáhnout okno na celou obrazovku (znovu = původní velikost)"))
-        self.b_full.clicked.connect(self.toggle_full)
-        top.addWidget(self.b_full)
-        outer.addLayout(top)
-        inner = QtWidgets.QWidget()
-        scroll = QtWidgets.QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
-        scroll.setWidget(inner)
-        outer.addWidget(scroll, 1)
-        lay = QtWidgets.QVBoxLayout(inner)
-        lay.setContentsMargins(0, 0, 0, 0)
-        vbox = QtWidgets.QGroupBox(tr("Hlas (vypravěč)"))
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        # ---- hlasy vypravěče (vlevo) – přepínače pod sebou, s posuvníkem
+        vbox = QtWidgets.QGroupBox(tr("Hlas vypravěče"))
         vg = QtWidgets.QVBoxLayout(vbox)
-        grid = QtWidgets.QGridLayout()  # dva sloupce – okno se vejde i na menší obrazovku
-        vg.addLayout(grid)
+        vlist = QtWidgets.QWidget()
+        grid = QtWidgets.QGridLayout(vlist)
+        grid.setContentsMargins(2, 2, 2, 2)
+        grid.setVerticalSpacing(2)
+        vscroll = QtWidgets.QScrollArea()
+        vscroll.setWidgetResizable(True)
+        vscroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+        vscroll.setWidget(vlist)
+        vg.addWidget(vscroll, 1)
         self.voice_buttons: dict[str, QtWidgets.QRadioButton] = {}
         self.voice_grid = grid
         self.voices = {}
         self._add_voices(ab.all_voices())
-        sample_row = QtWidgets.QHBoxLayout()
+        grid.setRowStretch(len(self.voice_buttons) + 50, 1)
+        last = (editor.app_cfg or {}).get("audiobook_voice", "jirka")
+        self.voice_buttons.get(last, self.voice_buttons["jirka"]).setChecked(True)
         self.b_sample = QtWidgets.QPushButton(tr("▶ Ukázka hlasu"))
         self.b_sample.setToolTip(tr("Přehraje krátkou větu zvoleným hlasem a rychlostí"))
         self.b_sample.clicked.connect(self.play_sample)
-        sample_row.addWidget(self.b_sample)
-        self.b_import = QtWidgets.QPushButton(tr("📥 Přidat hlas Piper (.onnx)…"))
+        self.b_import = QtWidgets.QPushButton(tr("📥 Přidat hlas Piper…"))
         self.b_import.setToolTip(tr("Hotový hlas Piper (soubor .onnx a vedle něj .onnx.json) – pak je tady, ve čtečce "
                                     "i u postav; funguje bez internetu"))
         self.b_import.clicked.connect(self.import_voice)
-        sample_row.addWidget(self.b_import)
-        sample_row.addStretch(1)
-        vg.addLayout(sample_row)
-        last = (editor.app_cfg or {}).get("audiobook_voice", "jirka")
-        self.voice_buttons.get(last, self.voice_buttons["jirka"]).setChecked(True)
-        lay.addWidget(vbox)
-        lay.addWidget(self._cast_box(proj), 1)  # větší okno = víc řádků tabulky postav
-        form = QtWidgets.QFormLayout()
+        # ---- nastavení do pásu karet
         self.rate = QtWidgets.QDoubleSpinBox()
         self.rate.setRange(0.7, 1.5)
         self.rate.setSingleStep(0.05)
         self.rate.setValue(float((editor.app_cfg or {}).get("audiobook_rate", 1.0)))
         self.rate.setSuffix(" ×")
-        form.addRow(tr("Rychlost řeči:"), self.rate)
+        self.rate.setToolTip(tr("Rychlost řeči (1 × = běžná)"))
         n = len(proj["chapters"])
-        row = QtWidgets.QHBoxLayout()
         self.ch_from, self.ch_to = QtWidgets.QSpinBox(), QtWidgets.QSpinBox()
         for sb in (self.ch_from, self.ch_to):
             sb.setRange(1, max(1, n))
             sb.valueChanged.connect(self.update_info)
         self.ch_to.setValue(n)
-        row.addWidget(self.ch_from)
-        row.addWidget(QtWidgets.QLabel(tr("až")))
-        row.addWidget(self.ch_to)
-        row.addStretch(1)
-        form.addRow(tr("Kapitoly:"), row)
         self.bitrate = QtWidgets.QComboBox()
         for kbps, text in ((64, "64 kb/s – nejmenší soubory"), (96, "96 kb/s – doporučeno pro řeč"), (128, "128 kb/s")):
             self.bitrate.addItem(tr(text), kbps)
         self.bitrate.setCurrentIndex(1)
-        form.addRow(tr("Kvalita MP3:"), self.bitrate)
         self.folder = QtWidgets.QLabel(str(editor.export_dir()))
         self.folder.setObjectName("Hint")
-        form.addRow(tr("Uloží se do:"), self.folder)
-        crow = QtWidgets.QHBoxLayout()
+        self.folder.setToolTip(self.folder.text())
+        self.folder.setMaximumWidth(320)
         self.cache_info = QtWidgets.QLabel()
         self.cache_info.setObjectName("Hint")
         self.cache_info.setToolTip(tr("Každá namluvená věta se uloží. Po úpravě knihy se namluví jen změněné věty a "
                                       "obrázkový film použije hotové namluvení – limit Azure / Google se nečerpá "
                                       "znovu. Věty nepoužité {} dní se mažou samy.").format(ab.CACHE_DAYS))
-        crow.addWidget(self.cache_info, 1)
         b_clear = QtWidgets.QPushButton(tr("🗑 Smazat uložené"))
         b_clear.setToolTip(tr("Smaže uložené namluvené věty (uvolní místo na disku; další namluvení pak čerpá limit "
                               "služby znovu)"))
         b_clear.clicked.connect(self.clear_cache)
-        crow.addWidget(b_clear)
-        form.addRow(tr("Uložené věty:"), crow)
-        lay.addLayout(form)
-        self.info = label("", "Hint")
-        lay.addWidget(self.info)
-        for rb in self.voice_buttons.values():
-            rb.toggled.connect(self.update_info)
-        self.bar = QtWidgets.QProgressBar()
-        self.bar.setRange(0, 1000)
-        self.bar.setVisible(False)
-        lay.addWidget(self.bar)
-        lay.addWidget(GpuLine(self.bar))  # využití grafické karty při práci
-        self.log = QtWidgets.QPlainTextEdit()
-        self.log.setReadOnly(True)
-        self.log.setMaximumHeight(120)
-        lay.addWidget(self.log)
-        bb = QtWidgets.QHBoxLayout()
-        bb.addStretch(1)
+        cast = self._cast_box(proj)
         self.b_start = QtWidgets.QPushButton(tr("🎧 Namluvit"))
         self.b_start.setDefault(True)
         self.b_start.clicked.connect(self.start)
@@ -137,9 +102,45 @@ class AudiobookDialog(QtWidgets.QDialog):
         self.b_open.setVisible(False)
         self.b_close = QtWidgets.QPushButton(tr("Zavřít"))
         self.b_close.clicked.connect(self.reject)
-        for b in (self.b_start, self.b_open, self.b_close):
-            bb.addWidget(b)
-        outer.addLayout(bb)  # tlačítka vždy vidět, mimo posuvník
+        self.b_full = QtWidgets.QPushButton(tr("⛶ Na celou obrazovku"))
+        self.b_full.setToolTip(tr("Roztáhnout okno na celou obrazovku (znovu = původní velikost)"))
+        self.b_full.clicked.connect(self.toggle_full)
+        home = rb.row(
+            rb.group(tr("Kapitoly"), [tr("Od:"), self.ch_from], [tr("Do:"), self.ch_to]),
+            rb.group(tr("Vypravěč"), [tr("Rychlost:"), self.rate], [self.b_sample, self.b_import]),
+            rb.group(tr("Postavy"), [self.cast_on, self.b_cast_sample]))
+        cast_tab = rb.row(
+            rb.group(tr("Hlasy postav"), [tr("Mužské:"), self.male], [tr("Ženské:"), self.female]),
+            rb.group(tr("Kdo mluví"), [self.b_find, None], [self.b_ai, self.ai_service]),
+            rb.group(tr("Poslech"), [self.b_cast_sample2]))
+        save_tab = rb.row(
+            rb.group(tr("Soubor MP3"), [tr("Kvalita:"), self.bitrate], [tr("Uloží se do:"), self.folder]),
+            rb.group(tr("Uložené věty"), [self.cache_info], [b_clear]))
+        top, self.ribbon = rb.bar([(tr("Domů"), home), (tr("👥 Postavy"), cast_tab), (tr("💾 Uložení"), save_tab)],
+                                  tr("Audiokniha"), [self.b_start, self.b_open, self.b_close, self.b_full])
+        outer.addWidget(top)
+        # ---- pracovní plocha: hlasy vlevo, postavy vpravo
+        split = QtWidgets.QSplitter(Qt.Horizontal)
+        split.setChildrenCollapsible(False)
+        split.addWidget(vbox)
+        split.addWidget(cast)
+        split.setStretchFactor(0, 2)
+        split.setStretchFactor(1, 3)
+        body = QtWidgets.QWidget()
+        bl = QtWidgets.QVBoxLayout(body)
+        bl.setContentsMargins(8, 6, 8, 0)
+        bl.addWidget(split, 1)
+        outer.addWidget(body, 1)
+        self.info = label("", "Hint")
+        for b in self.voice_buttons.values():
+            b.toggled.connect(self.update_info)
+        self.bar = QtWidgets.QProgressBar()
+        self.bar.setRange(0, 1000)
+        self.bar.setVisible(False)
+        self.log = QtWidgets.QPlainTextEdit()
+        self.log.setReadOnly(True)
+        self.log.setMaximumHeight(110)
+        outer.addWidget(rb.bottom(self.info, self.bar, GpuLine(self.bar), self.log))
         self.rate.valueChanged.connect(self.update_info)
         self._show_cache()
         self.update_info()
@@ -153,7 +154,7 @@ class AudiobookDialog(QtWidgets.QDialog):
             n = len(self.voice_buttons)
             rb = QtWidgets.QRadioButton(f"{v['name']} – {tr(v['info'])}")
             rb.setToolTip(rb.text())
-            self.voice_grid.addWidget(rb, n // 2, n % 2)
+            self.voice_grid.addWidget(rb, n, 0)  # pod sebou (vedle tabulky postav)
             self.voice_buttons[key] = rb
             if hasattr(self, "info"):
                 rb.toggled.connect(self.update_info)
@@ -204,20 +205,22 @@ class AudiobookDialog(QtWidgets.QDialog):
         box.setChecked(self.cast["enabled"])
         box.toggled.connect(self._cast_toggled)
         self.cast_box = box
+        # zapnutí i na pásu karet (Domů) – stejné jako zaškrtnutí u rámečku
+        self.cast_on = QtWidgets.QCheckBox(tr("👥 Postavy jinými hlasy"))
+        self.cast_on.setToolTip(tr("Vypravěč čte text, postavy svoje repliky (hlasy na kartě 👥 Postavy)"))
+        self.cast_on.setChecked(self.cast["enabled"])
+        self.cast_on.toggled.connect(box.setChecked)
+        box.toggled.connect(lambda on: self.cast_on.isChecked() != on and self.cast_on.setChecked(on))
         g = QtWidgets.QGridLayout(box)
         g.addWidget(label("Vypravěč čte text, postavy svoje repliky. Kdo mluví, pozná program podle uvozovací věty "
-                          "(„řekla Marie“) – přesněji to určí AI. Postavy z osnovy knihy se načtou samy.", "Hint"),
-                    0, 0, 1, 4)
+                          "(„řekla Marie“) – přesněji to určí AI (👥 Postavy → Kdo mluví). Postavy z osnovy knihy "
+                          "se načtou samy.", "Hint"), 0, 0, 1, 4)
         self.male, self.female = QtWidgets.QComboBox(), QtWidgets.QComboBox()
         for cb, key, default in ((self.male, "male", "antonin"), (self.female, "female", "vlasta")):
             for k, v in self.voices.items():
                 cb.addItem(v["name"], k)
             cb.setCurrentIndex(max(0, cb.findData(self.cast[key] or cfg.get(f"audiobook_{key}", default))))
             cb.currentIndexChanged.connect(self._cast_changed)
-        g.addWidget(QtWidgets.QLabel(tr("Mužské postavy:")), 1, 0)
-        g.addWidget(self.male, 1, 1)
-        g.addWidget(QtWidgets.QLabel(tr("Ženské postavy:")), 1, 2)
-        g.addWidget(self.female, 1, 3)
         self.table = QtWidgets.QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels([tr("Postava"), tr("Pohlaví"), tr("Replik"), tr("Hlas")])
         self.table.verticalHeader().setVisible(False)
@@ -226,13 +229,13 @@ class AudiobookDialog(QtWidgets.QDialog):
         hh.setSectionResizeMode(1, QtWidgets.QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(2, QtWidgets.QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(3, QtWidgets.QHeaderView.Fixed)
-        self.table.setColumnWidth(3, 190)
+        self.table.setColumnWidth(3, 160)
         self.table.setMinimumHeight(140)
-        g.addWidget(self.table, 2, 0, 1, 4)
-        row = QtWidgets.QHBoxLayout()
-        b_find = QtWidgets.QPushButton(tr("🔍 Najít postavy"))
-        b_find.setToolTip(tr("Najde postavy v textu podle uvozovacích vět (zdarma, bez internetu)"))
-        b_find.clicked.connect(self.find_cast)
+        g.addWidget(self.table, 1, 0, 1, 4)
+        g.setRowStretch(1, 1)
+        self.b_find = QtWidgets.QPushButton(tr("🔍 Najít postavy"))
+        self.b_find.setToolTip(tr("Najde postavy v textu podle uvozovacích vět (zdarma, bez internetu)"))
+        self.b_find.clicked.connect(self.find_cast)
         self.b_ai = QtWidgets.QPushButton(tr("🤖 Určit mluvčí pomocí AI"))
         self.b_ai.setToolTip(tr("AI projde zvolené kapitoly a ke každé replice určí postavu – i tam, kde chybí "
                                 "„řekl“. Výsledek se uloží do knihy."))
@@ -244,12 +247,11 @@ class AudiobookDialog(QtWidgets.QDialog):
         self.b_cast_sample = QtWidgets.QPushButton(tr("▶ Ukázka s postavami"))
         self.b_cast_sample.setToolTip(tr("Přečte první rozhovor ve zvolených kapitolách všemi hlasy"))
         self.b_cast_sample.clicked.connect(self.play_cast_sample)
-        for w in (b_find, self.b_ai, self.ai_service, self.b_cast_sample):
-            row.addWidget(w)
-        row.addStretch(1)
-        g.addLayout(row, 3, 0, 1, 4)
+        self.b_cast_sample2 = QtWidgets.QPushButton(self.b_cast_sample.text())
+        self.b_cast_sample2.setToolTip(self.b_cast_sample.toolTip())
+        self.b_cast_sample2.clicked.connect(self.play_cast_sample)
         self.cast_info = label("", "Hint")
-        g.addWidget(self.cast_info, 4, 0, 1, 4)
+        g.addWidget(self.cast_info, 2, 0, 1, 4)
         self.fill_table()
         return box
 
@@ -313,6 +315,7 @@ class AudiobookDialog(QtWidgets.QDialog):
         self.cast["chars"] = cs.find_characters(self._chapter_list(), self.cast["chars"])
         self._cast_changed()
         self.fill_table()
+        self.append(tr("✓ Postavy nalezené ({}) a uložené v knize.").format(len(self.cast["chars"])))
 
     def _ai_complete(self):
         import app as core
@@ -371,6 +374,8 @@ class AudiobookDialog(QtWidgets.QDialog):
                 amap, new = cs.ai_attribute(chapters[i], cast_now, complete, self.append, self.cancel)
                 cast_now.update(new)
                 results[i] = amap
+                # hotová kapitola se hned uloží do knihy – po zastavení nebo chybě se nic neztratí
+                bridge().later(lambda i=i, amap=amap, new=dict(new): self._ai_chapter_done(chapters, i, amap, new))
                 bridge().later(lambda f=(k + 1) / len(todo): self.bar.setValue(int(f * 1000)))
             return results, cast_now
 
@@ -379,21 +384,30 @@ class AudiobookDialog(QtWidgets.QDialog):
             self.b_ai.setEnabled(True)
             self.b_start.setEnabled(True)
             self.b_close.setText(tr("Zavřít"))
+            n = self._ai_done_count
             if err:
-                self.log.appendPlainText("✗ " + str(err))
-            if res:
-                results, chars = res
-                for i, amap in results.items():
-                    self.cast["ai"][str(i)] = {"hash": cs.text_hash(chapters[i]), "map": amap}
-                for n, v in chars.items():
-                    self.cast["chars"].setdefault(n, v)
-                self.cast_box.setChecked(True)
-                self._cast_changed()
-                self.fill_table()
-                self.log.appendPlainText(tr("✓ Mluvčí určeni v {} kapitolách – zkontrolujte hlasy postav.").format(
-                    len(results)))
+                self.log.appendPlainText("✗ " + str(err) + (tr(" – mluvčí z {} hotových kapitol zůstali uložení v "
+                                                            "knize.").format(n) if n else ""))
+            elif res:
+                self.log.appendPlainText(tr("✓ Mluvčí určeni v {} kapitolách a uloženi v knize – zkontrolujte hlasy "
+                                            "postav.").format(n))
+
+        self._ai_done_count = 0
 
         run_bg(work, done, owner=self)
+
+    def _ai_chapter_done(self, chapters, i: int, amap: dict, new: dict):
+        """Mluvčí jedné kapitoly od AI: hned do knihy (sama se uloží), tabulka postav se obnoví."""
+        self.cast["ai"][str(i)] = {"hash": cs.text_hash(chapters[i]), "map": amap}
+        for n, v in new.items():
+            self.cast["chars"].setdefault(n, v)
+        self._ai_done_count = getattr(self, "_ai_done_count", 0) + 1
+        if not self.cast_box.isChecked():
+            self.cast_box.setChecked(True)  # uloží i zapnutí
+        else:
+            self._cast_changed()
+        self.fill_table()
+        self.append(tr("   ✓ kapitola {}: mluvčí uloženi").format(i + 1))
 
     def voice_set(self, cfg, force: bool = False):
         """(synth vypravěče, {klíč: synth} pro všechny použité hlasy, plán) – plán None = jeden hlas."""
@@ -431,7 +445,8 @@ class AudiobookDialog(QtWidgets.QDialog):
             return
         ci, paras = pick
         out = str(Path(tempfile.gettempdir()) / "prekladac-ukazka-postavy.wav")
-        self.b_cast_sample.setEnabled(False)
+        for b in (self.b_cast_sample, self.b_cast_sample2):
+            b.setEnabled(False)
 
         def work():
             params, pcm = ab.chapter_pcm("", paras, synth, 0, self.cancel, plan(ci, paras), voices)
@@ -442,7 +457,8 @@ class AudiobookDialog(QtWidgets.QDialog):
                 w.writeframes(pcm)
 
         def done(_res, err):
-            self.b_cast_sample.setEnabled(True)
+            for b in (self.b_cast_sample, self.b_cast_sample2):
+                b.setEnabled(True)
             if err:
                 QtWidgets.QMessageBox.warning(self, tr("Ukázka"), str(err))
                 return

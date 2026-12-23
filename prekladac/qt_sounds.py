@@ -69,7 +69,7 @@ class SoundBox(QtWidgets.QGroupBox):
         self.b_del = QtWidgets.QPushButton(tr("🗑 Odebrat"))
         self.b_del.clicked.connect(self.remove)
         self.b_listen = QtWidgets.QPushButton(tr("▶ Poslech"))
-        self.b_listen.setToolTip(tr("Přehraje vybraný zvuk z knihovny"))
+        self.b_listen.setToolTip(tr("Přehraje vybraný zvuk (déšť, hrom, kroky…) samostatně – otevře se v přehrávači"))
         self.b_listen.clicked.connect(self.listen)
         self.b_own = QtWidgets.QPushButton(tr("🎵 Vlastní zvuk…"))
         self.b_own.setToolTip(tr("Přidá do knihovny vlastní zvuk nebo hudbu (MP3, WAV, OGG, FLAC, M4A)"))
@@ -143,10 +143,28 @@ class SoundBox(QtWidgets.QGroupBox):
         if key:
             self.fill_library(key)
 
-    def listen(self):
+    def listen(self, ask: bool = True):
+        """▶ Poslech: vybraný zvuk (déšť, hrom…) samostatně v přehrávači. Vestavěné zvuky vyrobí FFmpeg –
+        když chybí, nabídne stažení (dřív tlačítko jen mlčelo)."""
         key = self.sound.currentData()
+        if not key:
+            return
         ff = film.ffmpeg_exe()
-        if not key or not ff:
+        if not ff:
+            if not ask or QtWidgets.QMessageBox.question(self, tr("Poslech zvuku"), tr(
+                    "Zvuky se vyrábějí programem FFmpeg – stáhnout ho teď (jednou, asi 100–150 MB)?")) \
+                    != QtWidgets.QMessageBox.Yes:
+                return
+            self.b_listen.setEnabled(False)
+
+            def got(ff2, err):
+                self.b_listen.setEnabled(True)
+                if err:
+                    QtWidgets.QMessageBox.warning(self, tr("Zvuk"), str(err))
+                else:
+                    self.listen(ask=False)
+
+            run_bg(lambda: film.download_ffmpeg(lambda m: None), got, owner=self)
             return
         self.b_listen.setEnabled(False)
 

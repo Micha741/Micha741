@@ -273,13 +273,54 @@ for _lang in CHIRP_LOCALES:  # Chirp 3 HD hned za Azure (přirozenější než W
 _cloud: dict = {}  # klíče z Nastavení (v paměti, na disk je ukládá program šifrovaně)
 
 
+# české názvy oblastí z portálu Azure → kód (portál je ukazuje i česky)
+AZURE_REGION_NAMES = {
+    "zapadnievropa": "westeurope", "severnievropa": "northeurope", "nemeckozapadnistred": "germanywestcentral",
+    "nemeckostredozapad": "germanywestcentral", "svedskostred": "swedencentral", "franciestred": "francecentral",
+    "svycarskosever": "switzerlandnorth", "polskostred": "polandcentral", "italiesever": "italynorth",
+    "norskovychod": "norwayeast", "velkabritaniejih": "uksouth", "spojenekralovstvijih": "uksouth",
+    "vychodusa": "eastus", "vychodusa2": "eastus2", "zapadusa": "westus", "zapadusa2": "westus2",
+    "zapadusa3": "westus3", "stredusa": "centralus",
+}
+AZURE_REGION_HELP = ("Kód oblasti najdete na portal.azure.com → váš prostředek Speech → Klíče a koncový bod → "
+                     "Umístění/oblast (např. westeurope) a vložte ho do ⚙ Nastavení → Služby a klíče → Hlasy "
+                     "Microsoft Azure → Umístění/oblast.")
+
+
+def azure_region(text: str) -> tuple[str, str]:
+    """Pole „Umístění/oblast“ → (kód oblasti, problém). Zvládne i „West Europe“, český název z portálu
+    a vloženou celou adresu (https://westeurope.api.cognitive.microsoft.com/). Problém = srozumitelná hláška."""
+    import re
+    import unicodedata
+    import urllib.parse
+
+    raw = (text or "").strip().strip('"\'')
+    if not raw:
+        return "", "Hlas Azure: chybí oblast (Umístění/oblast). " + AZURE_REGION_HELP
+    if "://" in raw or "." in raw:
+        host = urllib.parse.urlsplit(raw if "://" in raw else "https://" + raw).hostname or ""
+        first = host.split(".")[0]
+        if host.endswith(("microsoft.com", "azure.com")) and re.fullmatch(r"[a-z]+[0-9]?", first) \
+                and not host.endswith("cognitiveservices.azure.com"):
+            return first, ""
+        return "", (f"Hlas Azure: v poli oblasti je adresa „{raw[:80]}“, z ní oblast nepoznám – stačí jen kód "
+                    "oblasti. " + AZURE_REGION_HELP)
+    key = "".join(c for c in unicodedata.normalize("NFD", raw.casefold()) if not unicodedata.combining(c))
+    key = re.sub(r"[\s\-–—_()]+", "", key)
+    key = AZURE_REGION_NAMES.get(key, key)
+    if re.fullmatch(r"[a-z]{4,}[0-9]?", key):
+        return key, ""
+    return "", f"Hlas Azure: „{raw[:60]}“ není kód oblasti. " + AZURE_REGION_HELP
+
+
 def configure_cloud(engines: dict) -> None:
     """Klíče hlasů z nastavení programu (engines = cfg["engines"])."""
     az = engines.get("azure_speech") or {}
     gk = (engines.get("google_tts") or {}).get("api_key") or (engines.get("google_cloud") or {}).get("api_key") or ""
     _cloud.clear()
-    if az.get("api_key") and az.get("region"):
-        _cloud["azure"] = (az["api_key"].strip(), az["region"].strip().lower().replace(" ", ""))
+    if (az.get("api_key") or "").strip():  # i se špatnou oblastí – hlasy se ukážou a hláška řekne, co opravit
+        region, problem = azure_region(az.get("region") or "")
+        _cloud["azure"] = (az["api_key"].strip(), region, problem)
     if gk.strip():  # vlastní klíč, jinak klíč Google Cloud Translation (v projektu musí být zapnuté Text-to-Speech)
         _cloud["google"] = (gk.strip(),)
 
@@ -314,14 +355,23 @@ def cloud_synthesize(text: str, service: str, voice: str, rate: float, out: str)
                           ("Microsoft Azure" if service == "azure" else "Google Cloud"))
     pct = round((max(0.5, min(2.0, rate)) - 1) * 100)
     if service == "azure":
-        key, region = _cloud["azure"]
+        key, region, problem = _cloud["azure"]
+        if problem:
+            raise EngineError(problem)
         lang = voice[:5]
         ssml = (f"<speak version='1.0' xml:lang='{lang}'><voice name='{voice}'><prosody rate='{pct:+d}%'>"
                 f"{_escape(text)}</prosody></voice></speak>")
-        data = http_request(f"https://{region}.tts.speech.microsoft.com/cognitiveservices/v1",
-                            data=ssml.encode("utf-8"), method="POST", timeout=60, retries=3, service="Hlas Azure",
-                            headers={"Ocp-Apim-Subscription-Key": key, "Content-Type": "application/ssml+xml",
-                                     "X-Microsoft-OutputFormat": "riff-24khz-16bit-mono-pcm"})
+        host = f"{region}.tts.speech.microsoft.com"
+        try:
+            data = http_request(f"https://{host}/cognitiveservices/v1",
+                                data=ssml.encode("utf-8"), method="POST", timeout=60, retries=3, service="Hlas Azure",
+                                headers={"Ocp-Apim-Subscription-Key": key, "Content-Type": "application/ssml+xml",
+                                         "X-Microsoft-OutputFormat": "riff-24khz-16bit-mono-pcm"})
+        except EngineError as e:
+            if "getaddrinfo" in str(e) or "11001" in str(e) or "Name or service not known" in str(e):
+                raise EngineError(f"Hlas Azure: adresa {host} nejde najít – buď oblast „{region}“ neexistuje "
+                                  f"(překlep?), nebo teď nejde internet. " + AZURE_REGION_HELP) from e
+            raise
     else:
         (key,) = _cloud["google"]
         body = {"input": {"text": text}, "voice": {"languageCode": voice[:5], "name": voice},
