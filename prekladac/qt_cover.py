@@ -2,7 +2,9 @@
 Stejné okno používá okno knihy (Obálka), komiks, obrázkový film a hotová audiokniha (📝 Popis)."""
 from __future__ import annotations
 
+import io
 import threading
+from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -33,6 +35,15 @@ def confirm_downloads(parent, cfg: dict, engine: str) -> bool:
         ", ".join(need))) == QtWidgets.QMessageBox.Yes
 
 
+COPILOT_URL = "https://copilot.microsoft.com/"
+COPILOT = "copilot"  # kreslí Microsoft Copilot v prohlížeči, obrázek se přinese ze schránky nebo ze souboru
+
+
+def copilot_prompt(prompt: str) -> str:
+    return (prompt.strip() + "\n\nNakresli prosím tento obrázek jako obálku knihy na výšku (poměr 2:3), "
+            "bez jakéhokoli textu a písmen.")
+
+
 class CoverAIDialog(QtWidgets.QDialog):
     """Výsledek po ✔ Použít je v self.result (JPEG 2:3)."""
 
@@ -60,7 +71,13 @@ class CoverAIDialog(QtWidgets.QDialog):
         for key, (text, tip) in iai.ENGINES.items():
             self.engine.addItem(tr(text), key)
             self.engine.setItemData(self.engine.count() - 1, tr(tip), QtCore.Qt.ToolTipRole)
-        self.engine.setCurrentIndex(max(0, self.engine.findData(cfg.get("draw_engine", "sd-gpu"))))
+        self.engine.addItem(tr("Microsoft Copilot – v prohlížeči (zdarma s účtem Microsoft)"), COPILOT)
+        self.engine.setItemData(self.engine.count() - 1, tr(
+            "Program zkopíruje popis obálky a otevře Copilot. Tam popis vložte (Ctrl+V), obrázek zkopírujte nebo "
+            "stáhněte a vraťte se sem: 📋 Vložit ze schránky nebo 📂 Ze souboru…"), QtCore.Qt.ToolTipRole)
+        sel = cfg.get("cover_engine") or cfg.get("draw_engine", "sd-gpu")
+        self.engine.setCurrentIndex(max(0, self.engine.findData(sel)))
+        self.engine.currentIndexChanged.connect(self._engine_changed)
         form.addRow(tr("Kreslí:"), self.engine)
         self.style = QtWidgets.QComboBox()
         self.style.setEditable(True)
@@ -98,7 +115,13 @@ class CoverAIDialog(QtWidgets.QDialog):
         self.b_use.clicked.connect(self.accept)
         b_cancel = QtWidgets.QPushButton(tr("Zrušit"))
         b_cancel.clicked.connect(self.reject)
-        for b in (self.b_draw, self.b_stop):
+        self.b_paste = QtWidgets.QPushButton(tr("📋 Vložit ze schránky"))
+        self.b_paste.setToolTip(tr("Obrázek zkopírovaný v Copilotu nebo jinde (pravé tlačítko → Kopírovat obrázek)."))
+        self.b_paste.clicked.connect(self.paste_image)
+        self.b_file = QtWidgets.QPushButton(tr("📂 Ze souboru…"))
+        self.b_file.setToolTip(tr("Stažený obrázek (třeba ze složky Stažené soubory)."))
+        self.b_file.clicked.connect(self.load_image)
+        for b in (self.b_draw, self.b_stop, self.b_paste, self.b_file):
             row.addWidget(b)
         row.addStretch(1)
         row.addWidget(self.b_use)
@@ -110,6 +133,60 @@ class CoverAIDialog(QtWidgets.QDialog):
         self.preview.setMinimumSize(240, 360)
         self.preview.setObjectName("CoverThumb")
         lay.addWidget(self.preview, 2)
+        self._engine_changed()
+
+    def _engine_changed(self, *_):
+        cop = self.engine.currentData() == COPILOT
+        if not self.raw:
+            self.b_draw.setText(tr("🌐 Otevřít Copilot") if cop else tr("🎨 Nakreslit"))
+        self.b_draw.setToolTip(tr("Zkopíruje popis do schránky a otevře Copilot v prohlížeči.") if cop else "")
+
+    def open_copilot(self):
+        QtWidgets.QApplication.clipboard().setText(copilot_prompt(self.prompt.toPlainText()))
+        QtGui.QDesktopServices.openUrl(QtCore.QUrl(COPILOT_URL))
+        self.cfg["cover_engine"] = COPILOT
+        self.log.appendPlainText(tr(
+            "🌐 Popis obálky je ve schránce a Copilot se otevírá v prohlížeči. Přihlaste se účtem Microsoft, "
+            "vložte popis (Ctrl+V) a odešlete. Hotový obrázek zkopírujte (pravé tlačítko → Kopírovat obrázek) "
+            "a klikněte na 📋 Vložit ze schránky – nebo ho stáhněte a použijte 📂 Ze souboru…"))
+
+    def set_image(self, data: bytes, source: str) -> bool:
+        try:
+            from PIL import Image
+
+            with Image.open(io.BytesIO(data)) as im:
+                im.verify()
+        except Exception:  # noqa: BLE001
+            self.log.appendPlainText(tr("✗ {} není obrázek, který umím načíst.").format(source))
+            return False
+        self.raw = data
+        self._compose()
+        self.log.appendPlainText(tr("✓ Obrázek načten ({}) – oříznu ho na obálku na výšku a napíšu název. "
+                                    "Můžete ho použít.").format(source))
+        return True
+
+    def paste_image(self):
+        img = QtWidgets.QApplication.clipboard().image()
+        if img.isNull():
+            self.log.appendPlainText(tr("✗ Ve schránce není obrázek. V Copilotu klikněte na obrázek pravým "
+                                        "tlačítkem → Kopírovat obrázek a zkuste to znovu."))
+            return
+        buf = QtCore.QBuffer()
+        buf.open(QtCore.QIODevice.WriteOnly)
+        img.save(buf, "PNG")
+        self.set_image(bytes(buf.data()), tr("ze schránky"))
+
+    def load_image(self):
+        start = str(Path.home() / "Downloads")
+        fn, _ = QtWidgets.QFileDialog.getOpenFileName(self, tr("Obrázek obálky"), start,
+                                                      tr("Obrázky (*.png *.jpg *.jpeg *.webp *.bmp)"))
+        if fn:
+            try:
+                data = Path(fn).read_bytes()
+            except OSError as e:
+                self.log.appendPlainText("✗ " + str(e))
+                return
+            self.set_image(data, Path(fn).name)
 
     def _style_changed(self, style: str):
         """Popis, který uživatel neupravil, se přepíše podle stylu."""
@@ -127,9 +204,13 @@ class CoverAIDialog(QtWidgets.QDialog):
         if self.busy:
             return
         engine, prompt = self.engine.currentData(), self.prompt.toPlainText().strip()
+        if engine == COPILOT:
+            if prompt:
+                self.open_copilot()
+            return
         if not prompt or not confirm_downloads(self, self.cfg, engine):
             return
-        self.cfg["draw_engine"] = engine
+        self.cfg["draw_engine"] = self.cfg["cover_engine"] = engine
         self.busy = True
         self.cancel.clear()
         self.b_draw.setEnabled(False)
