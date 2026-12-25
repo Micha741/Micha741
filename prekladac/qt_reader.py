@@ -224,11 +224,20 @@ def build_reader_doc(project: dict, prefs: dict) -> tuple[QtGui.QTextDocument, l
             else:
                 frags.append((frag.position(), frag.length(), frag.charFormat()))
         b = b.next()
+    fg = QtGui.QColor(THEMES.get(prefs.get("theme"), THEMES["sepia"])[2])
     for pos, ln, cf in frags:
-        if cf.hasProperty(QtGui.QTextFormat.FontPointSize) and cf.fontPointSize() > 0:
+        px = cf.intProperty(QtGui.QTextFormat.FontPixelSize) if cf.hasProperty(QtGui.QTextFormat.FontPixelSize) else 0
+        if px > 0:  # kniha z EPUB/webu má písmo v pixelech – i to se musí měnit s velikostí ve čtečce
+            cf.clearProperty(QtGui.QTextFormat.FontPixelSize)
+            cf.setFontPointSize(px * 0.75 * ratio)
+        elif cf.hasProperty(QtGui.QTextFormat.FontPointSize) and cf.fontPointSize() > 0:
             cf.setFontPointSize(cf.fontPointSize() * ratio)
         cf.setFontFamilies([family])
-        cf.clearForeground()
+        # barvu textu určuje motiv – napevno, aby text nikdy nesplynul s pozadím (bílé písmo z importu,
+        # průhledná barva, pozadí odstavců…)
+        cf.setForeground(fg)
+        cf.clearBackground()
+        cf.clearProperty(QtGui.QTextFormat.TextOutline)
         fc = QtGui.QTextCursor(doc)
         fc.setPosition(pos)
         fc.setPosition(pos + ln, QtGui.QTextCursor.KeepAnchor)
@@ -1033,9 +1042,7 @@ class Reader(QtWidgets.QWidget):
         self.prefs[key] = value
         self.app_cfg.setdefault("reader", {})[key] = value
         self._save_cfg()
-        if key in ("theme",):
-            self.view.refresh()
-        elif key in ("turn", "tts_rate", "tts_voice"):
+        if key in ("turn", "tts_rate", "tts_voice"):
             pass
         elif key == "spread":
             self.view.relayout()

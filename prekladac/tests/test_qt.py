@@ -4201,3 +4201,22 @@ def test_editor_cover_menu_ai_cover(qapp, tmp_path, monkeypatch):
     dlg.deleteLater()
     ed.dirty = False
     ed.close()
+
+
+def test_reader_scales_pixel_fonts_and_forces_theme_color(qapp):
+    from qt_reader import THEMES, build_reader_doc
+
+    para = "Kde jsi byla? zeptala se Emma tiše. " * 10
+    html = f'<p><span style="font-size:16px; color:#f5ecd9; background-color:#f5ecd9">{para}</span></p>'
+    proj = {"outline": json.loads(json.dumps(OUTLINE)), "chapters": [{"text": "x", "html": html}]}
+    sizes = []
+    for size in (9, 20):
+        doc, _ = build_reader_doc(proj, {"size": size, "theme": "sepia"})
+        b = doc.begin()
+        while b.isValid() and "Emma" not in b.text():
+            b = b.next()
+        cf = b.begin().fragment().charFormat()
+        sizes.append(cf.fontPointSize())
+        assert cf.foreground().color() == QtGui.QColor(THEMES["sepia"][2])  # text nesplyne s pozadím
+        assert cf.background().style() == QtCore.Qt.NoBrush
+    assert sizes[1] > sizes[0] > 0                       # písmo v pixelech se mění s velikostí ve čtečce

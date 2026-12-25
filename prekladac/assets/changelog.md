@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- 📖 Čtečka: změna písma a velikosti teď funguje i u knih s písmem v pixelech (typicky importované z EPUB nebo z webu). Barvu textu určuje vždy motiv (Den, Sépie, Noc), takže text nesplyne s pozadím ani u bílého nebo průhledného písma a podbarvení z importu.
 - 🎨 Navrhnout obálku AI: AI nakreslí obrázek obálky podle knihy (o čem je, prostředí, zvolený styl) a program na něj napíše název a autora – písmo s háčky a čárkami je tak vždy správně. Kreslí Stable Diffusion v počítači (zdarma) nebo Gemini. V okně knihy pod tlačítkem Obálka… (vedle „Vložit obrázek…“), v komiksu a obrázkovém filmu tlačítko 🎨 Obálka AI… (obálka se uloží do knihy) a u hotové audioknihy v kartě 📝 Popis.
 - 🧭 Okno Souvislost a děj jde roztáhnout na celou obrazovku i minimalizovat.
 
