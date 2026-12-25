@@ -73,6 +73,12 @@
 # Historie verzí
 
 **Nová verze**
+- 📖 Čtečka – skutečná příčina prázdných stránek: Qt sází knihu postupně a úprava obrázků (obálky) na velikost stránky uprostřed sazby nechala část odstavců nevysázenou. Podle písma a velikosti pak některá stránka zůstala prázdná – i s nadpisem kapitoly – a přepnutí písma chybu jen „přestěhovalo“. Kniha se teď po každé změně vysází celá; ověřeno u obou písem a všech velikostí 9–32.
+- 📖 Čtečka: některé kapitoly zůstávaly prázdné, dokud se nepřepnulo písmo (patkové / bezpatkové). Kniha se poprvé sestavovala ještě před zobrazením čtečky – teď se po prvním zobrazení a po přesunu okna na jiný monitor sestaví znovu sama.
+- 🎙 Trénink vlastního hlasu (v počítači i v Google Colab): instalace končila chybou „IndexError: list index out of range“ u „Sestavuji součásti…“. Piper 1.9 přesunul kód do jiné složky (piper_tts), trénink proto teď používá ověřenou verzi Piper 1.8.0. Už stažený novější Piper se při dalším spuštění sám přepne.
+- ⬇ LibreTranslate se spustí sám: když je zvolený jako překladač, program nainstalovaný server rozběhne na pozadí hned po zapnutí (i po přepnutí překladače), takže je připravený, než začnete překládat. Když se spouští až při překladu, průběh („▶ LibreTranslate neběží – spouštím ho…“, „✓ LibreTranslate běží“) je vidět v záznamu – dřív to vypadalo, že se nic neděje.
+
+**1.0.316 (25. 12. 2026)**
 - 🩺 Čtečka → Vzhled → Kontrola zobrazení: když se některá kapitola zobrazuje prázdná, zpráva o formátování kapitol a o prázdných stránkách se zkopíruje do schránky (jen čísla a nastavení, bez textu knihy) a jde poslat vývojáři.
 - 📖 Čtečka: kapitoly s velkým odsazením odstavců nebo s řádky bez zalamování (vložený text z webu či Wordu, opakované Zvětšit odsazení) se zobrazovaly jako prázdné stránky – text utekl za okraj užší stránky čtečky. Odsazení se teď ve čtečce omezí a řádky se zalomí (v knize se nic nemění).
 - 📖 Čtečka: změna písma a velikosti teď funguje i u knih s písmem v pixelech (typicky importované z EPUB nebo z webu). Barvu textu určuje vždy motiv (Den, Sépie, Noc), takže text nesplyne s pozadím ani u bílého nebo průhledného písma a podbarvení z importu.

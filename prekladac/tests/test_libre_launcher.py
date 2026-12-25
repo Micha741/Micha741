@@ -223,3 +223,30 @@ def test_new_languages_restart_our_server(clean, monkeypatch):
     assert ll.restart("http://localhost:5000")
     assert calls == ["stop", True]
     assert all(c in ll.LANGUAGES for c in ("en", "cs", "sk", "de", "uk"))
+
+
+def test_prestart_starts_installed_server_only(monkeypatch, tmp_path):
+    started = []
+    monkeypatch.setattr(ll, "ensure_running", lambda url, *a, **k: started.append(url) or True)
+    monkeypatch.setattr(ll, "find_exe", lambda *a, **k: None)
+    assert not ll.prestart({"url": "http://localhost:5000"}) and not started   # nenainstalovaný: nic
+    monkeypatch.setattr(ll, "find_exe", lambda *a, **k: tmp_path / "libretranslate.exe")
+    assert not ll.prestart({"url": "http://localhost:5000", "autostart": "off"}) and not started
+    assert not ll.prestart({"url": "https://libretranslate.com"}) and not started  # cizí server
+    assert ll.prestart({"url": "http://localhost:5000"}) and started == ["http://localhost:5000"]
+
+
+def test_engine_starts_server_with_log_once(monkeypatch):
+    import threading
+
+    import free_engines as fe
+
+    calls = []
+    monkeypatch.setattr(ll, "ensure_running", lambda url, log=None, cancel=None, force=False: calls.append(log) or True)
+    monkeypatch.setattr(fe, "http_json", lambda *a, **k: {"translatedText": ["Ahoj"]})
+    eng = fe.LibreTranslateEngine("čeština", "http://localhost:5000")
+    tr = fe.EngineTranslator(eng, log=print, cancel_event=threading.Event())
+    assert eng.on_log is print and eng.cancel_event is tr.cancel_event
+    eng.translate_batch(["Hello"], False, "")
+    eng.translate_batch(["Hello"], False, "")
+    assert calls == [print]                      # spustí se jednou a s výpisem do záznamu
