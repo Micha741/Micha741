@@ -909,3 +909,17 @@ def test_engine_translator_falls_back_when_rate_limited(tmp_path):
     tr2 = fe.EngineTranslator(Limited("cs"), logs.append)                       # bez náhrady → chyba jako dřív
     with pytest.raises(fe.RateLimited):
         tr2.translate_segments(["ahoj"], False)
+
+
+def test_openai_compat_cleans_pasted_key_and_rejects_placeholder():
+    """Klíč vložený i s „export OPENROUTER_API_KEY=“ z ukázky na webu → samotný klíč a adresa OpenRouteru."""
+    import pytest as _pt
+    from free_engines import OpenAICompatEngine
+
+    for raw in ('export OPENROUTER_API_KEY=sk-or-v1-abc', 'OPENROUTER_API_KEY="sk-or-v1-abc"',
+                '$env:OPENROUTER_API_KEY = "sk-or-v1-abc";', 'Bearer sk-or-v1-abc', ' sk-or-v1-abc '):
+        e = OpenAICompatEngine("cs", "", raw, "google/gemma-4-26b-a4b-it:free")
+        assert e.key == "sk-or-v1-abc" and e.url == "https://openrouter.ai/api/v1", raw
+    for raw in ("export OPENROUTER_API_KEY=sk-or-v1-...", "<OPENROUTER_API_KEY>"):
+        with _pt.raises(EngineError, match="ukázka"):
+            OpenAICompatEngine("cs", "", raw, "m")
