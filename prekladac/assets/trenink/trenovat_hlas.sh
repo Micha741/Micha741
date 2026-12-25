@@ -145,6 +145,23 @@ n = re.sub(r'\n[ \t]*ModelCheckpoint\(\s*monitor="val_mos",.*?\n[ \t]*\),', '', 
 if n != s:
     open(p, 'w', encoding='utf-8').write(n)
     print('✓ Oprava Piper: kontrolní bod podle val_mos vypnut')
+# PyTorch 2.16 odstranil torch.jit.script (AttributeError při startu tréninku). Piper ho má jen jako zrychlení
+# jedné funkce – bez něj trénuje stejně.
+p = sys.argv[1] + '/src/piper/train/vits/commons.py'
+s = open(p, encoding='utf-8').read()
+n = re.sub(r'^@torch\.jit\.script[ \t]*\n', '', s, flags=re.M)
+if n != s:
+    open(p, 'w', encoding='utf-8').write(n)
+    print('✓ Oprava Piper: torch.jit.script vypuštěn (nový PyTorch ho nemá)')
+# Nový PyTorch (od 2.9) ukládá ONNX přes torch.export a s modelem Piper spadne (assert v rational_quadratic_spline);
+# osvědčená cesta přes TorchScript v něm pořád je – vyzkoušeno s PyTorch 2.16.
+p = sys.argv[1] + '/src/piper/train/export_onnx.py'
+s = open(p, encoding='utf-8').read()
+if 'dynamo=' not in s:
+    n = s.replace('opset_version=OPSET_VERSION,', 'opset_version=OPSET_VERSION,\n        dynamo=False,', 1)
+    if n != s:
+        open(p, 'w', encoding='utf-8').write(n)
+        print('✓ Oprava Piper: export hlasu osvědčenou cestou')
 PY
 MOS=()
 grep -q "mos_metric" "$REPO/src/piper/train/vits/lightning.py" && MOS=(--model.mos_metric none)  # bez stahování UTMOS

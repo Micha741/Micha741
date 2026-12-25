@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🎙 Trénink vlastního hlasu (v počítači i v Google Colab): s novým PyTorch 2.16 trénink hned spadl s chybou „module 'torch.jit' has no attribute 'script'“. Skript teď Piper sám opraví. Hotový hlas se navíc ukládá osvědčenou cestou, protože nový způsob exportu z PyTorch s Piperem padal. Vyzkoušeno s PyTorch 2.16. PyTorch není potřeba stahovat znovu.
 
 **1.0.325 (25. 12. 2026)**
 - 🔑 OpenAI-kompatibilní služby (OpenRouter, Groq…): klíč vložený i s okolím z ukázky na webu („export OPENROUTER_API_KEY=sk-or-…“, uvozovky, „Bearer“) si program očistí a podle klíče sám použije adresu OpenRouteru. Hláška 401 „Incorrect API key provided: export O…“ tak zmizí. Když je v poli jen ukázka („sk-or-v1-...“), program to řekne česky.
