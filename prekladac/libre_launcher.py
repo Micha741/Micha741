@@ -315,6 +315,18 @@ def is_up(url: str, timeout: float = 2) -> bool:
         return False
 
 
+def server_temp_dir() -> Path:
+    """Vlastní dočasná složka serveru, i s jeho pracovní složkou „libretranslate-files-translate“ předem: LibreTranslate
+    ji jinak zakládá sám (isdir → mkdir) a při souběhu dvou spuštění nebo v C:\\Windows\\TEMP, do které běžný
+    účet nevidí, padal na „FileExistsError: [WinError 183]“."""
+    p = app_dir() / "libretranslate-tmp"
+    try:
+        (p / "libretranslate-files-translate").mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+    return p
+
+
 def log_path() -> Path:
     return app_dir() / LOG_NAME
 
@@ -367,7 +379,9 @@ def ensure_running(url: str, log=None, cancel: threading.Event | None = None, fo
                 _log_file = open(lp, "ab")
                 start = _log_file.tell()
                 _started_langs = langs()
-                env = _clean_env({"PYTHONIOENCODING": "utf-8"})
+                # vlastní dočasná složka s předem založenou pracovní složkou (viz server_temp_dir – WinError 183)
+                tmp = server_temp_dir()
+                env = _clean_env({"PYTHONIOENCODING": "utf-8", "TEMP": str(tmp), "TMP": str(tmp), "TMPDIR": str(tmp)})
                 _proc = subprocess.Popen([str(exe), "--host", "127.0.0.1", "--port", str(port),
                                           "--load-only", langs()], env=env, stdin=subprocess.DEVNULL,
                                          stdout=_log_file, stderr=subprocess.STDOUT, creationflags=_NO_WINDOW)

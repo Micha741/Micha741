@@ -73,6 +73,10 @@
 # Historie verzí
 
 **Nová verze**
+- 🎨 Navrhnout obálku AI: nová volba **Microsoft Copilot** (zdarma s účtem Microsoft). Program zkopíruje popis obálky do schránky a otevře Copilot v prohlížeči; hotový obrázek vrátíte tlačítkem 📋 Vložit ze schránky nebo 📂 Ze souboru… (jde i s obrázkem odjinud). Program ho ořízne na výšku a napíše na něj název a autora. Volba se pamatuje.
+- ⬇ LibreTranslate se hned ukončil s „FileExistsError: [WinError 183] … libretranslate-files-translate“ (třeba po přidání jazyka). Server si pracovní složku zakládal sám v dočasné složce Windows a padal při souběhu s jiným spuštěním LibreTranslate, nebo když do C:\Windows\TEMP účet neviděl. Má teď vlastní dočasnou složku %APPDATA%\Prekladac\libretranslate-tmp a pracovní složku mu program založí předem.
+
+**1.0.321 (25. 12. 2026)**
 - 📖 Čtečka – skutečná příčina prázdných stránek: Qt sází knihu postupně a úprava obrázků (obálky) na velikost stránky uprostřed sazby nechala část odstavců nevysázenou. Podle písma a velikosti pak některá stránka zůstala prázdná – i s nadpisem kapitoly – a přepnutí písma chybu jen „přestěhovalo“. Kniha se teď po každé změně vysází celá; ověřeno u obou písem a všech velikostí 9–32.
 - 📖 Čtečka: některé kapitoly zůstávaly prázdné, dokud se nepřepnulo písmo (patkové / bezpatkové). Kniha se poprvé sestavovala ještě před zobrazením čtečky – teď se po prvním zobrazení a po přesunu okna na jiný monitor sestaví znovu sama.
 - 🎙 Trénink vlastního hlasu (v počítači i v Google Colab): instalace končila chybou „IndexError: list index out of range“ u „Sestavuji součásti…“. Piper 1.9 přesunul kód do jiné složky (piper_tts), trénink proto teď používá ověřenou verzi Piper 1.8.0. Už stažený novější Piper se při dalším spuštění sám přepne.

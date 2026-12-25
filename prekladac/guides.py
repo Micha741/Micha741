@@ -160,6 +160,11 @@ NEJDŘÍV: zvládne to váš počítač?
   „Failed to create Python minor version link directory … os error 448“ (verze 1.0.308)
     → Chyba nástroje uv: Windows nedovolí projít přípojným bodem (junction), který uv vytváří.
       Od další verze program uv nepoužívá – stačí aktualizovat a kliknout na tlačítko znovu.
+  „LibreTranslate se hned ukončil: … FileExistsError: [WinError 183] … libretranslate-files-translate“
+    → Server si při startu zakládá pracovní složku v dočasné složce Windows a spadl, když ji zrovna
+      zakládalo i jiné spuštění LibreTranslate (třeba ručně spuštěné mimo program), nebo když do
+      C:\\Windows\\TEMP váš účet nevidí. Od další verze (po 1.0.321) má server vlastní dočasnou složku
+      %APPDATA%\\Prekladac\\libretranslate-tmp s pracovní složkou založenou předem – stačí aktualizovat.
   „Instalace LibreTranslate skončila chybou“ (v hlášce je poslední výpis pipu)
     → „metadata-generation-failed“, „wheel“ nebo „Microsoft Visual C++“ (třeba u numpy) znamená,
       že Python je na některý balíček moc nový. Program to pozná a sám to zkusí znovu s vlastním

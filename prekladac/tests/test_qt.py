@@ -4321,3 +4321,44 @@ def test_reader_lays_out_every_paragraph_for_any_font(qapp, tmp_path):
     r.close()
     ed.dirty = False
     ed.close()
+
+
+def test_cover_dialog_copilot_clipboard_and_file(qapp, tmp_path, monkeypatch):
+    """Copilot: popis do schránky + otevřít prohlížeč; obrázek zpět ze schránky nebo ze souboru → obálka."""
+    import qt_cover
+
+    opened = []
+    monkeypatch.setattr(QtGui.QDesktopServices, "openUrl", lambda url: opened.append(url.toString()))
+    cfg = {}
+    dlg = qt_cover.CoverAIDialog({"outline": json.loads(json.dumps(OUTLINE)), "author": "Jan Novák"}, cfg)
+    dlg.engine.setCurrentIndex(dlg.engine.findData(qt_cover.COPILOT))
+    assert dlg.b_draw.text() == "🌐 Otevřít Copilot"
+    dlg.draw()
+    assert opened == [qt_cover.COPILOT_URL] and cfg["cover_engine"] == qt_cover.COPILOT
+    clip = QtWidgets.QApplication.clipboard().text()
+    assert "Strážce majáku" in clip and "2:3" in clip and "bez jakéhokoli textu" in clip
+    dlg.paste_image()  # ve schránce je text, ne obrázek
+    assert not dlg.b_use.isEnabled() and "Ve schránce není obrázek" in dlg.log.toPlainText()
+    img = QtGui.QImage(512, 512, QtGui.QImage.Format_RGB32)
+    img.fill(QtGui.QColor("#335577"))
+    QtWidgets.QApplication.clipboard().setImage(img)
+    dlg.paste_image()
+    assert dlg.b_use.isEnabled() and dlg.result
+    from PIL import Image
+    import io as _io
+    assert Image.open(_io.BytesIO(dlg.result)).size == (1200, 1800)
+    bad = tmp_path / "x.png"
+    bad.write_bytes(b"neni obrazek")
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getOpenFileName", lambda *a, **k: (str(bad), ""))
+    first = dlg.result
+    dlg.load_image()
+    assert dlg.result == first and "není obrázek" in dlg.log.toPlainText()
+    good = tmp_path / "y.png"
+    good.write_bytes(_png())
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getOpenFileName", lambda *a, **k: (str(good), ""))
+    dlg.load_image()
+    assert dlg.result != first
+    dlg2 = qt_cover.CoverAIDialog({}, cfg)  # volba se pamatuje
+    assert dlg2.engine.currentData() == qt_cover.COPILOT
+    dlg.deleteLater()
+    dlg2.deleteLater()

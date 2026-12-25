@@ -141,13 +141,14 @@ def test_ensure_running_starts_hidden_server_and_stop(clean, monkeypatch):
     exe = clean / "libretranslate"
     exe.write_text("")
     monkeypatch.setattr(ll, "find_exe", lambda search_python=True: exe)
-    started = []
+    started, envs = [], []
 
     class P:
         pid = 1
 
         def __init__(self, cmd, **kw):
             started.append(cmd)
+            envs.append(kw.get("env") or {})
             self.alive = True
 
         def poll(self):
@@ -171,6 +172,9 @@ def test_ensure_running_starts_hidden_server_and_stop(clean, monkeypatch):
     assert ll.ensure_running("http://localhost:5001", msgs.append)
     assert started[0][1:] == ["--host", "127.0.0.1", "--port", "5001", "--load-only", "en,cs,de"]
     assert ll.started_by_us() and "✓ LibreTranslate běží" in msgs[-1]
+    tmp = ll.app_dir() / "libretranslate-tmp"  # vlastní dočasná složka (ne sdílená C:\Windows\TEMP)
+    assert envs[0]["TEMP"] == envs[0]["TMP"] == str(tmp)
+    assert (tmp / "libretranslate-files-translate").is_dir()  # založená předem – server ji nezakládá (WinError 183)
     proc = ll._proc
     ll.stop()
     assert not proc.alive and not ll.started_by_us()
