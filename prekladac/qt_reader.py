@@ -1048,6 +1048,23 @@ class Reader(QtWidgets.QWidget):
         if self.fullscreen:
             QtCore.QTimer.singleShot(0, self._place_exit)
 
+    def showEvent(self, e):
+        """Kniha se poprvé sestaví ještě před zobrazením (jiná velikost a obrazovka). Ve Windows pak některé
+        kapitoly zůstaly prázdné, dokud se kniha nesestavila znovu (třeba změnou písma) – proto se po prvním
+        zobrazení a po přesunu okna na jinou obrazovku sestaví znovu sama."""
+        super().showEvent(e)
+        handle = self.window().windowHandle()
+        if handle is not None and getattr(self, "_screen_watch", None) is not handle:
+            self._screen_watch = handle
+            handle.screenChanged.connect(lambda *_: QtCore.QTimer.singleShot(0, self, self._rebuild_shown))
+        if not getattr(self, "_shown_once", False):
+            self._shown_once = True
+            QtCore.QTimer.singleShot(0, self, self._rebuild_shown)
+
+    def _rebuild_shown(self):
+        if self.isVisible() and self.view.doc is not None and not self.view.turning:
+            self.rebuild()
+
     def diagnosis(self) -> str:
         """🩺 Zpráva o formátování kapitol a o prázdných stránkách – bez textu knihy (jen čísla a nastavení)."""
         import collections

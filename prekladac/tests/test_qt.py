@@ -4259,3 +4259,24 @@ def test_reader_diagnosis_has_no_book_text(qapp, monkeypatch):
     assert QtWidgets.QApplication.clipboard().text() == rep
     r._diag_dialog.close()
     r.close()
+
+
+def test_reader_rebuilds_once_after_first_show(qapp, monkeypatch):
+    """Po prvním zobrazení se kniha sestaví znovu (jako změna písma) – kapitoly pak nezůstanou prázdné."""
+    from qt_reader import Reader
+
+    proj = {"outline": json.loads(json.dumps(OUTLINE)), "chapters": [{"text": "Bouře zuřila nad mořem. " * 50}]}
+    r = Reader(proj, {"reader": {}}, lambda: None)
+    calls = []
+    orig = r.rebuild
+    monkeypatch.setattr(r, "rebuild", lambda *a, **k: (calls.append(1), orig(*a, **k)))
+    r.resize(900, 700)
+    r.show()
+    for _ in range(5):
+        qapp.processEvents()
+    r.hide()
+    r.show()
+    for _ in range(5):
+        qapp.processEvents()
+    assert calls == [1]
+    r.close()
