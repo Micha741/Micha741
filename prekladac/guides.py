@@ -260,6 +260,13 @@ Všechny tyto služby mají stejné rozhraní; vyplníte jen Adresu API, API kl�
    použije správnou sám. U OpenRouteru má model tvar „výrobce/model“, např. deepseek/deepseek-chat.
 
 OpenRouter – jeden klíč na stovky modelů (DeepSeek, Llama, Gemma, Qwen, Mistral…):
+  NEJSNAZŠÍ: tlačítko 🔑 Přihlásit k OpenRouteru. Otevře se prohlížeč, přihlaste se a klikněte na
+  Authorize (Povolit). Program sám dostane klíč (uloží ho šifrovaně), vyplní Adresu API a nabídne
+  modely zdarma. Model můžete kdykoli změnit tlačítkem 📋 Modely zdarma…
+  „Porušení ZDR“ / „No endpoints found“ = účet OpenRouteru povoluje jen služby, které data neukládají;
+  modely zdarma to nesplňují → openrouter.ai → Settings → Privacy → povolte modely zdarma, které mohou
+  vstupy ukládat nebo na nich trénovat (text knihy pak poskytovatel modelu může uchovat).
+  Ručně:
   a) openrouter.ai → přihlásit → Keys → Create Key → klíč „sk-or-v1-…“ zkopírujte sem do API klíče.
   b) openrouter.ai/models → vlevo filtr „Prompt pricing“ nastavte na FREE → vyberte model
      (pro češtinu zkuste nejdřív DeepSeek, Gemma nebo Llama) → ikonou vedle názvu zkopírujte jeho ID.

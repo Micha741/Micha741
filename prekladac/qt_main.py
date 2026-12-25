@@ -2051,6 +2051,16 @@ class SettingsPage(QtWidgets.QWidget):
                 lb = QtWidgets.QPushButton("🔑 Přihlásit k Disku")
                 lb.clicked.connect(self.gdrive_login)
                 btns.addWidget(lb)
+            if name == "openai":  # OpenRouter: přihlášení v prohlížeči – klíč se nikam neopisuje
+                self.b_or_login = QtWidgets.QPushButton("🔑 Přihlásit k OpenRouteru")
+                self.b_or_login.setToolTip("Otevře OpenRouter v prohlížeči. Po přihlášení a povolení program sám "
+                                           "dostane klíč, vyplní adresu a nabídne modely zdarma.")
+                self.b_or_login.clicked.connect(lambda: self.openrouter_login())
+                btns.addWidget(self.b_or_login)
+                mb = QtWidgets.QPushButton("📋 Modely zdarma…")
+                mb.setToolTip("Seznam modelů zdarma na OpenRouteru (končí „:free“) – vybraný se nastaví jako Model.")
+                mb.clicked.connect(lambda _c=False, b=mb: self.openrouter_pick_model(b))
+                btns.addWidget(mb)
             if name == "libre":  # Python v počítači → LibreTranslate do složky programu, spustit
                 self.b_libre = QtWidgets.QPushButton("⬇ Nainstalovat a spustit")
                 self.b_libre.setToolTip("Najde Python v počítači, nainstaluje LibreTranslate do složky programu "
@@ -2127,6 +2137,68 @@ class SettingsPage(QtWidgets.QWidget):
     @staticmethod
     def _exec_menu(menu: QtWidgets.QMenu, pos):
         return menu.exec(pos)
+
+    def openrouter_login(self, open_browser=None):
+        """🔑 Přihlásit k OpenRouteru: prohlížeč → povolit → klíč se uloží šifrovaně, adresa API se vyplní."""
+        import openrouter_auth as ora
+
+        f = self.fields["openai"]
+        self.b_or_login.setEnabled(False)
+        self.b_or_login.setText("… čekám na přihlášení v prohlížeči")
+        self._or_cancel = threading.Event()
+
+        def done(key, err):
+            self.b_or_login.setEnabled(True)
+            self.b_or_login.setText("🔑 Přihlásit k OpenRouteru")
+            if err:
+                QtWidgets.QMessageBox.warning(self, "OpenRouter", str(err))
+                return
+            f["url"].setText(ora.API_URL)
+            f["api_key"].setText(key)
+            self.collect()
+            self.win.save_cfg()
+            if not f["model"].text().strip():
+                self.openrouter_pick_model(self.b_or_login)
+            else:
+                QtWidgets.QMessageBox.information(self, "OpenRouter", "Přihlášeno ✓ – klíč je uložený (šifrovaně) "
+                                                  "a adresa API vyplněná. Model zůstal: " + f["model"].text())
+
+        run_bg(lambda: ora.login(open_browser or webbrowser.open, self._or_cancel), done, owner=self)
+
+    def openrouter_pick_model(self, btn=None, models: list | None = None):
+        """📋 Modely zdarma…: nabídka modelů zdarma z OpenRouteru; vybraný se nastaví a uloží."""
+        import openrouter_auth as ora
+
+        if models is None:
+            try:
+                models = ora.free_models()
+            except Exception as e:  # noqa: BLE001
+                QtWidgets.QMessageBox.warning(self, "OpenRouter", f"Seznam modelů se nepodařilo načíst: {e}")
+                return None
+        if not models:
+            QtWidgets.QMessageBox.information(self, "OpenRouter", "OpenRouter teď nenabízí žádný model zdarma.")
+            return None
+        menu = QtWidgets.QMenu(self)
+        menu.setToolTipsVisible(True)
+        menu.addSection("Modely zdarma (velké modely nahoře – pro češtinu volte větší)")
+        for mid, text in models[:40]:
+            a = menu.addAction(text)
+            a.setData(mid)
+            a.setToolTip(mid)
+        anchor = btn or self.fields["openai"]["model"]
+        act = self._exec_menu(menu, anchor.mapToGlobal(anchor.rect().bottomLeft()))
+        if act is None or not act.data():
+            return None
+        f = self.fields["openai"]
+        f["model"].setText(act.data())
+        if not f["url"].text().strip() or "api.openai.com" in f["url"].text():
+            f["url"].setText(ora.API_URL)
+        self.collect()
+        self.win.save_cfg()
+        QtWidgets.QMessageBox.information(self, "OpenRouter", f"Model nastaven: {act.data()}\n\nKdyž OpenRouter "
+                                          "ohlásí „Porušení ZDR“ nebo chybu 404, povolte modely zdarma na openrouter.ai "
+                                          "→ Settings → Privacy (📘 Návod).")
+        return act.data()
 
     def ollama_pick_installed(self, model_edit: QtWidgets.QLineEdit, btn=None, models: list | None = None):
         """📋 Vybrat stažený…: nabídka modelů stažených v Ollamě; vybraný se nastaví a uloží."""
