@@ -168,8 +168,21 @@ grep -q "mos_metric" "$REPO/src/piper/train/vits/lightning.py" && MOS=(--model.m
 
 # ---------------------------------------------------------------- data: všechny ZIPy ve složce → jeden vstup
 VOICE=$(python3 - "$SLOZKA" "$HOME_T/data" <<'PY'
-import glob, hashlib, os, shutil, sys, zipfile
+import glob, hashlib, os, shutil, sys, wave, zipfile
 src, out = sys.argv[1], sys.argv[2]
+# Příliš dlouhá věta (odstavec, omylem spojené řádky) potřebuje v Piperu paměť grafiky rostoucí s druhou mocninou
+# délky – i jedna taková shodí trénink s „CUDA out of memory“ při jakékoli dávce. Piper se učí z vět do ~15 s.
+MAX_ZNAKU, MAX_SEKUND = 400, 25.0
+long_ones = []
+
+
+def seconds(path):
+    try:
+        with wave.open(path) as w:
+            return w.getnframes() / float(w.getframerate() or 1)
+    except Exception:  # noqa: BLE001 – nečitelný WAV posoudí Piper sám
+        return 0.0
+
 zips = sorted(glob.glob(src + '/*.zip'), key=os.path.getmtime)
 if not zips:
     sys.exit('Ve složce není žádný ZIP s nahrávkami – v Překladači ho vytvoří tlačítko Trénovat v tomto počítači.')
@@ -188,6 +201,10 @@ for k, z in enumerate(reversed(zips)):
             if not text or text.lower() in seen or not os.path.isfile(f'{base}/wavs/{wav}'):
                 continue
             seen.add(text.lower())
+            dur = seconds(f'{base}/wavs/{wav}')
+            if len(text) > MAX_ZNAKU or dur > MAX_SEKUND:
+                long_ones.append(f'   {wav}: {len(text)} znaků, {dur:.0f} s – „{text[:50]}…“')
+                continue
             new = f'{len(lines) + 1:05d}.wav'
             shutil.copy(f'{base}/wavs/{wav}', f'{out}/wavs/{new}')
             audio.update(open(f'{out}/wavs/{new}', 'rb').read())
@@ -199,6 +216,11 @@ open(out + '/metadata.csv', 'w', encoding='utf-8').write(body)
 open(out + '/otisk', 'w').write(hashlib.sha1(body.encode() + audio.digest()).hexdigest())
 open(out + '/otisk-stary', 'w').write(hashlib.sha1(body.encode()).hexdigest())  # dřívější otisk (jen text)
 voice = names[0] if names else 'muj_hlas'
+if long_ones:
+    print(f'⚠ Vynechávám {len(long_ones)} příliš dlouhých nahrávek (víc než {MAX_ZNAKU} znaků nebo {MAX_SEKUND:.0f} s) – '
+          'grafice by na ně nestačila paměť. V Nahrávacím studiu je rozdělte na kratší věty a nahrajte znovu:',
+          file=sys.stderr)
+    print('\n'.join(long_ones[:20]) + ('\n   …' if len(long_ones) > 20 else ''), file=sys.stderr)
 print(f'ZIPů: {len(zips)} · hlas: {voice} · vět: {len(lines)}', file=sys.stderr)
 print(voice)
 PY
@@ -321,6 +343,7 @@ if [[ -z "$DAVKA" ]]; then  # podle paměti grafiky: 8 GB → 8 (víc se nevejde
   if (( MEM >= 11000 )); then DAVKA=16; elif (( MEM >= 7500 )); then DAVKA=8; else DAVKA=6; fi
 fi
 
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True  # méně „rozdrobené“ paměti grafiky
 WORKERS=2  # víc pomocníků zahltí starší procesor a RAM a Windows pak „zamrzne“
 MEMKB=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
 if (( MEMKB < 5500000 )); then  # Linux (WSL) má méně než ~5 GB RAM → jeden pomocník, ať trénink nedojde paměť
@@ -365,6 +388,10 @@ while true; do
     DAVKA=$(( DAVKA > 8 ? 8 : DAVKA / 2 ))
     echo "⚠ Grafice došla paměť – zkouším znovu s menší dávkou ($DAVKA)."
     continue
+  fi
+  if grep -q "CUDA out of memory" "$LOG"; then
+    echo "❌ Grafice došla paměť i s nejmenší dávkou. Zavřete programy, které grafiku používají (hry, prohlížeč"
+    echo "   s videem, Překladač s Ollamou nebo kreslením) a spusťte příkaz znovu – naváže. Případně: --davka 2"
   fi
   break
 done
