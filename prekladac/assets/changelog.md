@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.323 (25. 12. 2026)**
 - 🎨 Navrhnout obálku AI: nová volba **Microsoft Copilot** (zdarma s účtem Microsoft). Program zkopíruje popis obálky do schránky a otevře Copilot v prohlížeči; hotový obrázek vrátíte tlačítkem 📋 Vložit ze schránky nebo 📂 Ze souboru… (jde i s obrázkem odjinud). Program ho ořízne na výšku a napíše na něj název a autora. Volba se pamatuje.
 - ⬇ LibreTranslate se hned ukončil s „FileExistsError: [WinError 183] … libretranslate-files-translate“ (třeba po přidání jazyka). Server si pracovní složku zakládal sám v dočasné složce Windows a padal při souběhu s jiným spuštěním LibreTranslate, nebo když do C:\Windows\TEMP účet neviděl. Má teď vlastní dočasnou složku %APPDATA%\Prekladac\libretranslate-tmp a pracovní složku mu program založí předem.
 
