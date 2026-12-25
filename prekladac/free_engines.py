@@ -1353,14 +1353,28 @@ class OpenAICompatEngine(_LLMEngine):
     # Klíče, podle kterých jde poznat službu (DeepSeek i OpenAI mají obojí „sk-…“, ty poznat nejdou).
     KEY_PREFIXES = {"sk-or-": "OpenRouter", "gsk_": "Groq"}
 
+    @staticmethod
+    def clean_key(api_key: str) -> str:
+        """Klíč zkopírovaný i s okolím z ukázky na webu služby: „export OPENROUTER_API_KEY=sk-or-…“,
+        „set …=“, „$env:…=“, uvozovky, „Bearer …“ → jen samotný klíč."""
+        key = (api_key or "").strip()
+        key = re.sub(r"^(?:export|set|\$env:)\s*", "", key, flags=re.I).strip()
+        key = re.sub(r"^[A-Za-z_][A-Za-z0-9_]*\s*=\s*", "", key).strip()
+        key = re.sub(r"^bearer\s+", "", key, flags=re.I).strip()
+        return key.strip("\"'` ;")
+
     @classmethod
     def provider_for_key(cls, api_key: str) -> str | None:
-        key = (api_key or "").strip()
+        key = cls.clean_key(api_key)
         return next((n for p, n in cls.KEY_PREFIXES.items() if key.startswith(p)), None)
 
     def __init__(self, target_lang: str, url: str, api_key: str, model: str, notes: str = ""):
         super().__init__(target_lang, notes)
-        self.key = (api_key or "").strip()
+        self.key = self.clean_key(api_key)
+        if self.key.endswith("...") or self.key.endswith("…") or self.key.startswith("<"):
+            raise EngineError("OpenAI-kompatibilní služba: v poli Klíč je ukázka z webu služby, ne váš klíč "
+                              "(končí „...“). Vytvořte si klíč (u OpenRouteru Settings → Keys → Create Key) "
+                              "a do pole vložte jen ten – začíná třeba „sk-or-v1-“.")
         url = (url or "").strip().rstrip("/")
         if url.endswith("/chat/completions"):
             url = url[: -len("/chat/completions")]

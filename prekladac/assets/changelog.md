@@ -73,6 +73,9 @@
 # Historie verzí
 
 **Nová verze**
+- 🔑 OpenAI-kompatibilní služby (OpenRouter, Groq…): klíč vložený i s okolím z ukázky na webu („export OPENROUTER_API_KEY=sk-or-…“, uvozovky, „Bearer“) si program očistí a podle klíče sám použije adresu OpenRouteru. Hláška 401 „Incorrect API key provided: export O…“ tak zmizí. Když je v poli jen ukázka („sk-or-v1-...“), program to řekne česky.
+
+**1.0.323 (25. 12. 2026)**
 - 🎨 Navrhnout obálku AI: nová volba **Microsoft Copilot** (zdarma s účtem Microsoft). Program zkopíruje popis obálky do schránky a otevře Copilot v prohlížeči; hotový obrázek vrátíte tlačítkem 📋 Vložit ze schránky nebo 📂 Ze souboru… (jde i s obrázkem odjinud). Program ho ořízne na výšku a napíše na něj název a autora. Volba se pamatuje.
 - ⬇ LibreTranslate se hned ukončil s „FileExistsError: [WinError 183] … libretranslate-files-translate“ (třeba po přidání jazyka). Server si pracovní složku zakládal sám v dočasné složce Windows a padal při souběhu s jiným spuštěním LibreTranslate, nebo když do C:\Windows\TEMP účet neviděl. Má teď vlastní dočasnou složku %APPDATA%\Prekladac\libretranslate-tmp a pracovní složku mu program založí předem.
 
