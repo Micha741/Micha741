@@ -582,6 +582,8 @@ class TranslatePage(QtWidgets.QWidget):
         self.update_file_buttons()
 
         self.engine.currentIndexChanged.connect(self.refresh_status)
+        self.engine.currentIndexChanged.connect(lambda *_: self.prestart_libre())
+        QtCore.QTimer.singleShot(2000, self, self.prestart_libre)  # zvolený LibreTranslate se rozběhne hned
         self.ocr.currentIndexChanged.connect(self.refresh_status)
         self.refresh_status()
 
@@ -699,6 +701,16 @@ class TranslatePage(QtWidgets.QWidget):
             m.addAction("📂 Otevřít složku souboru",
                         lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(Path(path).parent))))
         m.exec(self.files.viewport().mapToGlobal(pos))
+
+    def prestart_libre(self):
+        """Zvolený překladač LibreTranslate (nainstalovaný, spouštění podle potřeby zapnuté): server se spustí
+        na pozadí hned – po zapnutí programu i po přepnutí překladače, ať se nečeká až při překladu."""
+        if self.engine.currentData() != "libre":
+            return
+        import libre_launcher
+
+        sect = dict((self.win.cfg.get("engines") or {}).get("libre") or {})
+        run_bg(lambda: libre_launcher.prestart(sect))
 
     def refresh_status(self):
         cfg = self.win.cfg

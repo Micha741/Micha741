@@ -692,8 +692,30 @@ class LibreTranslateEngine(Engine):
         super().__init__(target_lang)
         self.url = (url or "http://localhost:5000").rstrip("/")
         self.key = api_key.strip()
+        self.on_log: Callable[[str], None] | None = None  # záznam – spouštění serveru je v něm vidět
+        self.cancel_event: threading.Event | None = None
+        self._ready = False
+        self._start_lock = threading.Lock()
+
+    def _ensure_server(self):
+        """LibreTranslate podle potřeby: na začátku překladu ho spustí a průběh napíše do záznamu
+        (start serveru trvá desítky sekund – bez výpisu by to vypadalo, že se nic neděje)."""
+        if self._ready:
+            return
+        with self._start_lock:  # dvě vlákna překladu naráz – spustit jen jednou
+            if self._ready:
+                return
+            try:
+                import libre_launcher
+
+                if libre_launcher.is_local(self.url) and libre_launcher.enabled():
+                    libre_launcher.ensure_running(self.url, self.on_log, self.cancel_event)
+            except Exception:  # noqa: BLE001 – když se nespustí, ozve se srozumitelně http_request
+                pass
+            self._ready = True
 
     def translate_batch(self, texts, markup, context):
+        self._ensure_server()
         body = {"q": texts, "source": "auto", "target": self.iso, "format": "html" if markup else "text"}
         if self.key:
             body["api_key"] = self.key
@@ -1478,6 +1500,9 @@ class EngineTranslator:
         self.workers = engine.workers
         self.log = log
         self.cancel_event = cancel_event or threading.Event()
+        if isinstance(engine, LibreTranslateEngine):
+            engine.on_log = log  # spouštění serveru LibreTranslate je vidět v záznamu
+            engine.cancel_event = self.cancel_event
         if isinstance(engine, OllamaEngine):
             engine.on_log = log  # Ollama napíše do záznamu, kolik modelu běží na grafické kartě
             engine.cancel_event = self.cancel_event  # Zastavit přeruší i rozpracovanou dávku

@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- ⬇ LibreTranslate se spustí sám: když je zvolený jako překladač, program nainstalovaný server rozběhne na pozadí hned po zapnutí (i po přepnutí překladače), takže je připravený, než začnete překládat. Když se spouští až při překladu, průběh („▶ LibreTranslate neběží – spouštím ho…“, „✓ LibreTranslate běží“) je vidět v záznamu – dřív to vypadalo, že se nic neděje.
 
 **1.0.316 (25. 12. 2026)**
 - 🩺 Čtečka → Vzhled → Kontrola zobrazení: když se některá kapitola zobrazuje prázdná, zpráva o formátování kapitol a o prázdných stránkách se zkopíruje do schránky (jen čísla a nastavení, bez textu knihy) a jde poslat vývojáři.

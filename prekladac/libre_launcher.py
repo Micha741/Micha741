@@ -404,6 +404,17 @@ def ensure_running(url: str, log=None, cancel: threading.Event | None = None, fo
         return False
 
 
+def prestart(sect: dict | None) -> bool:
+    """Po zapnutí programu (LibreTranslate je zvolený překladač): nainstalovaný server spustí hned na pozadí,
+    ať je připravený, než začnete překládat. True = běží."""
+    sect = sect or {}
+    configure(sect)
+    url = sect.get("url") or "http://localhost:5000"
+    if not enabled() or not is_local(url) or find_exe() is None:
+        return False
+    return ensure_running(url)
+
+
 def needs_restart() -> bool:
     """Server spuštěný programem běží s jinými jazyky, než jsou teď v nastavení."""
     return started_by_us() and _started_langs != langs()
