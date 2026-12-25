@@ -129,7 +129,8 @@ NEJDŘÍV: zvládne to váš počítač?
 2. NEJJEDNODUŠŠÍ – TLAČÍTKO ⬇ NAINSTALOVAT A SPUSTIT (doporučeno)
   Python instalovat nemusíte. Když v počítači není Python 3.12 nebo 3.13 (třeba máte jen novější
   3.14/3.15, pro který LibreTranslate zatím nemá balíčky), program si stáhne vlastní Python 3.12
-  jen pro LibreTranslate (nástrojem uv, asi 50 MB). Váš Python zůstane beze změny.
+  jen pro LibreTranslate (oficiální balíček z python.org, asi 15 MB, rozbalí se do složky programu).
+  Váš Python zůstane beze změny a nic se do Windows neinstaluje.
     a) (nepovinné) Máte-li Python 3.12 nebo 3.13, program ho použije.
     b) Tady v Nastavení → Služby a klíče → LibreTranslate nechte Adresu serveru
        http://localhost:5000 a tlačítkem 🌐 Vybrat jazyky… zaškrtněte jazyky, které potřebujete
@@ -146,16 +147,19 @@ NEJDŘÍV: zvládne to váš počítač?
   (bez okna) a po zavření programu ho ukončí. Kdo server spouští sám, nastaví
   Spouštění serveru → „Ne“.
   Kde co je: instalace ve složce %APPDATA%\\Prekladac\\libretranslate (vlastní Python ve složce
-  %APPDATA%\\Prekladac\\python, nástroj uv v %APPDATA%\\Prekladac\\uv), výpis serveru v souboru
+  %APPDATA%\\Prekladac\\python312), výpis serveru v souboru
   %APPDATA%\\Prekladac\\libretranslate-serve.txt (obojí otevřete napsáním cesty do Win+R).
 
 3. KDYŽ TO NEJDE – CO ZKUSIT
-  „Stažení uv“ nebo „Python 3.12“ se nepovedlo
-    → Zkontrolujte internet; antivirus nebo firemní proxy může stahování z github.com blokovat.
+  „Stažení Pythonu“ se nepovedlo
+    → Zkontrolujte internet; antivirus nebo firemní proxy může stahování z api.nuget.org blokovat.
       Jinak nainstalujte Python 3.13 sami z https://www.python.org (zaškrtněte „Add python.exe
       to PATH“), zavřete a otevřete Překladač a klikněte na tlačítko znovu – použije se ten.
     → Otevře se Microsoft Store? To je jen zástupce, ne Python: v Nastavení Windows → Aplikace →
       Pokročilá nastavení aplikací → Aliasy pro spouštění aplikací vypněte „python.exe“.
+  „Failed to create Python minor version link directory … os error 448“ (verze 1.0.308)
+    → Chyba nástroje uv: Windows nedovolí projít přípojným bodem (junction), který uv vytváří.
+      Od další verze program uv nepoužívá – stačí aktualizovat a kliknout na tlačítko znovu.
   „Instalace LibreTranslate skončila chybou“ (v hlášce je poslední výpis pipu)
     → „metadata-generation-failed“, „wheel“ nebo „Microsoft Visual C++“ (třeba u numpy) znamená,
       že Python je na některý balíček moc nový. Program to pozná a sám to zkusí znovu s vlastním
@@ -183,8 +187,8 @@ NEJDŘÍV: zvládne to váš počítač?
     → Server překládá na procesoru. Pomůže méně jazyků v Jazycích serveru, výkonnější počítač,
       nebo pro jeden počítač „Offline v počítači“ (bez serveru, stejné modely).
   Chcete začít úplně znovu
-    → Zavřete Překladač, smažte ve složce %APPDATA%\\Prekladac složky libretranslate, python
-      a uv a soubor libretranslate-serve.txt, otevřete Překladač a klikněte na tlačítko znovu.
+    → Zavřete Překladač, smažte ve složce %APPDATA%\\Prekladac složky libretranslate
+      a python312 a soubor libretranslate-serve.txt, otevřete Překladač a klikněte na tlačítko znovu.
 
 4. RUČNĚ V PŘÍKAZOVÉM ŘÁDKU (když tlačítko nechcete)
   Potřebujete Python 3.12 nebo 3.13 (s novějším instalace balíčků selže). Win+R → cmd → Enter,

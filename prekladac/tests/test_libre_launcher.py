@@ -41,29 +41,27 @@ def test_find_exe_in_program_folder_and_user_python(clean, monkeypatch):
 
 
 def _fake_tools(monkeypatch, calls, pip_fails=False):
+    fails = [pip_fails]
+
     def run(cmd, timeout=30):
         calls.append(cmd)
         if "venv" in cmd:
             py = ll._scripts(ll.venv_dir()) / ll._exe_name("python")
             py.parent.mkdir(parents=True, exist_ok=True)
             py.write_text("")
-        return subprocess.CompletedProcess(cmd, 0, "3.13\n", "")
+        return subprocess.CompletedProcess(cmd, 0, "3.12\n", "")
 
     def stream(cmd, log, cancel, required, env=None):
         calls.append(cmd)
-        if "uv" in str(cmd[0]) and "venv" in cmd:
-            assert env and env["UV_PYTHON_INSTALL_DIR"].endswith("python")
-            py = ll._scripts(ll.venv_dir()) / ll._exe_name("python")
-            py.parent.mkdir(parents=True, exist_ok=True)
-            py.write_text("")
         if cmd[-1] == "libretranslate":
-            if pip_fails and "uv" not in str(cmd[0]):
+            if fails[0]:
+                fails[0] = False
                 raise ll.LibreError("Instalace LibreTranslate skončila chybou: metadata-generation-failed numpy")
             (ll._scripts(ll.venv_dir()) / ll._exe_name("libretranslate")).write_text("")
 
     monkeypatch.setattr(ll, "_run", run)
     monkeypatch.setattr(ll, "_stream", stream)
-    monkeypatch.setattr(ll, "ensure_uv", lambda log=print: ll.uv_dir() / "uv.exe")
+    monkeypatch.setattr(ll, "ensure_own_python", lambda log=print: ll.own_python())
 
 
 def test_install_creates_venv_and_runs_pip(clean, monkeypatch):
@@ -74,12 +72,12 @@ def test_install_creates_venv_and_runs_pip(clean, monkeypatch):
     exe = ll.install(msgs.append)
     assert exe.is_file() and calls[0][:3] == ["py", "-3.13", "-m"] and "venv" in calls[0]
     assert calls[-1][-1] == "libretranslate" and "✓ LibreTranslate je nainstalovaný" in msgs[-1]
-    assert not any("uv" in str(c[0]) for c in calls)
+    assert not any(str(ll.own_python()) in c for c in calls)
 
 
 @pytest.mark.parametrize("found", [None, (["py", "-3"], "3.15")])
 def test_too_new_or_no_python_uses_own_python_312(clean, monkeypatch, found):
-    """Python 3.15 (numpy pro LibreTranslate k němu nemá balíček) nebo žádný → vlastní Python 3.12 přes uv."""
+    """Python 3.15 (numpy pro LibreTranslate k němu nemá balíček) nebo žádný → vlastní Python 3.12."""
     calls = []
     monkeypatch.setattr(ll, "find_python", lambda: found)
     old = ll.venv_dir() / "zbytek-z-3.15"
@@ -88,21 +86,22 @@ def test_too_new_or_no_python_uses_own_python_312(clean, monkeypatch, found):
     msgs = []
     exe = ll.install(msgs.append)
     assert exe.is_file() and not old.exists()  # nepovedená složka z dřívějška pryč
-    assert calls[0][1:4] == ["venv", "--python", "3.12"] and calls[1][1:3] == ["pip", "install"]
+    assert calls[0][:3] == [str(ll.own_python()), "-m", "venv"] and calls[-1][-1] == "libretranslate"
     assert ("se na LibreTranslate nehodí" if found else "Python v počítači není") in msgs[0]
 
 
-def test_failed_pip_falls_back_to_uv(clean, monkeypatch):
+def test_failed_pip_falls_back_to_own_python(clean, monkeypatch):
     calls = []
     monkeypatch.setattr(ll, "find_python", lambda: (["py", "-3.13"], "3.13"))
     _fake_tools(monkeypatch, calls, pip_fails=True)
     msgs = []
     assert ll.install(msgs.append).is_file()
     assert any("metadata-generation-failed" in m for m in msgs) and any("vlastním Pythonem" in m for m in msgs)
-    assert "uv" in str(calls[-1][0])
+    assert [c for c in calls if "venv" in c][-1][0] == str(ll.own_python())
 
 
-def test_uv_download_unpacks_exe(clean, monkeypatch):
+def test_own_python_unpacks_nuget_package(clean, monkeypatch):
+    """Vlastní Python: oficiální balíček python.org (NuGet) se rozbalí do složky programu – bez uv a junction."""
     import io
     import zipfile
 
@@ -110,11 +109,24 @@ def test_uv_download_unpacks_exe(clean, monkeypatch):
 
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
-        z.writestr("uv-x86_64-pc-windows-msvc/uv.exe", b"MZ")
+        z.writestr("tools/python.exe", b"MZ")
+        z.writestr("tools/Lib/venv/__init__.py", b"")
+        z.writestr("python.nuspec", b"")
+    urls = []
     monkeypatch.setattr(ll.sys, "platform", "win32")
-    monkeypatch.setattr(free_engines, "http_request", lambda url, **kw: buf.getvalue())
-    exe = ll.ensure_uv(lambda m: None)
-    assert exe.read_bytes() == b"MZ" and exe.parent == ll.uv_dir()
+    monkeypatch.setattr(free_engines, "http_request", lambda url, **kw: (urls.append(url), buf.getvalue())[1])
+    (ll.app_dir() / "uv").mkdir()  # zbytek z verze s uv
+    exe = ll.ensure_own_python(lambda m: None)
+    assert exe.read_bytes() == b"MZ" and (ll.own_python_dir() / "Lib" / "venv" / "__init__.py").is_file()
+    assert "nuget.org" in urls[0] and ll.OWN_PY in urls[0] and not (ll.app_dir() / "uv").exists()
+    assert not (ll.app_dir() / "python312.part").exists()
+
+
+def test_clean_env_drops_frozen_python_vars(monkeypatch):
+    monkeypatch.setenv("PYTHONHOME", "C:/Prekladac/_internal")
+    monkeypatch.setenv("_PYI_APPLICATION_HOME_DIR", "x")
+    env = ll._clean_env({"A": "1"})
+    assert "PYTHONHOME" not in env and "_PYI_APPLICATION_HOME_DIR" not in env and env["A"] == "1"
 
 
 def test_stream_reports_pip_error(clean):
