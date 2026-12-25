@@ -19,22 +19,30 @@ import qt_ribbon as rb
 
 
 class AudiobookDialog(QtWidgets.QDialog):
-    def __init__(self, editor, parent=None):
+    def __init__(self, editor, parent=None, embedded: bool = False, on_done=None):
+        """embedded=True: část stránky Média → Audiokniha – bez vlastního okna; karty pásu (ribbon_pages)
+        a hlavní tlačítka (actions) si stránka vloží do svého pásu karet. on_done(soubory) po namluvení."""
         super().__init__(parent or editor)
         self.editor = editor
+        self.embedded = embedded
+        self.on_done = on_done
         self.cancel = threading.Event()
         self.busy = False
         editor.store_current()
         proj = editor.project
         self.setWindowTitle(tr("Audiokniha – {}").format(editor.outline.get("title") or tr("kniha")))
-        # na menší obrazovce posuvník, tlačítko Maximalizovat roztáhne okno na celou obrazovku
-        # Windows u dialogu tlačítko Maximalizovat neukáže – okno se proto chová jako běžné okno
-        self.setWindowFlags(Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint
-                            | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint)
-        self.setWindowModality(Qt.ApplicationModal)
-        screen = (parent or editor).screen() if (parent or editor) is not None else None
-        self._avail = (screen or QtGui.QGuiApplication.primaryScreen()).availableGeometry()
-        self.resize(min(760, self._avail.width() - 40), min(700, self._avail.height() - 80))
+        if embedded:
+            self.setWindowFlags(Qt.Widget)
+            self._avail = QtGui.QGuiApplication.primaryScreen().availableGeometry()
+        else:
+            # na menší obrazovce posuvník, tlačítko Maximalizovat roztáhne okno na celou obrazovku
+            # Windows u dialogu tlačítko Maximalizovat neukáže – okno se proto chová jako běžné okno
+            self.setWindowFlags(Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint
+                                | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint)
+            self.setWindowModality(Qt.ApplicationModal)
+            screen = (parent or editor).screen() if (parent or editor) is not None else None
+            self._avail = (screen or QtGui.QGuiApplication.primaryScreen()).availableGeometry()
+            self.resize(min(760, self._avail.width() - 40), min(700, self._avail.height() - 80))
         outer = QtWidgets.QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
@@ -116,9 +124,19 @@ class AudiobookDialog(QtWidgets.QDialog):
         save_tab = rb.row(
             rb.group(tr("Soubor MP3"), [tr("Kvalita:"), self.bitrate], [tr("Uloží se do:"), self.folder]),
             rb.group(tr("Uložené věty"), [self.cache_info], [b_clear]))
-        top, self.ribbon = rb.bar([(tr("Domů"), home), (tr("👥 Postavy"), cast_tab), (tr("💾 Uložení"), save_tab)],
-                                  tr("Audiokniha"), [self.b_start, self.b_open, self.b_close, self.b_full])
-        outer.addWidget(top)
+        if embedded:  # pás karet má stránka Média → Audiokniha (spolu s kartami hotové audioknihy)
+            self.ribbon_pages = [(tr("🎙 Namluvit"), home), (tr("👥 Postavy"), cast_tab),
+                                 (tr("💾 Uložení MP3"), save_tab)]
+            self.b_close.setText(tr("■ Zastavit"))
+            self.b_close.setVisible(False)
+            self.b_full.setVisible(False)
+            self.actions = [self.b_start, self.b_close, self.b_open]
+            self.ribbon = None
+        else:
+            top, self.ribbon = rb.bar([(tr("Domů"), home), (tr("👥 Postavy"), cast_tab),
+                                       (tr("💾 Uložení"), save_tab)],
+                                      tr("Audiokniha"), [self.b_start, self.b_open, self.b_close, self.b_full])
+            outer.addWidget(top)
         # ---- pracovní plocha: hlasy vlevo, postavy vpravo
         split = QtWidgets.QSplitter(Qt.Horizontal)
         split.setChildrenCollapsible(False)
@@ -186,7 +204,7 @@ class AudiobookDialog(QtWidgets.QDialog):
 
     def showEvent(self, e):
         super().showEvent(e)
-        if not self.isMaximized():  # celé okno i s tlačítky na obrazovce (ne pod hlavním panelem Windows)
+        if not self.embedded and not self.isMaximized():  # celé okno i s tlačítky na obrazovce (ne pod hlavním panelem Windows)
             g, a = self.frameGeometry(), self._avail
             x = min(max(g.left(), a.left()), max(a.left(), a.right() - g.width()))
             y = min(max(g.top(), a.top()), max(a.top(), a.bottom() - g.height()))
@@ -360,7 +378,10 @@ class AudiobookDialog(QtWidgets.QDialog):
         self.cancel.clear()
         self.b_ai.setEnabled(False)
         self.b_start.setEnabled(False)
-        self.b_close.setText(tr("Zastavit"))
+        if self.embedded:
+            self.b_close.setVisible(True)
+        else:
+            self.b_close.setText(tr("Zastavit"))
         self.bar.setVisible(True)
         self.bar.setValue(0)
         cast_now = dict(self.cast["chars"])
@@ -493,6 +514,8 @@ class AudiobookDialog(QtWidgets.QDialog):
         self.update_info()
 
     def update_info(self, *_):
+        if not hasattr(self, "info"):  # volá se už při stavbě okna (rozsah kapitol)
+            return
         chars = ab.count_chars(self.editor.project, self.chapters())
         minutes = chars / 15 / 60  # asi 15 znaků za sekundu
         text = tr("{} znaků, asi {} h {} min poslechu.").format(f"{chars:,}".replace(",", " "), int(minutes // 60),
@@ -573,7 +596,10 @@ class AudiobookDialog(QtWidgets.QDialog):
         def done(files, err):
             self.busy = False
             self.b_start.setEnabled(True)
-            self.b_close.setText(tr("Zavřít"))
+            if self.embedded:
+                self.b_close.setVisible(False)
+            else:
+                self.b_close.setText(tr("Zavřít"))
             if err:
                 self.log.appendPlainText("✗ " + str(err))
                 return
@@ -587,6 +613,8 @@ class AudiobookDialog(QtWidgets.QDialog):
             except (RuntimeError, TypeError):
                 pass
             self.b_open.clicked.connect(lambda: os.startfile(str(files[0].parent)) if hasattr(os, "startfile") else None)
+            if self.on_done is not None:
+                self.on_done(files)
 
         run_bg(work, done, owner=self)
 
@@ -594,5 +622,7 @@ class AudiobookDialog(QtWidgets.QDialog):
         if self.busy:
             self.cancel.set()
             self.log.appendPlainText(tr("Zastavuji po dokončení věty…"))
+            return
+        if self.embedded:  # Esc ve stránce nic nezavírá
             return
         super().reject()

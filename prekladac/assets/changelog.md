@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🎧 Stránka Média → Audiokniha má celá pás karet jako Word. Namlouvání už není ve zvláštním okně: karty 🎙 Namluvit, 👥 Postavy a 💾 Uložení MP3 jsou přímo na stránce, vedle nich karty hotové audioknihy 🎧 Hotová audiokniha, 📝 Název a obálka a 📤 Uložit jako. Vpravo nahoře jsou vždy tlačítka 📂 Otevřít knihu… (jako první) a pod ním 🎧 Namluvit; po namluvení se hotová audiokniha hned otevře k úpravám.
 - ▶ Poslech u zvuků na pozadí hraje přímo v programu – už se neotevírá jiná aplikace ani dotaz, v čem zvuk přehrát. Během hraní je na tlačítku ■ Zastavit; zvuk se zastaví i po zavření okna.
 
 **1.0.308 (25. 12. 2026)**

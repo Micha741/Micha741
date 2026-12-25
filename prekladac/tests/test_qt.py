@@ -4061,3 +4061,55 @@ def test_sound_listen_plays_inside_program(qapp, monkeypatch, tmp_path):
     box.listen()  # ■ Zastavit
     assert played[-1] == "stop" and box.b_listen.text() == "▶ Poslech"
     box.deleteLater()
+
+
+def test_media_audiobook_page_is_ribbon_with_narration(qapp, tmp_path, monkeypatch):
+    """Média → Audiokniha jako Word: karty Namluvit / Postavy / Uložení MP3 i Hotová audiokniha / Uložit jako
+    v jednom pásu; namluvení proběhne přímo na stránce a hotová audiokniha se hned otevře k úpravám."""
+    import audiobook as ab
+    import qt_main
+    from qt_editor import BookEditor
+
+    pytest.importorskip("lameenc")
+    import test_audiobook as ta
+
+    monkeypatch.setattr(ab, "make_synth", lambda voice, rate=1.0, engines=None: ta.tone_synth([]))
+    win = qt_main.MainWindow()
+    page = win.media_page.audio_page
+    names = [page.ribbon.tabText(i) for i in range(page.ribbon.count())]
+    assert names == ["🎙 Namluvit", "👥 Postavy", "💾 Uložení MP3", "🎧 Hotová audiokniha", "📝 Název a obálka",
+                     "📤 Uložit jako"]
+    assert page.narrator is None and not win.media_page.b_audio.isEnabled()
+    proj = {"language": "čeština", "outline": json.loads(json.dumps(OUTLINE)), "words": 1000,
+            "chapters": [{"text": "První kapitola.", "summary": ""}, {"text": "Druhá kapitola.", "summary": ""}]}
+    proj["outline"]["chapters"] = proj["outline"]["chapters"][:2]
+    p = tmp_path / "a.kniha.json"
+    bw.save_project(p, proj)
+    ed = BookEditor(proj, p, None, text_assist={}, save_options=lambda: None, app_cfg={"engines": {}})
+    monkeypatch.setattr(win, "editor", ed, raising=False)
+    win.media_page.refresh()
+    nar = page.narrator
+    assert nar is not None and nar.embedded and win.media_page.b_audio is nar.b_start and nar.b_start.isEnabled()
+    assert page.ribbon.count() == 6 and page.stack.currentIndex() == 0
+    page.ribbon.setCurrentIndex(3)
+    assert page.stack.currentIndex() == 1          # karta hotové audioknihy → její kapitoly
+    page.ribbon.setCurrentIndex(0)
+    nar.reject()                                    # Esc nic nezavře
+    assert page.narrator is nar
+    nar.start()
+    for _ in range(500):
+        qapp.processEvents()
+        if not nar.busy:
+            break
+        QtCore.QThread.msleep(10)
+    qapp.processEvents()
+    assert page.panel.table.rowCount() == 2 and page.ribbon.currentIndex() == 3
+    win.media_page.refresh()                        # stejná kniha → namlouvání zůstane
+    assert page.narrator is nar
+    monkeypatch.setattr(win, "editor", None, raising=False)
+    win.media_page.refresh()
+    assert page.narrator is None and not win.media_page.b_audio.isEnabled()
+    assert page.ribbon.count() == 6 and "otevřete knihu" in page.ribbon.widget(0).text().lower()
+    ed.dirty = False
+    ed.close()
+    win.close()
