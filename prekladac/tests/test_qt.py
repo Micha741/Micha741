@@ -4121,3 +4121,83 @@ def test_media_audiobook_page_is_ribbon_with_narration(qapp, tmp_path, monkeypat
     ed.dirty = False
     ed.close()
     win.close()
+
+
+def _png(w=640, h=480, color=(40, 90, 160)):
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (w, h), color).save(buf, "PNG")
+    return buf.getvalue()
+
+
+def test_title_cover_crops_to_2_3_and_writes_title():
+    import io
+
+    import book_images
+    from PIL import Image
+
+    plain = book_images.title_cover(_png(), "", "")
+    titled = book_images.title_cover(_png(), "Strážce majáku", "Jan Novák")
+    for data in (plain, titled):
+        with Image.open(io.BytesIO(data)) as im:
+            assert im.size == (1200, 1800)
+    assert plain != titled
+
+
+def test_cover_prompt_from_book_without_text():
+    import image_ai as iai
+
+    proj = {"outline": json.loads(json.dumps(OUTLINE))}
+    p = iai.cover_prompt(proj, "akvarel")
+    assert "Strážce majáku" in p and "mapu" in p and "akvarel" in p and "Bez textu" in p
+
+
+def test_draw_cover_is_portrait(monkeypatch):
+    import image_ai as iai
+
+    seen = {}
+    monkeypatch.setattr(iai, "draw", lambda prompt, engine, cfg, log, cancel: (seen.update(cfg), (b"x", ".png"))[1])
+    assert iai.draw_cover("obálka", "sd-gpu", {"draw_engine": "sd-gpu"}, {}) == b"x"
+    assert seen["portrait"] and seen["aspect"] == "2:3" and "text" in seen["sd_negative"]
+    cmd = iai.sd_command(Path("sd"), Path("sd_turbo.safetensors"), "p", Path("o.png"), "sd-gpu", 1,
+                         cfg={"portrait": True})
+    w, h = int(cmd[cmd.index("-W") + 1]), int(cmd[cmd.index("-H") + 1])
+    assert h > w
+
+
+def test_editor_cover_menu_ai_cover(qapp, tmp_path, monkeypatch):
+    import image_ai as iai
+    import qt_cover
+    from qt_editor import BookEditor
+
+    proj = {"language": "čeština", "outline": json.loads(json.dumps(OUTLINE)), "author": "Jan Novák",
+            "chapters": [{"text": "Text.", "summary": ""} for _ in OUTLINE["chapters"]]}
+    path = tmp_path / "k.kniha.json"
+    bw.save_project(path, proj)
+    ed = BookEditor(proj, path, None, text_assist={}, save_options=lambda: None, app_cfg={"engines": {}})
+    names = [a.text() for a in ed.cover_menu.actions()]
+    assert names == ["🖼️ Vložit obrázek…", "🎨 Navrhnout obálku AI…"]
+    monkeypatch.setattr(qt_cover, "confirm_downloads", lambda *a: True)
+    monkeypatch.setattr(iai, "draw_cover", lambda *a, **k: _png())
+    dlg = qt_cover.CoverAIDialog(ed.project, ed.app_cfg)
+    assert dlg.title.text() == "Strážce majáku" and dlg.author.text() == "Jan Novák"
+    assert not dlg.b_use.isEnabled()
+    dlg.draw()
+    for _ in range(300):
+        qapp.processEvents()
+        if not dlg.busy:
+            break
+        QtCore.QThread.msleep(10)
+    qapp.processEvents()
+    assert dlg.b_use.isEnabled() and dlg.result
+    with_title = dlg.result
+    dlg.with_text.setChecked(False)
+    assert dlg.result != with_title
+    ed.set_cover_data(dlg.result)
+    assert ed.project.get("cover")
+    dlg.deleteLater()
+    ed.dirty = False
+    ed.close()

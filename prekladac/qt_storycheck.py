@@ -39,6 +39,9 @@ class StoryCheckDialog(QtWidgets.QDialog):
         self.cancel = threading.Event()
         self.busy = False
         self.setWindowTitle(tr("🧭 Souvislost a děj"))
+        # okno jde roztáhnout na celou obrazovku i minimalizovat (tabulky jsou široké)
+        self.setWindowFlags(self.windowFlags() | QtCore.Qt.WindowMinMaxButtonsHint | QtCore.Qt.WindowCloseButtonHint)
+        self.setSizeGripEnabled(True)
         scr = QtGui.QGuiApplication.primaryScreen()
         av = scr.availableGeometry() if scr else QtCore.QRect(0, 0, 1280, 800)
         self.resize(min(1000, av.width() - 40), min(680, av.height() - 60))

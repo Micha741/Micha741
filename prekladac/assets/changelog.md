@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+- 🎨 Navrhnout obálku AI: AI nakreslí obrázek obálky podle knihy (o čem je, prostředí, zvolený styl) a program na něj napíše název a autora – písmo s háčky a čárkami je tak vždy správně. Kreslí Stable Diffusion v počítači (zdarma) nebo Gemini. V okně knihy pod tlačítkem Obálka… (vedle „Vložit obrázek…“), v komiksu a obrázkovém filmu tlačítko 🎨 Obálka AI… (obálka se uloží do knihy) a u hotové audioknihy v kartě 📝 Popis.
+- 🧭 Okno Souvislost a děj jde roztáhnout na celou obrazovku i minimalizovat.
 
 **1.0.314 (25. 12. 2026)**
 - 🤖 Navrhnout AI v kartě 🔉 Zvuky má vedle sebe výběr AI (Claude, Gemini, OpenAI-kompatibilní, Ollama) – bez klíče Claude stačí zvolit třeba Ollamu. Volba se pamatuje.

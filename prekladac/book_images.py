@@ -210,3 +210,62 @@ def text_cover(title: str, author: str = "", size: tuple[int, int] = (1200, 1800
     out = io.BytesIO()
     im.save(out, "JPEG", quality=90)
     return out.getvalue()
+
+
+def _wrap(d, text: str, width: int, fs: int, max_lines: int, bold: bool = True):
+    """Zalomí text do řádků, které se vejdou do šířky; zmenšuje písmo, dokud to nejde. → (písmo, řádky, velikost)"""
+    while True:
+        f = _font(fs, bold)
+        lines, cur = [], ""
+        for word in text.split():
+            test = f"{cur} {word}".strip()
+            if cur and d.textlength(test, font=f) > width:
+                lines.append(cur)
+                cur = word
+            else:
+                cur = test
+        lines.append(cur)
+        if (len(lines) <= max_lines and all(d.textlength(x, font=f) <= width for x in lines)) or fs <= 30:
+            return f, lines, fs
+        fs -= 8
+
+
+def title_cover(data: bytes, title: str, author: str = "") -> bytes:
+    """🎨 Obálka z obrázku: oříznutý na 2:3 (1200×1800), nahoře název a dole autor na ztmaveném přechodu,
+    aby byly čitelné na jakémkoli obrázku. Prázdný název i autor = jen oříznutý obrázek. → JPEG"""
+    from PIL import Image, ImageDraw, ImageOps
+
+    W, H = 1200, 1800
+    with Image.open(io.BytesIO(data)) as src:
+        im = ImageOps.fit(src.convert("RGB"), (W, H), Image.LANCZOS)
+    title, author = (title or "").strip(), (author or "").strip()
+    if title or author:
+        shade = Image.new("L", (W, H), 0)
+        sd = ImageDraw.Draw(shade)
+        for y in range(H):
+            k = y / H
+            a = 170 * max(0.0, 1 - k / 0.42) ** 1.4 if title else 0  # nahoře pod názvem
+            if author and k > 0.80:
+                a = max(a, 160 * ((k - 0.80) / 0.20) ** 1.2)
+            sd.line([(0, y), (W, y)], fill=int(a))
+        im = Image.composite(Image.new("RGB", (W, H), (8, 10, 18)), im, shade)
+        d = ImageDraw.Draw(im)
+        if title:
+            f, lines, fs = _wrap(d, title, W - 160, 132, 4)
+            lh = round(fs * 1.18)
+            y = 120
+            for line in lines:
+                for dx, dy in ((3, 3), (0, 4), (4, 0)):  # stín, aby šel číst i na světlém obrázku
+                    d.text((W / 2 + dx, y + dy), line, font=f, fill=(0, 0, 0), anchor="ma")
+                d.text((W / 2, y), line, font=f, fill=(250, 244, 230), anchor="ma")
+                y += lh
+        if author:
+            f, lines, fs = _wrap(d, author, W - 200, 64, 2, bold=False)
+            y = H - 90 - len(lines) * round(fs * 1.2)
+            for line in lines:
+                d.text((W / 2 + 2, y + 2), line, font=f, fill=(0, 0, 0), anchor="ma")
+                d.text((W / 2, y), line, font=f, fill=(235, 222, 196), anchor="ma")
+                y += round(fs * 1.2)
+    out = io.BytesIO()
+    im.save(out, "JPEG", quality=90)
+    return out.getvalue()

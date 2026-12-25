@@ -434,7 +434,7 @@ def sd_command(exe: Path, model: Path, prompt: str, out: Path, engine: str, seed
                size: tuple[int, int] | None = None, cfg: dict | None = None) -> list[str]:
     if is_flux(model):
         parts = flux_parts(model, cfg)
-        size = size or FLUX_SIZE
+        size = size or (FLUX_SIZE[::-1] if (cfg or {}).get("portrait") else FLUX_SIZE)
         dev = "dev" in model.name.lower()  # FLUX.1 dev / Kontext potřebuje víc kroků než schnell
         steps = KONTEXT_STEPS if is_kontext(model) else 20 if dev else 4
         cmd = [str(exe), "--diffusion-model", str(model), "--vae", str(parts["vae"]), "--clip_l",
@@ -448,6 +448,8 @@ def sd_command(exe: Path, model: Path, prompt: str, out: Path, engine: str, seed
         return cmd
     turbo = is_turbo(model)
     size = size or (SD_SIZE_XL if is_xl(model) and not turbo else SD_SIZE)
+    if (cfg or {}).get("portrait") and size[0] > size[1]:  # obálka knihy na výšku
+        size = size[::-1]
     cmd = [str(exe), "-m", str(model), "-p", prompt, "-n", (cfg or {}).get("sd_negative") or f"{SAFE_NEGATIVE}, {NEGATIVE}", "-W", str(size[0]), "-H", str(size[1]),
            "--steps", "4" if turbo else "24", "--cfg-scale", "1.0" if turbo else "7.0",
            "--sampling-method", "euler_a", "-s", str(seed), "-o", str(out)]
@@ -1848,10 +1850,45 @@ def draw(prompt: str, engine: str, cfg: dict, log=print, cancel=None) -> tuple[b
             log("   🖼 kreslím podle karet: " + ", ".join(n for _k, n, _d in imgs))
         text = gemini_refs_prompt(prompt, imgs) if imgs and not cfg.get("refs_edit") else prompt
         data, used = gemini_generate(text, g.get("api_key", ""),
-                                     cfg.get("gemini_image_model", ""), log=log, images=[d for *_x, d in imgs])
+                                     cfg.get("gemini_image_model", ""), aspect=cfg.get("aspect") or "16:9", log=log,
+                                     images=[d for *_x, d in imgs])
         cfg["gemini_image_model"] = used
     elif engine in SD_ASSET:
         data = sd_generate(sd_prompt(prompt, log, cfg), engine, cfg, log, cancel)
     else:
         raise ImageError(f"Neznámý způsob kreslení: {engine}")
     return book_images.shrink(data)
+
+
+# ------------------------------------------------------------------ 🎨 obálka knihy od AI
+COVER_STYLES = ("malovaná ilustrace", "realistická fotografie", "akvarel", "kresba pro děti", "komiks",
+                "temná a tajemná", "minimalistická grafika")
+
+
+def cover_prompt(project: dict | None, style: str = "") -> str:
+    """Popis obálky knihy pro kreslení: o čem kniha je a kde se odehrává. Bez písma – název a autora
+    napíše na obálku program sám (AI písmena, hlavně s diakritikou, kreslí špatně)."""
+    p = project or {}
+    o = p.get("outline") or {}
+    title = (o.get("title") or p.get("title") or "").strip()
+    about = ((o.get("synopsis") or "").strip() or (p.get("description") or "").strip())[:600]
+    setting = story_setting(p) if p else ""
+    parts = [f"Obálka knihy{f' „{title}“' if title else ''}, ilustrace na výšku."]
+    if about:
+        parts.append(f"O čem kniha je: {about}")
+    if setting and setting not in about:
+        parts.append(f"Prostředí: {setting[:400]}")
+    parts.append(f"Styl: {style or COVER_STYLES[0]}. Jeden silný hlavní motiv, působivá kompozice, horní třetina "
+                 "klidnější (přijde tam název). Bez textu, bez písmen a nápisů.")
+    return "\n".join(parts)
+
+
+def draw_cover(prompt: str, engine: str, cfg: dict, project: dict | None = None, log=print, cancel=None) -> bytes:
+    """Nakreslí obrázek obálky na výšku (2:3) zvolenou cestou a vrátí ho (bez názvu)."""
+    dcfg = {**cfg, "portrait": True, "aspect": "2:3", "refs": []}
+    if engine in SD_ASSET:
+        dcfg["sd_negative"] = sd_negative(prompt, project) + ", text, letters, words, title, watermark, signature"
+    data, _ext = draw(prompt, engine, dcfg, log, cancel)
+    if dcfg.get("gemini_image_model"):
+        cfg["gemini_image_model"] = dcfg["gemini_image_model"]
+    return data
