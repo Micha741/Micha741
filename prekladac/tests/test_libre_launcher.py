@@ -196,3 +196,18 @@ def test_server_that_exits_says_why(clean, monkeypatch):
     msgs = []
     assert not ll.ensure_running("http://localhost:5000", msgs.append)
     assert "port 5000 už používá jiný program" in msgs[-1]
+
+
+def test_new_languages_restart_our_server(clean, monkeypatch):
+    monkeypatch.setattr(ll, "_proc", type("P", (), {"poll": lambda self: None, "pid": 1})())
+    monkeypatch.setattr(ll, "_started_langs", "en,cs,de")
+    assert not ll.needs_restart()
+    ll.configure({"langs": "en,cs,de,sk"})
+    assert ll.needs_restart()
+    calls = []
+    monkeypatch.setattr(ll, "stop", lambda: calls.append("stop"))
+    monkeypatch.setattr(ll.time, "sleep", lambda s: None)
+    monkeypatch.setattr(ll, "ensure_running", lambda url, log=None, cancel=None, force=False: calls.append(force) or True)
+    assert ll.restart("http://localhost:5000")
+    assert calls == ["stop", True]
+    assert all(c in ll.LANGUAGES for c in ("en", "cs", "sk", "de", "uk"))

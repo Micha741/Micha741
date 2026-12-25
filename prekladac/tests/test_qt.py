@@ -4004,3 +4004,19 @@ def test_settings_libre_install_button(qapp, monkeypatch):
     text = page.libre_log.toPlainText()
     assert installed and "nainstalováno" in text and "připravený" in text
     win.close()
+
+
+def test_settings_libre_pick_languages(qapp, monkeypatch):
+    """🌐 Vybrat jazyky…: zaškrtnuté jazyky se zapíšou do pole (angličtina vždy) a uloží."""
+    import libre_launcher
+    import qt_main
+
+    win = qt_main.MainWindow()
+    page = win.settings
+    monkeypatch.setattr(libre_launcher, "needs_restart", lambda: False)
+    page.pick_libre_langs(["cs", "uk", "pl"])
+    assert page.fields["libre"]["langs"].text() == "en,cs,uk,pl"
+    assert win.cfg["engines"]["libre"]["langs"] == "en,cs,uk,pl"
+    qapp.processEvents()
+    assert "stáhnou se při dalším spuštění" in page.libre_log.toPlainText()
+    win.close()

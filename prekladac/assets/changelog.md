@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🌐 LibreTranslate → Jazyky serveru → 🌐 Vybrat jazyky…: přes 50 jazyků k zaškrtnutí (ukrajinština, polština, japonština…). Chybějící jazyky se stáhnou; běžící server spuštěný programem se sám spustí znovu s novými jazyky.
 - ⬇ LibreTranslate se nainstaluje i s Pythonem 3.14/3.15 nebo úplně bez Pythonu: program si stáhne vlastní Python 3.12 jen pro LibreTranslate (nástrojem uv) – dřív instalace skončila chybou „metadata-generation-failed … numpy“. Když instalace s Pythonem v počítači selže, program to sám zkusí znovu s vlastním. Váš Python zůstane beze změny.
 
 **1.0.306 (25. 12. 2026)**

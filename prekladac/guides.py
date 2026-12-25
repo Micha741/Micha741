@@ -132,8 +132,9 @@ NEJDŘÍV: zvládne to váš počítač?
   jen pro LibreTranslate (nástrojem uv, asi 50 MB). Váš Python zůstane beze změny.
     a) (nepovinné) Máte-li Python 3.12 nebo 3.13, program ho použije.
     b) Tady v Nastavení → Služby a klíče → LibreTranslate nechte Adresu serveru
-       http://localhost:5000 a do Jazyků serveru napište kódy jazyků, které potřebujete
-       (např. en,cs,de; angličtina se přidá vždy, překládá se přes ni). Uložit.
+       http://localhost:5000 a tlačítkem 🌐 Vybrat jazyky… zaškrtněte jazyky, které potřebujete
+       (angličtina je vždy, překládá se přes ni). Další jazyky jde kdykoli doplnit stejně –
+       běžící server se spustí znovu a nové jazyky stáhne.
     c) Klikněte na ⬇ Nainstalovat a spustit. Průběh se píše pod tlačítky:
          „Python … nalezen“ (nebo „program použije vlastní“) → „Instaluji LibreTranslate…“ (i desítky minut, stahuje se kolem 1–2 GB)
          → „spouštím ho na pozadí“ → napoprvé stahuje jazyky (několik minut)

@@ -29,7 +29,23 @@ GOOD_PY = ("3.12", "3.13")  # novější Python nemá pro balíčky LibreTransla
 UV_PY = "3.12"  # vlastní Python, který si program stáhne přes uv, když vhodný v počítači není
 UV_URL = "https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip"
 
+# jazyky, které LibreTranslate (modely Argos) umí – kód: český název
+LANGUAGES = {
+    "en": "angličtina", "cs": "čeština", "sk": "slovenština", "de": "němčina", "pl": "polština",
+    "fr": "francouzština", "es": "španělština", "it": "italština", "pt": "portugalština",
+    "pb": "portugalština (Brazílie)", "nl": "nizozemština", "ru": "ruština", "uk": "ukrajinština",
+    "hu": "maďarština", "ro": "rumunština", "bg": "bulharština", "sl": "slovinština", "hr": "chorvatština",
+    "sr": "srbština", "sq": "albánština", "el": "řečtina", "tr": "turečtina", "da": "dánština",
+    "sv": "švédština", "nb": "norština", "fi": "finština", "et": "estonština", "lv": "lotyština",
+    "lt": "litevština", "ga": "irština", "eu": "baskičtina", "ca": "katalánština", "gl": "galicijština",
+    "eo": "esperanto", "ja": "japonština", "zh": "čínština", "zt": "čínština (tradiční)", "ko": "korejština",
+    "vi": "vietnamština", "th": "thajština", "id": "indonéština", "ms": "malajština", "tl": "tagalština",
+    "hi": "hindština", "bn": "bengálština", "ur": "urdština", "fa": "perština", "ar": "arabština",
+    "he": "hebrejština", "az": "ázerbájdžánština", "ky": "kyrgyzština",
+}
+
 _lock = threading.Lock()
+_started_langs = ""  # s jakými jazyky běží server, který spustil program
 _proc: subprocess.Popen | None = None
 _log_file = None
 _failed: dict[str, float] = {}
@@ -310,7 +326,7 @@ def started_by_us() -> bool:
 def ensure_running(url: str, log=None, cancel: threading.Event | None = None, force: bool = False) -> bool:
     """Server na adrese url neodpovídá: zkusí ho spustit. True = teď běží. force = tlačítko (i při vypnutém
     spouštění podle potřeby)."""
-    global _proc, _log_file
+    global _proc, _log_file, _started_langs
     if not (enabled() or force) or not is_local(url):
         return False
     base = _base(url)
@@ -340,6 +356,7 @@ def ensure_running(url: str, log=None, cancel: threading.Event | None = None, fo
                     lp.unlink()
                 _log_file = open(lp, "ab")
                 start = _log_file.tell()
+                _started_langs = langs()
                 env = dict(os.environ, PYTHONIOENCODING="utf-8")
                 _proc = subprocess.Popen([str(exe), "--host", "127.0.0.1", "--port", str(port),
                                           "--load-only", langs()], env=env, stdin=subprocess.DEVNULL,
@@ -375,6 +392,20 @@ def ensure_running(url: str, log=None, cancel: threading.Event | None = None, fo
         if log:
             log(f"✗ LibreTranslate se do {START_WAIT // 60} min nerozběhl – nechávám ho spouštět dál. Výpis: {lp}")
         return False
+
+
+def needs_restart() -> bool:
+    """Server spuštěný programem běží s jinými jazyky, než jsou teď v nastavení."""
+    return started_by_us() and _started_langs != langs()
+
+
+def restart(url: str, log=None, cancel: threading.Event | None = None) -> bool:
+    """Nové jazyky: server spuštěný programem ukončí a spustí znovu (chybějící jazyky se stáhnou)."""
+    if log:
+        log(f"↻ Spouštím LibreTranslate znovu s jazyky {langs()} – nové jazyky se stáhnou…")
+    stop()
+    time.sleep(1)  # Windows uvolní port
+    return ensure_running(url, log, cancel, force=True)
 
 
 def stop() -> None:
