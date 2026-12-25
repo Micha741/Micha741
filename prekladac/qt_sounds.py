@@ -3,7 +3,9 @@
 Knihovna je otevřená – vlastní zvuky se přidají tlačítkem nebo prostým zkopírováním do složky „vlastní“."""
 from __future__ import annotations
 
-from PySide6 import QtWidgets
+from pathlib import Path
+
+from PySide6 import QtCore, QtWidgets
 
 import film
 import sounds
@@ -15,6 +17,40 @@ def _open(path):
     from qt_media import _open_path
 
     _open_path(path)
+
+
+def _player():
+    """Přehrávač WAV přímo v programu (Windows) – bez otevírání jiné aplikace."""
+    from tts_win import WavPlayer
+
+    return WavPlayer()
+
+
+def wav_seconds(path) -> float:
+    import wave
+
+    try:
+        with wave.open(str(path), "rb") as w:
+            return w.getnframes() / float(w.getframerate() or 1)
+    except Exception:  # noqa: BLE001
+        return 0.0
+
+
+def preview_wav(ffmpeg: str, key: str) -> Path:
+    """Zvuk k poslechu jako WAV (vlastní MP3/OGG… se převede do dočasného souboru)."""
+    path = Path(sounds.sound_path(ffmpeg, key))
+    if path.suffix.lower() == ".wav":
+        return path
+    import subprocess
+
+    out = sounds.sounds_dir() / "náhled-poslech.wav"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    r = subprocess.run([ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(path), "-t", "60",
+                        "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le", str(out)],
+                       capture_output=True, creationflags=film._NO_WINDOW)
+    if r.returncode or not out.is_file():
+        raise RuntimeError("Zvuk se nepodařilo připravit k poslechu: " + r.stderr.decode("utf-8", "replace")[-300:])
+    return out
 
 
 class SoundBox(QtWidgets.QGroupBox):
@@ -69,7 +105,12 @@ class SoundBox(QtWidgets.QGroupBox):
         self.b_del = QtWidgets.QPushButton(tr("🗑 Odebrat"))
         self.b_del.clicked.connect(self.remove)
         self.b_listen = QtWidgets.QPushButton(tr("▶ Poslech"))
-        self.b_listen.setToolTip(tr("Přehraje vybraný zvuk (déšť, hrom, kroky…) samostatně – otevře se v přehrávači"))
+        self.b_listen.setToolTip(tr("Přehraje vybraný zvuk (déšť, hrom, kroky…) přímo v programu; "
+                                    "dalším kliknutím se zastaví"))
+        self._play = None  # přehrávač, když zrovna hraje
+        self._play_timer = QtCore.QTimer(self)
+        self._play_timer.setSingleShot(True)
+        self._play_timer.timeout.connect(self._played)
         self.b_listen.clicked.connect(self.listen)
         self.b_own = QtWidgets.QPushButton(tr("🎵 Vlastní zvuk…"))
         self.b_own.setToolTip(tr("Přidá do knihovny vlastní zvuk nebo hudbu (MP3, WAV, OGG, FLAC, M4A)"))
@@ -146,6 +187,9 @@ class SoundBox(QtWidgets.QGroupBox):
     def listen(self, ask: bool = True):
         """▶ Poslech: vybraný zvuk (déšť, hrom…) samostatně v přehrávači. Vestavěné zvuky vyrobí FFmpeg –
         když chybí, nabídne stažení (dřív tlačítko jen mlčelo)."""
+        if self._play is not None:  # ■ Zastavit
+            self.stop_listen()
+            return
         key = self.sound.currentData()
         if not key:
             return
@@ -173,9 +217,40 @@ class SoundBox(QtWidgets.QGroupBox):
             if err:
                 QtWidgets.QMessageBox.warning(self, tr("Zvuk"), str(err))
             else:
-                _open(path)
+                self.play_file(path)
 
-        run_bg(lambda: sounds.sound_path(ff, key), done, owner=self)
+        run_bg(lambda: preview_wav(ff, key), done, owner=self)
+
+    def play_file(self, path):
+        """Zahraje WAV přímo v programu; tlačítko se změní na ■ Zastavit a po dohrání zpět."""
+        try:
+            player = _player()
+            player.play(str(path))
+        except Exception:  # noqa: BLE001 – přehrávání v programu nejde (jiný systém) → jiná aplikace
+            _open(path)
+            return
+        self._play = player
+        self.b_listen.setText(tr("■ Zastavit"))
+        self._play_timer.start(int(max(1.0, wav_seconds(path)) * 1000) + 300)
+
+    def hideEvent(self, e):  # zavření okna nebo přepnutí karty → zvuk nehraje dál
+        if self._play is not None:
+            self.stop_listen()
+        super().hideEvent(e)
+
+    def stop_listen(self):
+        p, self._play = self._play, None
+        self._play_timer.stop()
+        if p is not None:
+            try:
+                p.stop()
+            except Exception:  # noqa: BLE001
+                pass
+        self.b_listen.setText(tr("▶ Poslech"))
+
+    def _played(self):
+        self._play = None
+        self.b_listen.setText(tr("▶ Poslech"))
 
     # ------------------------------------------------------------ zvuky kapitoly
     def set_items(self, items, seconds: float = 0.0):

@@ -73,6 +73,11 @@
 # Historie verzí
 
 **Nová verze**
+- ⬇ LibreTranslate: vlastní Python 3.12 si program stahuje jako oficiální balíček z python.org (asi 15 MB) a rozbalí ho do své složky – bez nástroje uv. Ten ve Windows končil chybou „Failed to create Python minor version link directory … os error 448 (nedůvěryhodný přípojný bod)“. Zbytky po uv program sám smaže.
+- 🎧 Stránka Média → Audiokniha má celá pás karet jako Word. Namlouvání už není ve zvláštním okně: karty 🎙 Namluvit, 👥 Postavy a 💾 Uložení MP3 jsou přímo na stránce, vedle nich karty hotové audioknihy 🎧 Hotová audiokniha, 📝 Název a obálka a 📤 Uložit jako. Vpravo nahoře jsou vždy tlačítka 📂 Otevřít knihu… (jako první) a pod ním 🎧 Namluvit; po namluvení se hotová audiokniha hned otevře k úpravám.
+- ▶ Poslech u zvuků na pozadí hraje přímo v programu – už se neotevírá jiná aplikace ani dotaz, v čem zvuk přehrát. Během hraní je na tlačítku ■ Zastavit; zvuk se zastaví i po zavření okna.
+
+**1.0.308 (25. 12. 2026)**
 - 🌐 LibreTranslate → Jazyky serveru → 🌐 Vybrat jazyky…: přes 50 jazyků k zaškrtnutí (ukrajinština, polština, japonština…). Chybějící jazyky se stáhnou; běžící server spuštěný programem se sám spustí znovu s novými jazyky.
 - ⬇ LibreTranslate se nainstaluje i s Pythonem 3.14/3.15 nebo úplně bez Pythonu: program si stáhne vlastní Python 3.12 jen pro LibreTranslate (nástrojem uv) – dřív instalace skončila chybou „metadata-generation-failed … numpy“. Když instalace s Pythonem v počítači selže, program to sám zkusí znovu s vlastním. Váš Python zůstane beze změny.
 

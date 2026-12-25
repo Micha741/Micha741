@@ -36,10 +36,13 @@ def _open_path(p: Path):
 class MediaPanel(QtWidgets.QWidget):
     """Hotová audiokniha (kind="audio") nebo hotový film (kind="video") ve složce: úpravy a uložení jinak."""
 
-    def __init__(self, win, kind: str):
+    def __init__(self, win, kind: str, ribbon: bool = False):
+        """ribbon=True: ovládání (složka, kapitola, popis, uložení jinak) nejde pod tabulku, ale do karet
+        pásu (ribbon_pages) – stránka Média → Audiokniha jako Word."""
         super().__init__()
         self.win, self.kind = win, kind
         self.audio = kind == "audio"
+        self.ribbon = ribbon
         self.folder: Path | None = None
         self.tracks: list[media.Track] = []
         self.removed: list[media.Track] = []
@@ -57,7 +60,13 @@ class MediaPanel(QtWidgets.QWidget):
         top.addWidget(self.b_folder)
         self.folder_label = label(tr("Zatím není otevřená žádná složka."), "Hint")
         top.addWidget(self.folder_label, 1)
-        lay.addLayout(top)
+        if not ribbon:
+            lay.addLayout(top)
+        else:
+            self.folder_label.setWordWrap(False)
+            self.folder_label.setMaximumWidth(170)
+            self.b_folder.setText(tr("📂 Otevřít…"))
+            self.b_folder.setToolTip(tr("Otevřít hotovou audioknihu – složku se soubory kapitol (MP3, M4B, WAV…)"))
 
         self.table = QtWidgets.QTableWidget(0, 4 if self.audio else 5)
         self.table.setHorizontalHeaderLabels(["#", tr("Název kapitoly (dvojklikem upravíte)"), tr("Délka"),
@@ -92,10 +101,11 @@ class MediaPanel(QtWidgets.QWidget):
         self.b_redo.setToolTip(tr("Kapitolu znovu z knihy, která je otevřená v okně knihy (třeba po opravě textu "
                                   "nebo jiným hlasem) – nahradí soubor"))
         self.b_redo.clicked.connect(self.redo)
-        for b in (self.b_play, self.b_up, self.b_down, self.b_remove, self.b_redo):
-            row.addWidget(b)
-        row.addStretch(1)
-        lay.addLayout(row)
+        if not ribbon:
+            for b in (self.b_play, self.b_up, self.b_down, self.b_remove, self.b_redo):
+                row.addWidget(b)
+            row.addStretch(1)
+            lay.addLayout(row)
         self.editbox = None
         if not self.audio:
             from qt_video_edit import EditBox
@@ -125,21 +135,31 @@ class MediaPanel(QtWidgets.QWidget):
         b_cover.clicked.connect(self.choose_cover)
         crow.addWidget(b_cover)
         crow.addStretch(1)
-        if self.audio:
+        if ribbon:
+            form.removeRow(0)  # pole jsou v kartě „Hotová audiokniha“
+            self.book = QtWidgets.QLineEdit()
+            for e in (self.book, self.author):
+                e.setFixedWidth(220)
+            self.cover_view.setFixedSize(36, 48)
+            b_cover.setText(tr("Změnit…"))
+            b_cover.setToolTip(tr("Změnit obálku audioknihy"))
+        elif self.audio:
             form.addRow(tr("Autor:"), self.author)
             form.addRow(tr("Obálka:"), crow)
+            lay.addLayout(form)
         else:
             self.cover_view.hide()
             b_cover.hide()
-        lay.addLayout(form)
+            lay.addLayout(form)
         srow = QtWidgets.QHBoxLayout()
         self.b_save = QtWidgets.QPushButton(tr("💾 Uložit změny"))
         self.b_save.setToolTip(tr("Pořadí, názvy, odebrané kapitoly" + (" a obálku" if self.audio else "")
                                   + " uloží přímo do souborů ve složce"))
         self.b_save.clicked.connect(self.save_changes)
-        srow.addWidget(self.b_save)
-        srow.addStretch(1)
-        lay.addLayout(srow)
+        if not ribbon:
+            srow.addWidget(self.b_save)
+            srow.addStretch(1)
+            lay.addLayout(srow)
 
         ebox = QtWidgets.QGroupBox(tr("Uložit jako jiný formát"))
         eg = QtWidgets.QGridLayout(ebox)
@@ -176,7 +196,30 @@ class MediaPanel(QtWidgets.QWidget):
         self.b_export.clicked.connect(self.export)
         eg.addWidget(self.b_export, 6 if not self.audio else 4, 2)
         eg.setColumnStretch(1, 1)
-        lay.addWidget(ebox)
+        if ribbon:
+            import qt_ribbon as rb
+
+            self.b_save2 = QtWidgets.QPushButton(self.b_save.text())  # i v kartě Název a obálka
+            self.b_save2.setToolTip(self.b_save.toolTip())
+            self.b_save2.clicked.connect(self.save_changes)
+
+            ebox.deleteLater()
+            self.fmt.setMinimumContentsLength(18)
+            self.ribbon_pages = [
+                (tr("🎧 Hotová audiokniha"), rb.row(
+                    rb.group(tr("Složka"), [self.b_folder, self.b_save], [self.folder_label]),
+                    rb.group(tr("Kapitola"), [self.b_play, self.b_redo], [self.b_up, self.b_down, self.b_remove]))),
+                (tr("📝 Název a obálka"), rb.row(
+                    rb.group(tr("Popis"), [tr("Název knihy:"), self.book], [tr("Autor:"), self.author]),
+                    rb.group(tr("Obálka"), [self.cover_view, b_cover]),
+                    rb.group(tr("Změny"), [self.b_save2]))),
+                (tr("📤 Uložit jako"), rb.row(
+                    rb.group(tr("Formát"), [tr("Formát:"), self.fmt], [tr("Kvalita:"), self.quality]),
+                    rb.group(tr("Možnosti"), [self.single], [self.use_edits]),
+                    rb.group(tr("Uložit"), [self.b_export]))),
+            ]
+        else:
+            lay.addWidget(ebox)
         self.bar = QtWidgets.QProgressBar()
         self.bar.setRange(0, 1000)
         self.bar.setVisible(False)
@@ -256,8 +299,9 @@ class MediaPanel(QtWidgets.QWidget):
         if self.tracks:
             self.table.selectRow(min(select, len(self.tracks) - 1))
         total = sum(t.seconds for t in self.tracks)
-        self.folder_label.setText(f"{self.folder} · " + tr("{} kapitol").format(len(self.tracks))
-                                  + (f" · {media.fmt_time(total)}" if total else ""))
+        info = tr("{} kapitol").format(len(self.tracks)) + (f" · {media.fmt_time(total)}" if total else "")
+        self.folder_label.setText(f"{self.folder.name if self.ribbon else self.folder} · {info}")
+        self.folder_label.setToolTip(f"{self.folder} · {info}")
         self._update_buttons()
 
     def refresh_edit_column(self):
@@ -372,8 +416,10 @@ class MediaPanel(QtWidgets.QWidget):
 
     def _update_buttons(self):
         has = bool(self.tracks) and not self.busy
-        for b in (self.b_play, self.b_up, self.b_down, self.b_remove, self.b_redo, self.b_save, self.b_export):
-            b.setEnabled(has)
+        for b in (self.b_play, self.b_up, self.b_down, self.b_remove, self.b_redo, self.b_save, self.b_export,
+                  getattr(self, "b_save2", None)):
+            if b is not None:
+                b.setEnabled(has)
         self.b_folder.setEnabled(not self.busy)
         if self.editbox is not None:
             self.editbox.show_track()
@@ -675,28 +721,10 @@ class MediaPage(QtWidgets.QWidget):
         self.tabs.setDocumentMode(True)
         outer.addWidget(self.tabs, 1)
 
-        # ---------- audiokniha
-        aw = QtWidgets.QWidget()
-        al = QtWidgets.QVBoxLayout(aw)
-        al.setContentsMargins(8, 10, 8, 8)
-        nbox = QtWidgets.QGroupBox(tr("Nová audiokniha z knihy"))
-        nl = QtWidgets.QHBoxLayout(nbox)
-        self.audio_book = label("", None)
-        nl.addWidget(self.audio_book, 1)
-        self.b_audio = QtWidgets.QPushButton(tr("🎧 Namluvit audioknihu…"))
-        self.b_audio.setToolTip(tr("Hlas, postavy jinými hlasy, kapitoly a kvalita – každá kapitola jako MP3"))
-        self.b_audio.clicked.connect(self.make_audiobook)
-        nl.addWidget(self.b_audio)
-        b_open = QtWidgets.QPushButton(tr("📂 Otevřít knihu…"))
-        b_open.clicked.connect(lambda: self.film.open_book())
-        nl.addWidget(b_open)
-        al.addWidget(nbox)
-        ebox = QtWidgets.QGroupBox(tr("Hotová audiokniha – úpravy a uložení do jiného formátu"))
-        el = QtWidgets.QVBoxLayout(ebox)
-        self.audio_panel = MediaPanel(win, "audio")
-        el.addWidget(self.audio_panel)
-        al.addWidget(ebox, 1)
-        self.tabs.addTab(_scroll(aw), tr("🎧 Audiokniha"))
+        # ---------- audiokniha: jedna stránka s pásem karet jako Word – namlouvání i hotová audiokniha
+        self.audio_page = AudioPage(win, self)
+        self.audio_panel = self.audio_page.panel
+        self.tabs.addTab(self.audio_page, tr("🎧 Audiokniha"))
 
         # ---------- obrázkový film
         self.film = FilmPage(win)
@@ -727,29 +755,153 @@ class MediaPage(QtWidgets.QWidget):
 
     @property
     def busy(self) -> bool:
-        return (self.film.busy or self.film.photo_box.busy or self.comic.busy or self.audio_panel.busy
+        return (self.film.busy or self.film.photo_box.busy or self.comic.busy or self.audio_page.busy
                 or self.video_panel.busy)
 
     def refresh(self):
         self.film.refresh()
         self.comic.refresh()
+        self.audio_page.refresh()
+
+    @property
+    def b_audio(self):
+        """🎧 Namluvit (bez otevřené knihy jen nepřístupný zástupce)."""
+        ap = self.audio_page
+        return ap.narrator.b_start if ap.narrator is not None else ap.b_start
+
+
+class AudioPage(QtWidgets.QWidget):
+    """Média → Audiokniha jako Word: nahoře pás karet – 🎙 Namluvit, 👥 Postavy, 💾 Uložení MP3 (namlouvání
+    knihy z okna knihy) a 🎧 Hotová audiokniha, 📤 Uložit jako (úpravy hotové). Pod pásem pracovní plocha
+    podle zvolené karty: hlasy a postavy, nebo kapitoly hotové audioknihy se zvuky na pozadí."""
+
+    NARRATE_TABS = 3
+
+    def __init__(self, win, media_page):
+        super().__init__()
+        self.win, self.media_page = win, media_page
+        self.narrator = None  # AudiobookDialog(embedded) pro knihu v okně knihy
+        self._book_key = None
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        self.panel = MediaPanel(win, "audio", ribbon=True)
+        self.ribbon = QtWidgets.QTabWidget()
+        self.ribbon.setObjectName("Ribbon")
+        self.ribbon.setDocumentMode(True)
+        from qt_editor import RibbonGroup, vline
+
+        self.acts = RibbonGroup(tr("Audiokniha"))
+        self.b_book = QtWidgets.QPushButton(tr("📂 Otevřít knihu…"))
+        self.b_book.setToolTip(tr("Kniha, ze které se audiokniha namluví (napsaná, přeložená, EPUB, DOCX…)"))
+        self.b_book.clicked.connect(lambda: self.media_page.film.open_book())
+        self.b_start = QtWidgets.QPushButton(tr("🎧 Namluvit"))  # bez knihy jen zástupce
+        self.b_start.setEnabled(False)
+        top = QtWidgets.QFrame()
+        top.setObjectName("RibbonBar")
+        tl = QtWidgets.QHBoxLayout(top)
+        tl.setContentsMargins(0, 0, 8, 0)
+        tl.addWidget(self.ribbon, 1)
+        tl.addWidget(vline())
+        tl.addWidget(self.acts, 0, QtCore.Qt.AlignVCenter)
+        lay.addWidget(top)
+        self.stack = QtWidgets.QStackedWidget()
+        lay.addWidget(self.stack, 1)
+        # plocha namlouvání (bez otevřené knihy jen výzva)
+        self.no_book = QtWidgets.QWidget()
+        nl = QtWidgets.QVBoxLayout(self.no_book)
+        self.no_book_text = label(tr("Otevřete knihu – audiokniha se namluví z knihy v okně knihy (napsané, "
+                                     "přeložené i otevřené z EPUB, DOCX…)."), "Hint")
+        nl.addWidget(self.no_book_text)
+        nb = QtWidgets.QPushButton(tr("📂 Otevřít knihu…"))
+        nb.clicked.connect(lambda: self.media_page.film.open_book())
+        nl.addWidget(nb, 0, QtCore.Qt.AlignLeft)
+        nl.addStretch(1)
+        self.narrate_area = QtWidgets.QStackedWidget()
+        self.narrate_area.addWidget(self.no_book)
+        self.stack.addWidget(self.narrate_area)
+        pw = QtWidgets.QWidget()
+        pl = QtWidgets.QVBoxLayout(pw)
+        pl.setContentsMargins(8, 6, 8, 6)
+        pl.addWidget(self.panel, 1)
+        self.stack.addWidget(_scroll(pw))
+        self._narrate_pages = [(tr("🎙 Namluvit"), self._placeholder()), (tr("👥 Postavy"), self._placeholder()),
+                               (tr("💾 Uložení MP3"), self._placeholder())]
+        self._rebuild_ribbon()
+        self.ribbon.currentChanged.connect(self._tab_changed)
+
+    def _placeholder(self):
+        w = label(tr("Nejdřív otevřete knihu (📂 Otevřít knihu…)."), "Hint")
+        w.setContentsMargins(10, 10, 10, 10)
+        return w
+
+    def _rebuild_ribbon(self):
+        cur = self.ribbon.currentIndex()
+        self.ribbon.blockSignals(True)
+        keep = {id(p) for _t, p in self._narrate_pages + self.panel.ribbon_pages}
+        while self.ribbon.count():
+            page = self.ribbon.widget(0)
+            self.ribbon.removeTab(0)
+            if id(page) not in keep:  # karty předchozí knihy
+                page.deleteLater()
+        for title, page in self._narrate_pages + self.panel.ribbon_pages:
+            self.ribbon.addTab(page, title)
+        self.ribbon.setCurrentIndex(max(0, cur))
+        self.ribbon.blockSignals(False)
+        grid = self.acts.grid
+        acts = [self.b_book] + (self.narrator.actions if self.narrator else [self.b_start])  # otevřít je první
+        while grid.count():
+            it = grid.takeAt(0)
+            w = it.widget()
+            if w is None or w in acts:
+                continue
+            if w in (self.b_start, self.b_book):  # zástupce bez knihy – schovat, bude se hodit
+                w.hide()
+                w.setParent(self)
+            else:  # tlačítka předchozí knihy
+                w.deleteLater()
+        for i, b in enumerate(acts):  # pod sebe – karty mají víc místa
+            grid.addWidget(b, i, 0)
+            if b in (self.b_start, self.b_book):
+                b.show()
+        self._tab_changed(self.ribbon.currentIndex())
+
+    def _tab_changed(self, i: int):
+        self.stack.setCurrentIndex(0 if i < self.NARRATE_TABS else 1)
+
+    def show_finished(self):
+        """Karta 🎧 Hotová audiokniha (úpravy, zvuky na pozadí, uložení jinak)."""
+        self.ribbon.setCurrentIndex(self.NARRATE_TABS)
+
+    def refresh(self):
+        """Kniha v okně knihy se změnila → namlouvání pro ni (rozpracované namlouvání se nepřeruší)."""
         ed = getattr(self.win, "editor", None)
         has = bool(ed is not None and ed.project.get("chapters"))
-        self.b_audio.setEnabled(has)
-        self.audio_book.setText(f"<b>{ed.outline.get('title') or tr('kniha')}</b> – "
-                                + tr("{} kapitol").format(len(ed.project['chapters'])) if has else
-                                tr("Otevřete knihu – audiokniha se namluví z knihy v okně knihy (napsané, "
-                                   "přeložené i otevřené z EPUB, DOCX…)."))
-
-    def make_audiobook(self):
-        ed = self.win.editor
-        if ed is None or not ed.project.get("chapters"):
+        key = (id(ed), id(ed.project), len(ed.project["chapters"])) if has else None
+        if key == self._book_key or (self.narrator is not None and self.narrator.busy):
             return
-        from qt_audiobook import AudiobookDialog
+        self._book_key = key
+        if self.narrator is not None:
+            self.narrate_area.removeWidget(self.narrator)
+            self.narrator.deleteLater()
+            self.narrator = None
+        if has:
+            from qt_audiobook import AudiobookDialog
 
-        dlg = AudiobookDialog(ed, self)
-        dlg.exec()
-        files = getattr(dlg, "files", None)
-        if files:
-            self.audio_panel.load(files[0].parent)  # hotovou audioknihu jde hned upravit / uložit jinak
+            self.narrator = AudiobookDialog(ed, self, embedded=True, on_done=self._narrated)
+            self.narrate_area.addWidget(self.narrator)
+            self.narrate_area.setCurrentWidget(self.narrator)
+            self._narrate_pages = self.narrator.ribbon_pages
+        else:
+            self.narrate_area.setCurrentWidget(self.no_book)
+            self._narrate_pages = [(t, self._placeholder()) for t, _p in self._narrate_pages]
+        self._rebuild_ribbon()
+
+    def _narrated(self, files):
+        self.panel.load(files[0].parent)  # hotovou audioknihu jde hned upravit / uložit jinak
+        self.show_finished()
+
+    @property
+    def busy(self) -> bool:
+        return self.panel.busy or bool(self.narrator is not None and self.narrator.busy)
 

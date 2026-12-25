@@ -4020,3 +4020,96 @@ def test_settings_libre_pick_languages(qapp, monkeypatch):
     qapp.processEvents()
     assert "stáhnou se při dalším spuštění" in page.libre_log.toPlainText()
     win.close()
+
+
+def test_sound_listen_plays_inside_program(qapp, monkeypatch, tmp_path):
+    """▶ Poslech: zvuk zahraje program sám (bez jiné aplikace), tlačítko ■ Zastavit ho zastaví."""
+    import wave
+
+    import film
+    import qt_sounds
+
+    wav = tmp_path / "déšť.wav"
+    with wave.open(str(wav), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(8000)
+        w.writeframes(b"\0\0" * 8000)
+    played, opened = [], []
+
+    class Player:
+        def play(self, p):
+            played.append(p)
+
+        def stop(self):
+            played.append("stop")
+
+    monkeypatch.setattr(qt_sounds, "_player", Player)
+    monkeypatch.setattr(qt_sounds, "_open", opened.append)
+    monkeypatch.setattr(film, "ffmpeg_exe", lambda: "ffmpeg")
+    monkeypatch.setattr(qt_sounds, "preview_wav", lambda ff, key: wav)
+    box = qt_sounds.SoundBox(lambda what: None)
+    assert box.sound.count() and box.sound.currentData()
+    box.listen()
+    for _ in range(300):
+        qapp.processEvents()
+        if played:
+            break
+        QtCore.QThread.msleep(10)
+    assert played == [str(wav)] and not opened and box.b_listen.text() == "■ Zastavit"
+    assert 1000 <= box._play_timer.interval() <= 1500  # 1 s zvuku → tlačítko se samo vrátí
+    box.listen()  # ■ Zastavit
+    assert played[-1] == "stop" and box.b_listen.text() == "▶ Poslech"
+    box.deleteLater()
+
+
+def test_media_audiobook_page_is_ribbon_with_narration(qapp, tmp_path, monkeypatch):
+    """Média → Audiokniha jako Word: karty Namluvit / Postavy / Uložení MP3 i Hotová audiokniha / Uložit jako
+    v jednom pásu; namluvení proběhne přímo na stránce a hotová audiokniha se hned otevře k úpravám."""
+    import audiobook as ab
+    import qt_main
+    from qt_editor import BookEditor
+
+    pytest.importorskip("lameenc")
+    import test_audiobook as ta
+
+    monkeypatch.setattr(ab, "make_synth", lambda voice, rate=1.0, engines=None: ta.tone_synth([]))
+    win = qt_main.MainWindow()
+    page = win.media_page.audio_page
+    names = [page.ribbon.tabText(i) for i in range(page.ribbon.count())]
+    assert names == ["🎙 Namluvit", "👥 Postavy", "💾 Uložení MP3", "🎧 Hotová audiokniha", "📝 Název a obálka",
+                     "📤 Uložit jako"]
+    assert page.narrator is None and not win.media_page.b_audio.isEnabled()
+    proj = {"language": "čeština", "outline": json.loads(json.dumps(OUTLINE)), "words": 1000,
+            "chapters": [{"text": "První kapitola.", "summary": ""}, {"text": "Druhá kapitola.", "summary": ""}]}
+    proj["outline"]["chapters"] = proj["outline"]["chapters"][:2]
+    p = tmp_path / "a.kniha.json"
+    bw.save_project(p, proj)
+    ed = BookEditor(proj, p, None, text_assist={}, save_options=lambda: None, app_cfg={"engines": {}})
+    monkeypatch.setattr(win, "editor", ed, raising=False)
+    win.media_page.refresh()
+    nar = page.narrator
+    assert nar is not None and nar.embedded and win.media_page.b_audio is nar.b_start and nar.b_start.isEnabled()
+    assert page.ribbon.count() == 6 and page.stack.currentIndex() == 0
+    page.ribbon.setCurrentIndex(3)
+    assert page.stack.currentIndex() == 1          # karta hotové audioknihy → její kapitoly
+    page.ribbon.setCurrentIndex(0)
+    nar.reject()                                    # Esc nic nezavře
+    assert page.narrator is nar
+    nar.start()
+    for _ in range(500):
+        qapp.processEvents()
+        if not nar.busy:
+            break
+        QtCore.QThread.msleep(10)
+    qapp.processEvents()
+    assert page.panel.table.rowCount() == 2 and page.ribbon.currentIndex() == 3
+    win.media_page.refresh()                        # stejná kniha → namlouvání zůstane
+    assert page.narrator is nar
+    monkeypatch.setattr(win, "editor", None, raising=False)
+    win.media_page.refresh()
+    assert page.narrator is None and not win.media_page.b_audio.isEnabled()
+    assert page.ribbon.count() == 6 and "otevřete knihu" in page.ribbon.widget(0).text().lower()
+    ed.dirty = False
+    ed.close()
+    win.close()
