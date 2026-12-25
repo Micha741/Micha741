@@ -347,7 +347,7 @@ class AudiobookDialog(QtWidgets.QDialog):
             c = engines.get("claude", {})
             key = c.get("api_key") or os.environ.get("ANTHROPIC_API_KEY")
             if not key:
-                raise ab.AudiobookError(tr("Chybí Claude API klíč – zadejte ho v Nastavení."))
+                raise ab.AudiobookError(tr("Chybí Claude API klíč – zadejte ho v Nastavení, nebo vedle tlačítka vyberte jinou AI (Ollama, Gemini)."))
             backend = bw.ClaudeBackend(key, c.get("model") or DEFAULT_MODEL, "čeština", self.append, self.cancel)
             return backend.complete
         eng = core.make_engine(svc, "čeština", engines.get(svc, {}), "")

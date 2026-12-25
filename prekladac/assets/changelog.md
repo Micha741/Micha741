@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🤖 Navrhnout AI v kartě 🔉 Zvuky má vedle sebe výběr AI (Claude, Gemini, OpenAI-kompatibilní, Ollama) – bez klíče Claude stačí zvolit třeba Ollamu. Volba se pamatuje.
 - ■ Zastavit při namlouvání audioknihy na stránce Média → Audiokniha: tlačítko se teď ukáže vpravo nahoře (pod 🎧 Namluvit) – v 1.0.311 chybělo. Stejně jde zastavit i 🤖 Určit mluvčí pomocí AI.
 - 🔉 Zvuky na pozadí hotové audioknihy mají vlastní kartu 🔉 Zvuky v pásu (zvuk, hlasitost, od, délka, přidat, poslech, AI). Seznam zvuků vybrané kapitoly je vpravo vedle kapitol. Karty mají kratší názvy, aby se vešly: 🎙 Namluvit, 👥 Postavy, 💾 MP3, 🎧 Hotová, 🔉 Zvuky, 📝 Popis, 📤 Uložit jako.
 - ⬇ LibreTranslate: po úspěšné instalaci se výpis pod tlačítky za pár sekund sám zavře a tlačítko ukáže „✓ Nainstalováno a běží“. Při chybě výpis zůstane otevřený.

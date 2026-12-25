@@ -12,6 +12,9 @@ import sounds
 from i18n import tr
 from qt_common import label, run_bg
 
+AI_SERVICES = {"Claude": "claude", "Google Gemini": "gemini", "OpenAI-kompatibilní": "openai",
+               "Ollama (v počítači)": "ollama"}
+
 
 def _open(path):
     from qt_media import _open_path
@@ -126,10 +129,18 @@ class SoundBox(QtWidgets.QGroupBox):
         menu.addAction(tr("Pro všechny kapitoly"), lambda: on_suggest and on_suggest(True))
         self.b_ai.setMenu(menu)
         self.b_ai.setVisible(on_suggest is not None)
+        self.ai_service = QtWidgets.QComboBox()  # kterou AI se zvuky navrhnou (bez klíče Claude třeba Ollama)
+        self.ai_service.setToolTip(tr("Kterou AI se zvuky navrhnou – Ollama běží v počítači zdarma, Gemini má "
+                                      "bezplatný limit; klíče se zadávají v Nastavení"))
+        for text, key in AI_SERVICES.items():
+            self.ai_service.addItem(tr(text), key)
+        self.ai_service.setVisible(on_suggest is not None)
         self.b_own.setVisible(own)
         self.b_dir.setVisible(own)
         for b in (self.b_add, self.b_del, self.b_listen, self.b_ai, self.b_own, self.b_dir):
             brow.addWidget(b)
+            if b is self.b_ai:
+                brow.addWidget(self.ai_service)
         brow.addStretch(1)
         g.addLayout(brow, 3, 0, 1, 4)
 
@@ -169,7 +180,8 @@ class SoundBox(QtWidgets.QGroupBox):
             self.ribbon_groups = [
                 rb.group(tr("Zvuk"), [tr("Zvuk:"), self.sound, tr("Hlasitost:"), self.vol],
                          [tr("Od:"), self.start, tr("Délka:"), self.dur]),
-                rb.group(tr("Úpravy"), [self.b_add, self.b_listen], [self.b_del, self.b_ai])]
+                rb.group(tr("Úpravy"), [self.b_add, self.b_listen], [self.b_del, None]),
+                rb.group(tr("AI"), [self.b_ai], [self.ai_service])]
             self.b_ai.setText(tr("🤖 Navrhnout AI"))
             for w in (self.start, self.dur):
                 w.setMaximumWidth(110)
@@ -179,6 +191,9 @@ class SoundBox(QtWidgets.QGroupBox):
         self.fill_library()
 
     # ------------------------------------------------------------ knihovna
+    def set_ai_service(self, key: str):
+        self.ai_service.setCurrentIndex(max(0, self.ai_service.findData(key or "claude")))
+
     def fill_library(self, select: str = ""):
         lib = sounds.library() if self.own else {k: v[0] for k, v in sounds.BUILTIN.items()}
         cur, mus = select or self.sound.currentData(), self.music.currentData()

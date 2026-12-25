@@ -120,6 +120,7 @@ class MediaPanel(QtWidgets.QWidget):
 
             self.soundbox = SoundBox(self._audio_sounds_changed, own=False, on_suggest=self.suggest_sounds,
                                      ribbon=ribbon)
+            self.soundbox.set_ai_service(win.cfg.get("sound_ai_service") or win.cfg.get("book_service", "claude"))
             if ribbon:  # kapitoly vlevo, zvuky vybrané kapitoly vpravo
                 i = lay.indexOf(self.table)
                 lay.removeWidget(self.table)
@@ -360,8 +361,10 @@ class MediaPanel(QtWidgets.QWidget):
                 "názvu souboru."))
             return
         ed.store_current()
-        svc = proj.get("service") or "claude"
-        engines, lang, model = self.win.cfg.get("engines", {}), proj.get("language") or "čeština", proj.get("model", "")
+        svc = self.soundbox.ai_service.currentData() or "claude"
+        engines, lang = self.win.cfg.get("engines", {}), proj.get("language") or "čeština"
+        model = proj.get("model", "") if svc == (proj.get("service") or "claude") else ""
+        self.win.cfg["sound_ai_service"] = svc
         ff = film.ffmpeg_exe()
         self._busy(True)
         self.log.clear()
@@ -389,6 +392,9 @@ class MediaPanel(QtWidgets.QWidget):
             self._busy(False)
             if err:
                 self.log.appendPlainText("✗ " + str(err))
+                if "API" in str(err):
+                    self.log.appendPlainText(tr("   Vyberte jinou AI vedle tlačítka 🤖 Navrhnout AI (třeba Ollama nebo "
+                                                "Gemini), nebo zadejte klíč v Nastavení."))
                 return
             n = 0
             for name, items in res.items():

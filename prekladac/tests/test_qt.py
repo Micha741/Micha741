@@ -4108,6 +4108,10 @@ def test_media_audiobook_page_is_ribbon_with_narration(qapp, tmp_path, monkeypat
     qapp.processEvents()
     assert page.panel.table.rowCount() == 2 and page.ribbon.currentIndex() == 3
     assert nar.b_close.isHidden()
+    sb = page.panel.soundbox                        # 🤖 Navrhnout AI jde i jinou AI než Claude
+    assert sb.ai_service.count() == 4 and not sb.ai_service.isHidden()
+    sb.set_ai_service("ollama")
+    assert sb.ai_service.currentData() == "ollama"
     win.media_page.refresh()                        # stejná kniha → namlouvání zůstane
     assert page.narrator is nar
     monkeypatch.setattr(win, "editor", None, raising=False)
