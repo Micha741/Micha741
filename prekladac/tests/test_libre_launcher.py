@@ -106,6 +106,8 @@ def test_ensure_running_starts_hidden_server_and_stop(clean, monkeypatch):
     up = iter([False, False, True])
     monkeypatch.setattr(ll, "is_up", lambda url, timeout=2: next(up, True))
     monkeypatch.setattr(ll.subprocess, "Popen", P)
+    killed = []
+    monkeypatch.setattr(ll, "_run", lambda cmd, timeout=30: killed.append(cmd))  # taskkill ve Windows
     msgs = []
     assert ll.ensure_running("http://localhost:5001", msgs.append)
     assert started[0][1:] == ["--host", "127.0.0.1", "--port", "5001", "--load-only", "en,cs,de"]
@@ -113,6 +115,7 @@ def test_ensure_running_starts_hidden_server_and_stop(clean, monkeypatch):
     proc = ll._proc
     ll.stop()
     assert not proc.alive and not ll.started_by_us()
+    assert sys.platform != "win32" or killed[0][:3] == ["taskkill", "/F", "/T"]
 
 
 def test_ensure_running_off_remote_or_missing(clean, monkeypatch):
