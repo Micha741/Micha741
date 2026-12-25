@@ -3957,3 +3957,50 @@ def test_panel_place_box_fill_places_and_draw(qapp, tmp_path, monkeypatch):
     assert drawn and "{" not in drawn[0]                                   # místo se rozbalilo do popisu domu
     ed.dirty = False
     win.close()
+
+
+def test_settings_components_has_ffmpeg(qapp, monkeypatch, tmp_path):
+    """Nastavení → Součásti: FFmpeg má svůj rámeček se stavem a tlačítkem ke stažení."""
+    import film
+    import qt_main
+
+    win = qt_main.MainWindow()
+    page = win.settings
+    monkeypatch.setattr(film, "ffmpeg_exe", lambda: None)
+    page.refresh_ffmpeg()
+    assert "není stažený" in page.ff_status.text() and page.b_ffmpeg.text() == "⬇ Stáhnout FFmpeg"
+    exe = tmp_path / "ffmpeg.exe"
+    monkeypatch.setattr(film, "download_ffmpeg", lambda log=print: (log("stahuji"), str(exe))[1])
+    monkeypatch.setattr(film, "ffmpeg_exe", lambda: str(exe))
+    page.download_ffmpeg()
+    for _ in range(300):
+        qapp.processEvents()
+        if page.b_ffmpeg.isEnabled():
+            break
+        QtCore.QThread.msleep(10)
+    qapp.processEvents()
+    assert "připravený" in page.ff_status.text() and "stažený" in page.comp_log.toPlainText()
+    win.close()
+
+
+def test_settings_libre_install_button(qapp, monkeypatch):
+    """Nastavení → LibreTranslate → ⬇ Nainstalovat a spustit: použije nalezený server a spustí ho, průběh pod tlačítky."""
+    import libre_launcher
+    import qt_main
+
+    win = qt_main.MainWindow()
+    page = win.settings
+    installed = []
+    monkeypatch.setattr(libre_launcher, "find_exe", lambda search_python=True: None)
+    monkeypatch.setattr(libre_launcher, "install", lambda log: (installed.append(1), log("✓ nainstalováno"))[0])
+    monkeypatch.setattr(libre_launcher, "ensure_running", lambda url, log=None, cancel=None, force=False: force)
+    page.install_libre()
+    for _ in range(300):
+        qapp.processEvents()
+        if page.b_libre.isEnabled():
+            break
+        QtCore.QThread.msleep(10)
+    qapp.processEvents()
+    text = page.libre_log.toPlainText()
+    assert installed and "nainstalováno" in text and "připravený" in text
+    win.close()

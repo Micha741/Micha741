@@ -73,6 +73,11 @@
 # Historie verzí
 
 **Nová verze**
+- ⬇ LibreTranslate jedním tlačítkem (Nastavení → Služby a klíče → LibreTranslate → ⬇ Nainstalovat a spustit): program najde Python v počítači, LibreTranslate nainstaluje do své složky (nebo použije ten, který už máte z „pip install“) a server spustí. Pak ho spouští sám, když překládáte přes LibreTranslate, a po zavření ho ukončí – jako Ollamu. Nová pole: Jazyky serveru a Spouštění serveru.
+- ⬇ FFmpeg je nově v Nastavení → Součásti: ukáže, jestli je stažený, a jedním tlačítkem ho stáhne (potřebují ho zvuky na pozadí a jejich ▶ Poslech, obrázkový film a videa).
+- 📖 Návod LibreTranslate je přepracovaný: nejdřív tlačítko ⬇ Nainstalovat a spustit krok za krokem, pak velká část „Když to nejde – co zkusit“ (chybí Python, otevře se Microsoft Store, chyba instalace, obsazený port, pomalý start, kde je výpis serveru, jak začít znovu), ruční postup po jednotlivých příkazech, Docker a server pro domácí síť.
+
+**1.0.302 (23. 12. 2026)**
 - ▶ Poslech u zvuků na pozadí (déšť, hrom…): když chybí FFmpeg, program nabídne jeho stažení – dřív tlačítko nic neudělalo.
 - 🎧 Okno Namluvit audioknihu má pás karet jako Word a ostatní okna: Domů (kapitoly, rychlost, ukázka hlasu, postavy jinými hlasy), 👥 Postavy (hlasy mužských a ženských postav, Najít postavy, Určit mluvčí pomocí AI) a 💾 Uložení (kvalita MP3, uložené věty). Hlasy vypravěče jsou pod sebou vlevo, tabulka postav vpravo, průběh a záznam dole; tlačítka Namluvit a Zavřít jsou vždy vpravo nahoře.
 - 🤖 Určit mluvčí pomocí AI ukládá výsledek po každé kapitole – po zastavení, chybě nebo zavření okna hotové kapitoly zůstanou v knize a znovu se neurčují. Nalezené postavy (🔍 Najít postavy) se taky hned uloží.

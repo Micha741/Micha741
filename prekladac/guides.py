@@ -116,64 +116,115 @@ NEJDŘÍV: zvládne to váš počítač?
 
     "libre": """LibreTranslate – vlastní překladový server (zdarma, offline, pro pokročilé)
 
-NEJDŘÍV: potřebujete ho vůbec?
-  LibreTranslate překládá stejnými jazykovými modely (Argos) jako překladač „Offline v počítači“,
-  který je v Překladači už vestavěný a žádný server nepotřebuje. Pro jeden počítač tedy stačí
-  Offline v počítači (Nastavení → Součásti → stáhnout jazyky) – stejná kvalita, nic se neinstaluje.
+1. NEJDŘÍV: POTŘEBUJETE HO VŮBEC?
+  Pro jeden počítač ho nepotřebujete. Vestavěný překladač „Offline v počítači“ používá stejné
+  jazykové modely (Argos) a nic se k němu neinstaluje: Nastavení → Součásti → Offline překlad →
+  zaškrtnout jazyky → Stáhnout.
   Vlastní server se hodí, když chcete:
     • jeden server pro víc počítačů v domácnosti (modely se stahují jen jednou),
-    • překládat na výkonnějším počítači nebo domácím serveru / NAS, zatímco pracujete na notebooku,
-    • mít webovou stránku pro rychlý překlad v prohlížeči (http://localhost:5000).
-  Kvalita češtiny je slabší než u DeepL, Gemini nebo Claude; výhodou je, že text neopouští váš počítač.
+    • překládat na výkonnějším počítači nebo NAS, zatímco pracujete na notebooku,
+    • webovou stránku pro rychlý překlad v prohlížeči (http://localhost:5000).
+  Kvalita češtiny je slabší než u DeepL, Gemini nebo Claude. Výhoda: text neopouští váš počítač.
 
-MOŽNOST A – Python (jen tento počítač)
-  1. Nainstalujte Python 3.12 nebo 3.13 z https://www.python.org (při instalaci zaškrtněte
-     „Add python.exe to PATH“). Python 3.14 a novější LibreTranslate zatím nepodporuje.
-  2. V příkazovém řádku (Win+R → cmd) vytvořte samostatnou složku pro server:
-        py -3.12 -m venv %USERPROFILE%\\libretranslate
-        %USERPROFILE%\\libretranslate\\Scripts\\pip install libretranslate
-  3. Spusťte server jen s jazyky, které potřebujete (angličtinu nechte vždy – překládá se přes ni):
-        %USERPROFILE%\\libretranslate\\Scripts\\libretranslate --load-only en,cs,de
-     První spuštění stáhne jazykové modely (stovky MB), chvíli trvá. Okno nechte otevřené –
-     zavřením se server vypne.
-  4. Zkouška: v prohlížeči otevřete http://localhost:5000 – objeví se překladová stránka.
-  5. Tady v poli „Adresa serveru“ nechte http://localhost:5000, Uložit → Otestovat.
-  Spouštění se systémem: do souboru libretranslate.bat napište řádek z bodu 3 a soubor dejte do
-  složky Po spuštění (Win+R → shell:startup).
+2. NEJJEDNODUŠŠÍ – TLAČÍTKO ⬇ NAINSTALOVAT A SPUSTIT (doporučeno)
+  Potřebujete jen Python. Máte-li ho, přeskočte bod a.
+    a) Python: https://www.python.org → Downloads → Windows → stáhnout a spustit instalátor.
+       Na první obrazovce zaškrtněte „Add python.exe to PATH“, pak Install Now.
+    b) Tady v Nastavení → Služby a klíče → LibreTranslate nechte Adresu serveru
+       http://localhost:5000 a do Jazyků serveru napište kódy jazyků, které potřebujete
+       (např. en,cs,de; angličtina se přidá vždy, překládá se přes ni). Uložit.
+    c) Klikněte na ⬇ Nainstalovat a spustit. Průběh se píše pod tlačítky:
+         „Python … nalezen“ → „Instaluji LibreTranslate…“ (i desítky minut, stahuje se kolem 1–2 GB)
+         → „spouštím ho na pozadí“ → napoprvé stahuje jazyky (několik minut)
+         → „✓ LibreTranslate běží“.
+       Máte-li LibreTranslate už nainstalovaný (třeba „pip install libretranslate“), program ho najde
+       a instalaci přeskočí.
+    d) Klikněte na ✔ Otestovat. Hotovo – v hlavním okně zvolte překladač LibreTranslate.
+  Dál se o nic starat nemusíte: když překládáte přes LibreTranslate, program server spustí sám
+  (bez okna) a po zavření programu ho ukončí. Kdo server spouští sám, nastaví
+  Spouštění serveru → „Ne“.
+  Kde co je: instalace ve složce %APPDATA%\\Prekladac\\libretranslate, výpis serveru v souboru
+  %APPDATA%\\Prekladac\\libretranslate-serve.txt (obojí otevřete napsáním cesty do Win+R).
 
-MOŽNOST B – Docker (pohodlnější, sám se spouští)
+3. KDYŽ TO NEJDE – CO ZKUSIT
+  „V počítači není Python“
+    → Nainstalujte Python (bod 2a) se zaškrtnutým „Add python.exe to PATH“. Po instalaci zavřete
+      a znovu otevřete Překladač. Kontrola: Win+R → cmd → napište py -0 (vypíše verze Pythonu).
+    → Otevře se místo toho Microsoft Store? To je jen zástupce, ne Python: nainstalujte Python
+      z python.org, nebo v Nastavení Windows → Aplikace → Pokročilá nastavení aplikací →
+      Aliasy pro spouštění aplikací vypněte „python.exe“ a „python3.exe“.
+  „Instalace LibreTranslate skončila chybou“ (v hlášce je poslední výpis pipu)
+    → Zmiňuje-li verzi Pythonu, „wheel“, „Microsoft Visual C++“ nebo „metadata-generation-failed“,
+      je Python na některý balíček moc nový. Nainstalujte vedle něj Python 3.13 (verze můžou být
+      v počítači vedle sebe; program použije 3.13 přednostně), smažte složku
+      %APPDATA%\\Prekladac\\libretranslate a klikněte na tlačítko znovu.
+    → „No space left“ / „Nedostatek místa“: uvolněte na disku C: asi 5 GB.
+    → Chyba připojení nebo certifikátu: zkontrolujte internet; antivirus nebo firemní proxy může
+      stahování blokovat – zkuste to na chvíli bez kontroly HTTPS v antiviru.
+    → Instalace se zdá zaseknutá: u balíčku torch je dlouho ticho (stahuje se přes 200 MB). Na
+      pomalém disku nebo připojení počkejte i 30 minut.
+  „Server se nespustil“ / „LibreTranslate se hned ukončil“
+    → „port 5000 už používá jiný program“: běží jiný LibreTranslate (okno příkazového řádku,
+      Docker) – zavřete ho, nebo ve Správci úloh ukončete „libretranslate.exe“ / „python.exe“.
+      Případně změňte Adresu serveru na http://localhost:5001.
+    → Jiný důvod: otevřete výpis %APPDATA%\\Prekladac\\libretranslate-serve.txt – poslední řádky
+      řeknou proč. Častá pomoc: smazat složku %APPDATA%\\Prekladac\\libretranslate a nainstalovat
+      znovu (s Pythonem 3.13).
+  „nerozběhl se do 15 min“
+    → Napoprvé stahuje jazykové modely; na pomalém připojení to trvá. Server se spouští dál –
+      za pár minut klikněte na ✔ Otestovat. Méně jazyků v poli Jazyky serveru = rychlejší start.
+  „neběží žádný server (spojení odmítnuto)“ při překladu
+    → Spouštění serveru je „Ne“ a server neběží – přepněte na „Program ho spustí sám“, nebo ho
+      spusťte sami. U adresy jiného počítače musí server běžet tam (bod 6).
+  Překlad je velmi pomalý
+    → Server překládá na procesoru. Pomůže méně jazyků v Jazycích serveru, výkonnější počítač,
+      nebo pro jeden počítač „Offline v počítači“ (bez serveru, stejné modely).
+  Chcete začít úplně znovu
+    → Zavřete Překladač, smažte složku %APPDATA%\\Prekladac\\libretranslate a soubor
+      libretranslate-serve.txt vedle ní, otevřete Překladač a klikněte na tlačítko znovu.
+
+4. RUČNĚ V PŘÍKAZOVÉM ŘÁDKU (když tlačítko nechcete)
+  Win+R → cmd → Enter, příkazy pište po jednom, každý potvrďte Enterem:
+        cd /d %USERPROFILE%
+        py -m venv libretranslate
+        libretranslate\\Scripts\\python -m pip install --upgrade pip
+        libretranslate\\Scripts\\pip install libretranslate
+        libretranslate\\Scripts\\libretranslate --load-only en,cs,de
+  Hotovo je, když se objeví „Running on http://127.0.0.1:5000“. Okno nechte otevřené (zavřením se
+  server vypne) a tady nastavte Spouštění serveru → „Ne“, Uložit → ✔ Otestovat.
+  Máte LibreTranslate z „pip install libretranslate“? Kde je, ukáže where libretranslate (nebo
+  py -m pip show libretranslate → řádek Location: …\\Lib\\site-packages, program je v …\\Scripts).
+  Tlačítko ⬇ Nainstalovat a spustit ho najde samo.
+
+5. DOCKER (server běží sám i bez Překladače)
   1. Nainstalujte Docker Desktop (https://www.docker.com/products/docker-desktop/).
   2. V příkazovém řádku jednou spusťte:
         docker run -d --name libretranslate --restart unless-stopped -p 5000:5000 -e LT_LOAD_ONLY=en,cs,de -v lt-local:/home/libretranslate/.local libretranslate/libretranslate
      Server pak běží na pozadí a po restartu počítače se spustí sám (když běží Docker Desktop).
-     Modely zůstanou uložené ve svazku lt-local, takže se nestahují znovu.
-  3. Zkouška a nastavení jako v A (body 4 a 5). Aktualizace: docker pull libretranslate/libretranslate,
-     pak docker rm -f libretranslate a znovu příkaz z bodu 2.
+  3. Tady nastavte Spouštění serveru → „Ne“, Uložit → ✔ Otestovat.
+  Aktualizace: docker pull libretranslate/libretranslate, pak docker rm -f libretranslate a znovu
+  příkaz z bodu 2.
 
-MOŽNOST C – server pro celou domácí síť (jiný počítač, NAS)
-  1. Na serveru spusťte LibreTranslate podle A nebo B. U možnosti A přidejte --host 0.0.0.0,
-     jinak server odpovídá jen sám sobě:
+6. SERVER PRO CELOU DOMÁCÍ SÍŤ (jiný počítač, NAS)
+  1. Na serveru spusťte LibreTranslate s --host 0.0.0.0 (jinak odpovídá jen sám sobě):
         libretranslate --host 0.0.0.0 --load-only en,cs,de
-  2. Na serveru povolte v bráně Windows Defender Firewall příchozí spojení na port 5000
-     (Brána firewall → Upřesnit nastavení → Příchozí pravidla → Nové pravidlo → Port → TCP 5000).
-  3. Zjistěte IP adresu serveru (příkaz ipconfig → „Adresa IPv4“, např. 192.168.1.20).
-  4. Tady do „Adresa serveru“ napište http://192.168.1.20:5000, Uložit → Otestovat.
+     (v Dockeru je to samo).
+  2. Na serveru povolte ve Windows Defender Firewall příchozí spojení na port 5000
+     (Upřesnit nastavení → Příchozí pravidla → Nové pravidlo → Port → TCP 5000).
+  3. IP adresu serveru ukáže příkaz ipconfig („Adresa IPv4“, např. 192.168.1.20).
+  4. Tady do Adresy serveru napište http://192.168.1.20:5000, Spouštění serveru → „Ne“,
+     Uložit → ✔ Otestovat.
+  „odmítl spojení“ u adresy v síti = chybí --host 0.0.0.0 nebo pravidlo ve firewallu.
   Server nevystavujte do internetu (přesměrováním portu na routeru). Kdo by ho tam chtěl mít,
-  ať ho spustí s --api-keys a vytvoří klíče příkazem ltmanage keys add 1000 – klíč pak patří sem
+  ať ho spustí s --api-keys a klíče vytvoří příkazem ltmanage keys add 1000 – klíč patří sem
   do pole „API klíč“.
 
 VEŘEJNÝ SERVER
   libretranslate.com nabízí stejný server za měsíční poplatek (klíč zadáte sem). Pro občasný
-  překlad je ale výhodnější Google Cloud, DeepL Free nebo Gemini – mají bezplatné limity.
+  překlad je výhodnější Google Cloud, DeepL Free nebo Gemini – mají bezplatné limity.
 
-ČASTÉ CHYBY
-  „neběží žádný server (spojení odmítnuto)“ – server není spuštěný (okno z možnosti A je zavřené,
-    nebo neběží Docker Desktop).
-  „odmítl spojení“ u adresy v síti – chybí --host 0.0.0.0 nebo pravidlo ve firewallu.
-  Velmi pomalý překlad – server překládá na procesoru; pomůže výkonnější počítač nebo menší
-    počet jazyků v --load-only.
-  Licence: LibreTranslate je pod licencí AGPL-3.0; Překladač s ním jen komunikuje přes síť,
-    nic z něj neobsahuje.""",
+Licence: LibreTranslate je pod licencí AGPL-3.0; Překladač s ním jen komunikuje přes síť a nic
+z něj neobsahuje.""",
 
     "openai": """OpenAI-kompatibilní služby – OpenAI, DeepSeek, Mistral, OpenRouter, Groq…
 

@@ -59,7 +59,11 @@ SERVICES = {
                                             ("off", "Ne – Ollamu spouštím sám (ikona u hodin)")]),
                                           ("exe", "Cesta k ollama.exe (prázdné = najít samo)", False, "", None)]),
     "libre": ("LibreTranslate", [("url", "Adresa serveru", False, "http://localhost:5000", None),
-                                 ("api_key", "API klíč (nepovinný)", True, "", None)]),
+                                 ("api_key", "API klíč (nepovinný)", True, "", None),
+                                 ("langs", "Jazyky serveru (kódy, např. en,cs,de)", False, "en,cs,de", None),
+                                 ("autostart", "Spouštění serveru", False, "on",
+                                  [("on", "Program ho spustí sám, když je potřeba (a po zavření ukončí)"),
+                                   ("off", "Ne – server spouštím sám (příkazový řádek, Docker)")])]),
     "openai": ("OpenAI-kompatibilní (OpenAI, DeepSeek, Mistral, OpenRouter, Groq…)", [
         ("url", "Adresa API", False, "https://api.openai.com/v1", None),
         ("api_key", "API klíč", True, "", None),
@@ -123,7 +127,8 @@ SERVICE_HELP = {
                "https://aistudio.google.com/apikey"),
     "ollama": ("Offline, zdarma. Nainstalujte Ollama a stáhněte model: ollama pull gemma3:12b", "https://ollama.com"),
     "libre": ("Pro pokročilé: vlastní překladový server (v tomto počítači, na jiném počítači nebo NAS v síti). Pro "
-              "jeden počítač je jednodušší „Offline v počítači“ – stejné modely bez serveru.",
+              "jeden počítač je jednodušší „Offline v počítači“ – stejné modely bez serveru. Máte-li Python, tlačítko "
+              "⬇ Nainstalovat a spustit vše udělá samo a server pak program spouští podle potřeby.",
               "https://github.com/LibreTranslate/LibreTranslate"),
     "openai": ("Placené podle spotřeby (DeepSeek je velmi levný, OpenRouter má i modely zdarma). "
                "Adresu API a název modelu najdete v Návodu.", None),
@@ -170,6 +175,12 @@ def _configure_ollama(cfg: dict) -> None:
         import ollama_launcher
 
         ollama_launcher.configure(cfg.get("engines", {}).get("ollama", {}))
+    except Exception:  # noqa: BLE001
+        pass
+    try:  # LibreTranslate podle potřeby (Nastavení → LibreTranslate → Spouštění serveru)
+        import libre_launcher
+
+        libre_launcher.configure(cfg.get("engines", {}).get("libre", {}))
     except Exception:  # noqa: BLE001
         pass
 
@@ -231,6 +242,9 @@ def make_engine(name: str, lang: str, cfg: dict, notes: str):
         return OllamaEngine(lang, cfg.get("url", ""), cfg.get("model", ""), notes, cfg.get("batch", ""),
                             cfg.get("threads", ""))
     if name == "libre":
+        import libre_launcher
+
+        libre_launcher.configure(cfg)
         return LibreTranslateEngine(lang, cfg.get("url", ""), key)
     if name == "openai":
         return OpenAICompatEngine(lang, cfg.get("url", ""), key, cfg.get("model", ""), notes)
