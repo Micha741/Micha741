@@ -132,15 +132,15 @@ MOŽNOST A – Python (jen tento počítač)
      můžou být v počítači vedle sebe. Které máte, ukáže příkaz:
         py -0
   2. Otevřete příkazový řádek (Win+R → cmd → Enter) a příkazy pište po jednom (každý potvrďte Enterem).
-     Vytvoří se samostatná složka C:\Users\<vaše jméno>\libretranslate jen pro server:
+     Vytvoří se samostatná složka C:\\Users\\<vaše jméno>\\libretranslate jen pro server:
         cd /d %USERPROFILE%
         py -3.13 -m venv libretranslate
         cd libretranslate
-        Scripts\python -m pip install --upgrade pip
-        Scripts\pip install libretranslate
+        Scripts\\python -m pip install --upgrade pip
+        Scripts\\pip install libretranslate
      (Máte-li Python 3.12, napište ve druhém řádku py -3.12. Instalace trvá i desítky minut.)
   3. Spuštění serveru – jen s jazyky, které potřebujete (angličtinu nechte vždy, překládá se přes ni):
-        %USERPROFILE%\libretranslate\Scripts\libretranslate --load-only en,cs,de
+        %USERPROFILE%\\libretranslate\\Scripts\\libretranslate --load-only en,cs,de
      První spuštění stáhne jazykové modely (stovky MB), chvíli trvá. Hotovo je, když se objeví
      „Running on http://127.0.0.1:5000“. Okno nechte otevřené – zavřením se server vypne.
   4. Zkouška: v prohlížeči otevřete http://localhost:5000 – objeví se překladová stránka.
@@ -151,10 +151,10 @@ MOŽNOST A – Python (jen tento počítač)
   Už jste nainstalovali jen příkazem „pip install libretranslate“ (bez bodu 2)?
     Server je pak v Pythonu, kterým se instaloval. Kde je, ukáže:
         where libretranslate
-    Vypíše-li cestu (…\Scripts\libretranslate.exe), spusťte ho rovnou:
+    Vypíše-li cestu (…\\Scripts\\libretranslate.exe), spusťte ho rovnou:
         libretranslate --load-only en,cs,de
     Když napíše „nenalezeno“, složku Pythonu ukáže py -m pip show libretranslate (řádek Location:
-    …\Lib\site-packages – program je ve vedlejší složce …\Scripts). Když spuštění skončí chybou,
+    …\\Lib\\site-packages – program je ve vedlejší složce …\\Scripts). Když spuštění skončí chybou,
     nejspíš je Python moc nový: odinstalujte py -m pip uninstall libretranslate a postupujte od bodu 1.
 
 MOŽNOST B – Docker (pohodlnější, sám se spouští)
