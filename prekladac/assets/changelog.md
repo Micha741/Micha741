@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- ⬇ FFmpeg je nově v Nastavení → Součásti: ukáže, jestli je stažený, a jedním tlačítkem ho stáhne (potřebují ho zvuky na pozadí a jejich ▶ Poslech, obrázkový film a videa).
 - 📖 Návod LibreTranslate (Nastavení → Služby a klíče → LibreTranslate → Návod): podrobné kroky s příkazy po jednom (cd, vytvoření složky, instalace), jak zjistit verzi Pythonu (py -0) a co dělat, když byl LibreTranslate nainstalovaný jen příkazem pip install.
 
 **1.0.302 (23. 12. 2026)**

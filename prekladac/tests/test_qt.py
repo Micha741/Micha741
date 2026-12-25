@@ -3957,3 +3957,27 @@ def test_panel_place_box_fill_places_and_draw(qapp, tmp_path, monkeypatch):
     assert drawn and "{" not in drawn[0]                                   # místo se rozbalilo do popisu domu
     ed.dirty = False
     win.close()
+
+
+def test_settings_components_has_ffmpeg(qapp, monkeypatch, tmp_path):
+    """Nastavení → Součásti: FFmpeg má svůj rámeček se stavem a tlačítkem ke stažení."""
+    import film
+    import qt_main
+
+    win = qt_main.MainWindow()
+    page = win.settings
+    monkeypatch.setattr(film, "ffmpeg_exe", lambda: None)
+    page.refresh_ffmpeg()
+    assert "není stažený" in page.ff_status.text() and page.b_ffmpeg.text() == "⬇ Stáhnout FFmpeg"
+    exe = tmp_path / "ffmpeg.exe"
+    monkeypatch.setattr(film, "download_ffmpeg", lambda log=print: (log("stahuji"), str(exe))[1])
+    monkeypatch.setattr(film, "ffmpeg_exe", lambda: str(exe))
+    page.download_ffmpeg()
+    for _ in range(300):
+        qapp.processEvents()
+        if page.b_ffmpeg.isEnabled():
+            break
+        QtCore.QThread.msleep(10)
+    qapp.processEvents()
+    assert "připravený" in page.ff_status.text() and "stažený" in page.comp_log.toPlainText()
+    win.close()

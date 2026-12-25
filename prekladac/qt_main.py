@@ -2314,6 +2314,20 @@ class SettingsPage(QtWidgets.QWidget):
         tg.addWidget(b, 1, 2)
         lay.addWidget(tes)
 
+        ffb = QtWidgets.QGroupBox("FFmpeg – zvuky na pozadí, obrázkový film a videa")
+        fg = QtWidgets.QGridLayout(ffb)
+        fg.addWidget(label("Vyrábí zvuky na pozadí audioknihy (déšť, hrom, kroky… i jejich ▶ Poslech), skládá "
+                           "obrázkový film a upravuje videa. Zdarma (licence GPL), stáhne se jednou (asi "
+                           "100–150 MB) do složky programu.", "Hint"), 0, 0, 1, 3)
+        self.ff_status = label("", wrap=False)
+        fg.addWidget(self.ff_status, 1, 0)
+        self.b_ffmpeg = QtWidgets.QPushButton("⬇ Stáhnout FFmpeg")
+        self.b_ffmpeg.clicked.connect(self.download_ffmpeg)
+        fg.addWidget(self.b_ffmpeg, 1, 1)
+        fg.setColumnStretch(2, 1)
+        lay.addWidget(ffb)
+        self.refresh_ffmpeg()
+
         vbox = QtWidgets.QGroupBox("Vlastní hlas pro čtení nahlas a audioknihy (bez internetu, zdarma)")
         vg = QtWidgets.QGridLayout(vbox)
         vg.addWidget(label("Nahrajte svůj hlas (asi 300 a více vět), natrénujte ho zdarma v Google Colab a importujte – "
@@ -2383,6 +2397,27 @@ class SettingsPage(QtWidgets.QWidget):
         lay.addStretch(1)
         self._components_checked = False  # Calibre a Tesseract se zjistí až po otevření karty Součásti
         return w
+
+    def refresh_ffmpeg(self):
+        import film
+
+        ff = film.ffmpeg_exe()
+        set_status(self.ff_status, bool(ff), f"FFmpeg je připravený ({ff})" if ff else "FFmpeg zatím není stažený")
+        self.b_ffmpeg.setText("↻ Stáhnout znovu" if ff else "⬇ Stáhnout FFmpeg")
+
+    def download_ffmpeg(self):
+        import film
+
+        self.b_ffmpeg.setEnabled(False)
+        self.comp_log.log("⬇ Stahuji FFmpeg…")
+
+        def done(_ff, err):
+            self.b_ffmpeg.setEnabled(True)
+            self.comp_log.log(f"✗ {err}" if err else "✓ FFmpeg je stažený – zvuky na pozadí i film jdou použít.")
+            self.refresh_ffmpeg()
+
+        run_bg(lambda: film.download_ffmpeg(self.comp_log.log), done,
+               owner=self)
 
     def refresh_offline(self):
         import offline_mt
