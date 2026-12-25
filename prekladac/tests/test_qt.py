@@ -4240,3 +4240,22 @@ def test_reader_keeps_indented_or_unwrapped_text_on_page(qapp, html):
                if QtGui.QColor(img.pixel(x, y)).lightness() < 120)
     assert dark > 200                                   # na stránce je vidět text
     r.close()
+
+
+def test_reader_diagnosis_has_no_book_text(qapp, monkeypatch):
+    from qt_reader import Reader
+
+    secret = "Tajemná věta knihy, která nesmí do zprávy. " * 20
+    proj = {"outline": json.loads(json.dumps(OUTLINE)),
+            "chapters": [{"text": "", "html": f'<p style="margin-left:300px">{secret}</p>' * 5}]}
+    r = Reader(proj, {"reader": {}}, lambda: None)
+    r.resize(1000, 700)
+    r.show()
+    qapp.processEvents()
+    rep = r.diagnosis()
+    assert "Kapitola 1:" in rep and "max odsazení vlevo': 300" in rep and "prázdné strany: žádné" in rep
+    assert "Tajemná" not in rep and "Strážce" not in rep
+    r.show_diagnosis()
+    assert QtWidgets.QApplication.clipboard().text() == rep
+    r._diag_dialog.close()
+    r.close()

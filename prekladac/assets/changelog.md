@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🩺 Čtečka → Vzhled → Kontrola zobrazení: když se některá kapitola zobrazuje prázdná, zpráva o formátování kapitol a o prázdných stránkách se zkopíruje do schránky (jen čísla a nastavení, bez textu knihy) a jde poslat vývojáři.
 - 📖 Čtečka: kapitoly s velkým odsazením odstavců nebo s řádky bez zalamování (vložený text z webu či Wordu, opakované Zvětšit odsazení) se zobrazovaly jako prázdné stránky – text utekl za okraj užší stránky čtečky. Odsazení se teď ve čtečce omezí a řádky se zalomí (v knize se nic nemění).
 - 📖 Čtečka: změna písma a velikosti teď funguje i u knih s písmem v pixelech (typicky importované z EPUB nebo z webu). Barvu textu určuje vždy motiv (Den, Sépie, Noc), takže text nesplyne s pozadím ani u bílého nebo průhledného písma a podbarvení z importu.
 - 🎨 Navrhnout obálku AI: AI nakreslí obrázek obálky podle knihy (o čem je, prostředí, zvolený styl) a program na něj napíše název a autora – písmo s háčky a čárkami je tak vždy správně. Kreslí Stable Diffusion v počítači (zdarma) nebo Gemini. V okně knihy pod tlačítkem Obálka… (vedle „Vložit obrázek…“), v komiksu a obrázkovém filmu tlačítko 🎨 Obálka AI… (obálka se uloží do knihy) a u hotové audioknihy v kartě 📝 Popis.

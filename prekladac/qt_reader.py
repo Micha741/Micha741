@@ -1048,6 +1048,116 @@ class Reader(QtWidgets.QWidget):
         if self.fullscreen:
             QtCore.QTimer.singleShot(0, self._place_exit)
 
+    def diagnosis(self) -> str:
+        """🩺 Zpráva o formátování kapitol a o prázdných stránkách – bez textu knihy (jen čísla a nastavení)."""
+        import collections
+
+        from qt_bookdoc import book_document
+
+        v, doc = self.view, self.doc
+        bounds = [pos for _n, pos in self.chapters] + [doc.characterCount()]
+        src = book_document(self.project)  # formát, jak je uložený v knize (před úpravou pro čtečku)
+        out = [f"Čtečka – kontrola zobrazení. Stránek {v.pages}, stránka {v.pw:.0f}×{v.ph:.0f} px, dvě strany: "
+               f"{'ano' if v.two else 'ne'}, nastavení: {json.dumps(self.prefs, ensure_ascii=False)}",
+               f"Formát knihy: {json.dumps(self.project.get('format', {}), ensure_ascii=False)}"]
+
+        def stats(d, a, z):
+            st = collections.Counter()
+            sizes, colors, lh = set(), set(), set()
+            b = d.findBlock(a)
+            while b.isValid() and b.position() < z:
+                bf = b.blockFormat()
+                st["odstavců"] += 1
+                st["max odsazení vlevo"] = max(st["max odsazení vlevo"], int(bf.leftMargin()))
+                st["max odsazení vpravo"] = max(st["max odsazení vpravo"], int(bf.rightMargin()))
+                st["max úroveň odsazení"] = max(st["max úroveň odsazení"], bf.indent())
+                st["max odsazení 1. řádku"] = max(st["max odsazení 1. řádku"], int(abs(bf.textIndent())))
+                st["max mezera nad"] = max(st["max mezera nad"], int(bf.topMargin()))
+                st["bez zalamování"] += bool(bf.nonBreakableLines())
+                st["zalomení stránky"] += bool(int(bf.pageBreakPolicy().value if hasattr(bf.pageBreakPolicy(), "value")
+                                                   else bf.pageBreakPolicy()) & 0x2)
+                st["v tabulce"] += QtGui.QTextCursor(b).currentTable() is not None
+                st["max znaků odstavce"] = max(st["max znaků odstavce"], len(b.text()))
+                lh.add((int(bf.lineHeightType()), round(bf.lineHeight())))
+                it = b.begin()
+                while not it.atEnd():
+                    cf = it.fragment().charFormat()
+                    if cf.isImageFormat():
+                        st["obrázků"] += 1
+                    else:
+                        sizes.add(round(cf.fontPointSize(), 1) if cf.fontPointSize() else
+                                  f"{cf.intProperty(QtGui.QTextFormat.FontPixelSize)}px"
+                                  if cf.hasProperty(QtGui.QTextFormat.FontPixelSize) else "-")
+                        if cf.hasProperty(QtGui.QTextFormat.ForegroundBrush):
+                            colors.add(cf.foreground().color().name(QtGui.QColor.HexArgb))
+                        if cf.hasProperty(QtGui.QTextFormat.BackgroundBrush):
+                            colors.add("pozadí " + cf.background().color().name(QtGui.QColor.HexArgb))
+                        if cf.fontLetterSpacing() not in (0, 100):
+                            st["proklad písmen"] = int(cf.fontLetterSpacing())
+                        if cf.verticalAlignment() != QtGui.QTextCharFormat.AlignNormal:
+                            st["horní/dolní index"] += 1
+                    it += 1
+                b = b.next()
+            st = {k: n for k, n in st.items() if n}
+            return st, sorted(map(str, sizes))[:8], sorted(colors)[:6], sorted(lh)[:4]
+
+        sb = [b.position() for b in self._chapter_blocks(src)] + [src.characterCount()]
+        for i, (name, pos) in enumerate(self.chapters):
+            p0, p1 = v.page_of(pos), v.page_of(max(pos, bounds[i + 1] - 2))
+            empty = [n + 1 for n in range(p0, p1 + 1) if not self._page_has_ink(n)][:12]
+            st, sizes, colors, lh = stats(src, sb[i], sb[i + 1]) if i + 1 < len(sb) else ({}, [], [], [])
+            out.append(f"\nKapitola {i + 1}: strany {p0 + 1}–{p1 + 1}, prázdné strany: {empty or 'žádné'}\n"
+                       f"   {st}\n   písmo: {sizes}, barvy: {colors}, řádkování: {lh}")
+        return "\n".join(out)
+
+    def _chapter_blocks(self, d):
+        """Bloky s nadpisem kapitoly („N. Název“) v dokumentu knihy."""
+        titles = self.project.get("outline", {}).get("chapters", [])
+        out, b = [], d.begin()
+        for i, ch in enumerate(self.project.get("chapters", [])):
+            name = ch.get("title") or (titles[i]["title"] if i < len(titles) else f"Kapitola {i + 1}")
+            while b.isValid() and b.text().strip() != f"{i + 1}. {name}":
+                b = b.next()
+            if b.isValid():
+                out.append(b)
+                b = b.next()
+        return out
+
+    def _page_has_ink(self, n: int) -> bool:
+        img = self.view.render(n).toImage()
+        _n, bg, _fg, _m = THEMES.get(self.prefs.get("theme"), THEMES["sepia"])
+        base = QtGui.QColor(bg).lightness()
+        h = img.height() - int(40 * (img.devicePixelRatio() or 1))  # bez čísla stránky dole
+        hits = 0
+        for y in range(0, max(1, h), 7):
+            for x in range(0, img.width(), 7):
+                if abs(QtGui.QColor(img.pixel(x, y)).lightness() - base) > 60:
+                    hits += 1
+                    if hits > 15:
+                        return True
+        return False
+
+    def show_diagnosis(self):
+        try:
+            text = self.diagnosis()
+        except Exception as e:  # noqa: BLE001
+            text = f"Kontrolu se nepodařilo dokončit: {e}"
+        QtWidgets.QApplication.clipboard().setText(text)
+        dlg = QtWidgets.QDialog(self)
+        dlg.setWindowTitle(tr("🩺 Kontrola zobrazení"))
+        dlg.resize(760, 520)
+        lay = QtWidgets.QVBoxLayout(dlg)
+        lay.addWidget(QtWidgets.QLabel(tr("Zpráva je zkopírovaná ve schránce – vložte ji (Ctrl+V) do zprávy vývojáři. "
+                                          "Neobsahuje text knihy, jen čísla a nastavení.")))
+        t = QtWidgets.QPlainTextEdit(text)
+        t.setReadOnly(True)
+        lay.addWidget(t)
+        b = QtWidgets.QPushButton(tr("Zavřít"))
+        b.clicked.connect(dlg.accept)
+        lay.addWidget(b)
+        self._diag_dialog = dlg
+        dlg.show()
+
     def set_pref(self, key: str, value):
         self.prefs[key] = value
         self.app_cfg.setdefault("reader", {})[key] = value
@@ -1775,5 +1885,9 @@ def reader_look_ribbon(reader: Reader, big, row, group_cls) -> QtWidgets.QWidget
     panel.setChecked(not reader.panel.isHidden())
     reader.panel_buttons = [panel]
     view.grid.addWidget(panel, 0, 1)
+    diag = big(emoji_icon("🩺"), tr("Kontrola\nzobrazení"), reader.show_diagnosis)
+    diag.setToolTip(tr("Když se některá stránka nebo kapitola zobrazuje prázdná: zpráva o formátování kapitol "
+                       "(jen čísla a nastavení, bez textu knihy) do schránky – pošlete ji vývojáři"))
+    view.grid.addWidget(diag, 0, 2)
     reader.look_buttons = buttons
     return row(colors, font, para, pages, view)
