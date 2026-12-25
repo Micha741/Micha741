@@ -57,6 +57,9 @@ if [[ "$MODE" != "export" && "$MODE" != "zaloha" ]]; then
 fi
 VENV="$HOME_T/venv"
 REPO="$HOME_T/piper1-gpl"
+# Piper od verze 1.9 přesunul kód do složky piper_tts (piper jen jako dočasný alias) – skript a sešit počítají
+# s uspořádáním do verze 1.8, proto pevná verze (trénování z Jirky funguje stejně)
+PIPER_REF="v1.8.0"
 mkdir -p "$HOME_T" "$SLOZKA/hotovo"
 LOG="$SLOZKA/trenink.log"
 
@@ -85,6 +88,10 @@ if [[ ! -f "$HOME_T/.hotovo-instalace" ]]; then
   echo "Stahuji Piper…"
   [[ -d "$REPO/.git" ]] || { rm -rf "$REPO"; git clone -q https://github.com/OHF-Voice/piper1-gpl.git "$REPO"; }
   cd "$REPO"
+  # vždy ověřená verze – i když se dřív stáhla novější (piper_tts), kterou skript neumí
+  git fetch -q --tags origin || true
+  git checkout -q -f "$PIPER_REF" && git clean -q -fdx src \
+    || { echo "❌ Nepodařilo se připravit Piper $PIPER_REF – smažte složku $REPO a spusťte příkaz znovu."; exit 1; }
   echo "Stahuji PyTorch a knihovny (asi 3–4 GB) – průběh se vypisuje:"
   for pokus in 1 2 3 4 5 6; do  # stažené balíčky zůstávají v mezipaměti, další pokus naváže
     pip install --resume-retries 30 -e '.[train]' 2>&1 \

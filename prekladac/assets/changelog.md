@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🎙 Trénink vlastního hlasu (v počítači i v Google Colab): instalace končila chybou „IndexError: list index out of range“ u „Sestavuji součásti…“. Piper 1.9 přesunul kód do jiné složky (piper_tts), trénink proto teď používá ověřenou verzi Piper 1.8.0. Už stažený novější Piper se při dalším spuštění sám přepne.
 - ⬇ LibreTranslate se spustí sám: když je zvolený jako překladač, program nainstalovaný server rozběhne na pozadí hned po zapnutí (i po přepnutí překladače), takže je připravený, než začnete překládat. Když se spouští až při překladu, průběh („▶ LibreTranslate neběží – spouštím ho…“, „✓ LibreTranslate běží“) je vidět v záznamu – dřív to vypadalo, že se nic neděje.
 
 **1.0.316 (25. 12. 2026)**
