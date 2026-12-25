@@ -231,6 +231,9 @@ def http_request(url: str, *, data=None, headers: dict | None = None, method: st
                 if service == "Ollama" and not autostarted and _start_ollama(url):
                     autostarted = True  # Ollama podle potřeby: program ji právě spustil – zkusit znovu
                     continue
+                if service == "LibreTranslate" and not autostarted and _start_libre(url):
+                    autostarted = True  # LibreTranslate podle potřeby (libre_launcher)
+                    continue
                 raise _refused_error(url, service) from e
             last = str(getattr(e, "reason", e))
             delay = backoff[min(attempt, len(backoff) - 1)]
@@ -811,6 +814,16 @@ def http_json_lines(url: str, data: dict, timeout: float = 600, service: str = "
             yield item
     finally:
         stop.set()  # vlákno spojení zavře, jakmile od Ollamy přijde další kousek
+
+
+def _start_libre(url: str) -> bool:
+    """LibreTranslate podle potřeby (libre_launcher): nainstalovaný, ale neběží → spustí ho. True = už běží."""
+    try:
+        import libre_launcher
+
+        return libre_launcher.ensure_running(url)
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _start_ollama(url: str, log=None, cancel=None) -> bool:

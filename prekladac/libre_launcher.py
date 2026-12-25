@@ -1,0 +1,327 @@
+"""LibreTranslate jedním tlačítkem: najde Python v počítači, nainstaluje LibreTranslate do vlastní složky
+programu (bez zásahu do ostatních věcí v Pythonu) a server pak spouští podle potřeby skrytě na pozadí –
+stejně jako Ollamu (ollama_launcher). Po zavření programu ho zase ukončí.
+
+Server, který spustil uživatel sám (okno příkazového řádku, Docker), program nechá být.
+Funguje jen pro adresu v tomto počítači (localhost).
+"""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+# Nastavení → Služby a klíče → LibreTranslate (nastaví app.load_config / save_config / make_engine)
+SETTINGS = {"autostart": "on", "langs": "en,cs,de", "exe": ""}
+START_WAIT = 900  # první spuštění stahuje jazykové modely (stovky MB) – může trvat i několik minut
+PROGRESS_EVERY = 20
+LOG_NAME = "libretranslate-serve.txt"
+PYTHON_URL = "https://www.python.org/downloads/windows/"
+# pořadí: verze, se kterými LibreTranslate určitě běží, pak jakýkoli Python 3
+PY_CANDIDATES = (["py", "-3.13"], ["py", "-3.12"], ["py", "-3"], ["python"], ["python3"])
+
+_lock = threading.Lock()
+_proc: subprocess.Popen | None = None
+_log_file = None
+_failed: dict[str, float] = {}
+_NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1", "0.0.0.0")
+
+
+class LibreError(Exception):
+    pass
+
+
+def configure(sect: dict | None) -> None:
+    sect = sect or {}
+    SETTINGS["autostart"] = str(sect.get("autostart") or "on")
+    SETTINGS["langs"] = str(sect.get("langs") or "en,cs,de")
+    SETTINGS["exe"] = str(sect.get("exe") or "").strip().strip('"')
+    _failed.clear()
+
+
+def enabled() -> bool:
+    return SETTINGS.get("autostart", "on") != "off"
+
+
+def langs() -> str:
+    """Jazyky serveru (kódy oddělené čárkou); angličtina vždy – překládá se přes ni."""
+    codes = [c.strip().lower() for c in SETTINGS.get("langs", "").replace(";", ",").split(",") if c.strip()]
+    if "en" not in codes:
+        codes.insert(0, "en")
+    return ",".join(dict.fromkeys(codes))
+
+
+def app_dir() -> Path:
+    try:
+        import components
+
+        return Path(components.app_dir())
+    except Exception:  # noqa: BLE001
+        return Path.home()
+
+
+def venv_dir() -> Path:
+    return app_dir() / "libretranslate"
+
+
+def _scripts(base: Path) -> Path:
+    return base / ("Scripts" if sys.platform == "win32" else "bin")
+
+
+def _exe_name(name: str) -> str:
+    return name + (".exe" if sys.platform == "win32" else "")
+
+
+def _run(cmd: list[str], timeout: float = 30) -> subprocess.CompletedProcess | None:
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, creationflags=_NO_WINDOW,
+                              stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def find_python() -> tuple[list[str], str] | None:
+    """(příkaz, verze) prvního fungujícího Pythonu 3.8+. Zástupce z Microsoft Store (otevře obchod) se přeskočí."""
+    code = "import sys;print('%d.%d' % sys.version_info[:2]);print(sys.executable)"
+    for cmd in PY_CANDIDATES:
+        if not shutil.which(cmd[0]):
+            continue
+        r = _run(cmd + ["-c", code])
+        if r is None or r.returncode != 0:
+            continue
+        lines = r.stdout.split()
+        if len(lines) < 2 or "WindowsApps" in lines[1] and not Path(lines[1]).is_file():
+            continue
+        try:
+            major, minor = (int(x) for x in lines[0].split("."))
+        except ValueError:
+            continue
+        if (major, minor) >= (3, 8):
+            return cmd, lines[0]
+    return None
+
+
+def _python_scripts_dirs(py: list[str]) -> list[Path]:
+    """Složky Scripts Pythonu (běžná i „pro uživatele“) – kam se dostal „pip install libretranslate“."""
+    r = _run(py + ["-c", "import sysconfig,os;print(sysconfig.get_path('scripts'));"
+                         "print(sysconfig.get_path('scripts', os.name + '_user'))"])
+    if r is None or r.returncode != 0:
+        return []
+    return [Path(x) for x in r.stdout.splitlines() if x.strip()]
+
+
+def find_exe(search_python: bool = True) -> Path | None:
+    """libretranslate.exe: vlastní cesta, složka programu, PATH, nebo Python, kam ho uživatel nainstaloval sám."""
+    name = _exe_name("libretranslate")
+    own = SETTINGS.get("exe") or ""
+    cands: list[Path] = []
+    if own:
+        p = Path(own)
+        cands.append(p / name if p.is_dir() else p)
+    cands.append(_scripts(venv_dir()) / name)
+    w = shutil.which("libretranslate")
+    if w:
+        cands.append(Path(w))
+    for p in cands:
+        if p.is_file():
+            return p
+    if search_python:
+        py = find_python()
+        if py:
+            for d in _python_scripts_dirs(py[0]):
+                if (d / name).is_file():
+                    return d / name
+    return None
+
+
+def install(log=print, cancel: threading.Event | None = None) -> Path:
+    """Nainstaluje LibreTranslate do složky programu (vlastní prostředí Pythonu). Vrátí cestu k libretranslate.exe."""
+    py = find_python()
+    if py is None:
+        raise LibreError("V počítači není Python. Nainstalujte Python 3.12 nebo novější z " + PYTHON_URL +
+                         " (zaškrtněte „Add python.exe to PATH“) a klikněte na tlačítko znovu.")
+    cmd, ver = py
+    vd = venv_dir()
+    log(f"Python {ver} nalezen ({' '.join(cmd)}).")
+    vpy = _scripts(vd) / _exe_name("python")
+    if not vpy.is_file():
+        log(f"Vytvářím složku pro LibreTranslate: {vd}")
+        r = _run(cmd + ["-m", "venv", str(vd)], timeout=600)
+        if r is None or r.returncode != 0:
+            raise LibreError("Složku pro LibreTranslate se nepodařilo vytvořit: " +
+                             ((r.stderr or r.stdout).strip()[-400:] if r else "Python nejde spustit"))
+    steps = ([str(vpy), "-m", "pip", "install", "--upgrade", "pip"],
+             [str(vpy), "-m", "pip", "install", "--upgrade", "libretranslate"])
+    for i, step in enumerate(steps):
+        log("Aktualizuji pip…" if i == 0 else
+            "Instaluji LibreTranslate (stahuje se hodně balíčků – i desítky minut, okno nechte otevřené)…")
+        _stream(step, log, cancel, required=i == 1)
+    exe = _scripts(vd) / _exe_name("libretranslate")
+    if not exe.is_file():
+        raise LibreError(f"Instalace doběhla, ale {exe.name} ve složce {exe.parent} chybí.")
+    log(f"✓ LibreTranslate je nainstalovaný ({exe}).")
+    return exe
+
+
+def _stream(cmd: list[str], log, cancel, required: bool) -> None:
+    try:
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                             text=True, encoding="utf-8", errors="replace", creationflags=_NO_WINDOW)
+    except OSError as e:
+        raise LibreError(f"Nepodařilo se spustit instalaci ({e}).") from e
+    tail: list[str] = []
+    last = 0.0
+    assert p.stdout is not None
+    for line in p.stdout:
+        line = line.rstrip()
+        if not line:
+            continue
+        tail = (tail + [line])[-6:]
+        if cancel is not None and cancel.is_set():
+            p.kill()
+            raise LibreError("Instalace zastavena.")
+        # stručně: jen „Collecting …“ / „Successfully …“ a nejvýš jeden řádek za 2 s
+        if (line.startswith(("Collecting", "Successfully", "ERROR")) and time.monotonic() - last > 2) \
+                or line.startswith(("Successfully", "ERROR")):
+            last = time.monotonic()
+            log("   " + line[:160])
+    p.wait()
+    if p.returncode != 0 and required:
+        raise LibreError("Instalace LibreTranslate skončila chybou: " + " | ".join(tail)[-500:] +
+                         ". Když chyba zmiňuje verzi Pythonu, nainstalujte vedle něj Python 3.13 z " + PYTHON_URL +
+                         " a zkuste to znovu.")
+
+
+def is_local(url: str) -> bool:
+    return (urllib.parse.urlsplit(url if "://" in url else "http://" + url).hostname or "") in LOCAL_HOSTS
+
+
+def _base(url: str) -> str:
+    p = urllib.parse.urlsplit(url if "://" in url else "http://" + url)
+    return f"{p.scheme}://{p.netloc}"
+
+
+def is_up(url: str, timeout: float = 2) -> bool:
+    try:
+        with urllib.request.urlopen(_base(url) + "/languages", timeout=timeout):
+            return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def log_path() -> Path:
+    return app_dir() / LOG_NAME
+
+
+def _tail(path: Path, start: int, n: int = 3) -> str:
+    try:
+        with open(path, "rb") as f:
+            f.seek(start)
+            lines = [x.strip() for x in f.read().decode("utf-8", "replace").splitlines() if x.strip()]
+    except OSError:
+        return ""
+    return " | ".join(lines[-n:])[:400]
+
+
+def started_by_us() -> bool:
+    return _proc is not None and _proc.poll() is None
+
+
+def ensure_running(url: str, log=None, cancel: threading.Event | None = None, force: bool = False) -> bool:
+    """Server na adrese url neodpovídá: zkusí ho spustit. True = teď běží. force = tlačítko (i při vypnutém
+    spouštění podle potřeby)."""
+    global _proc, _log_file
+    if not (enabled() or force) or not is_local(url):
+        return False
+    base = _base(url)
+    with _lock:
+        if is_up(base):
+            return True
+        if not force and time.monotonic() - _failed.get(base, -1e9) < 60 and not started_by_us():
+            return False
+        exe = find_exe()
+        if exe is None:
+            _failed[base] = time.monotonic()
+            if log:
+                log("✗ LibreTranslate není nainstalovaný – Nastavení → Služby a klíče → LibreTranslate → "
+                    "⬇ Nainstalovat a spustit.")
+            return False
+        lp = log_path()
+        start = 0
+        if not started_by_us():
+            if log:
+                log(f"▶ LibreTranslate neběží – spouštím ho na pozadí (jazyky {langs()})…")
+            port = urllib.parse.urlsplit(base).port or 5000
+            try:
+                if _log_file is not None:
+                    _log_file.close()
+                lp.parent.mkdir(parents=True, exist_ok=True)
+                if lp.is_file() and lp.stat().st_size > 1_000_000:
+                    lp.unlink()
+                _log_file = open(lp, "ab")
+                start = _log_file.tell()
+                env = dict(os.environ, PYTHONIOENCODING="utf-8")
+                _proc = subprocess.Popen([str(exe), "--host", "127.0.0.1", "--port", str(port),
+                                          "--load-only", langs()], env=env, stdin=subprocess.DEVNULL,
+                                         stdout=_log_file, stderr=subprocess.STDOUT, creationflags=_NO_WINDOW)
+            except OSError as e:
+                _failed[base] = time.monotonic()
+                if log:
+                    log(f"✗ LibreTranslate se nepodařilo spustit ({e}).")
+                return False
+        t0 = time.monotonic()
+        end, said = t0 + START_WAIT, t0
+        while time.monotonic() < end:
+            if cancel is not None and cancel.is_set():
+                return False
+            if is_up(base, 1):
+                if log:
+                    log(f"✓ LibreTranslate běží ({round(time.monotonic() - t0)} s) – {base}")
+                return True
+            if _proc is not None and _proc.poll() is not None:
+                _failed[base] = time.monotonic()
+                if log:
+                    t = _tail(lp, start)
+                    busy = any(w in t.lower() for w in ("address already in use", "only one usage", "10048"))
+                    log("✗ LibreTranslate se hned ukončil: " + (
+                        f"port {urllib.parse.urlsplit(base).port or 5000} už používá jiný program" if busy
+                        else t or "bez výpisu") + f". Výpis: {lp}")
+                return False
+            if log and time.monotonic() - said >= PROGRESS_EVERY:
+                said = time.monotonic()
+                log(f"   … LibreTranslate se ještě spouští ({round(said - t0)} s) – napoprvé stahuje jazykové modely")
+            time.sleep(0.5)
+        _failed[base] = time.monotonic()
+        if log:
+            log(f"✗ LibreTranslate se do {START_WAIT // 60} min nerozběhl – nechávám ho spouštět dál. Výpis: {lp}")
+        return False
+
+
+def stop() -> None:
+    """Zavření programu: ukončí LibreTranslate, jen pokud ho spustil tento program."""
+    global _proc, _log_file
+    p, _proc = _proc, None
+    f, _log_file = _log_file, None
+    try:
+        if p is not None and p.poll() is None:
+            if sys.platform == "win32":
+                _run(["taskkill", "/F", "/T", "/PID", str(p.pid)], timeout=10)
+            if p.poll() is None:
+                p.terminate()
+                try:
+                    p.wait(5)
+                except Exception:  # noqa: BLE001
+                    p.kill()
+    finally:
+        if f is not None:
+            try:
+                f.close()
+            except OSError:
+                pass

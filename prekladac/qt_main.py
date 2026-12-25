@@ -2027,6 +2027,12 @@ class SettingsPage(QtWidgets.QWidget):
                 lb = QtWidgets.QPushButton("🔑 Přihlásit k Disku")
                 lb.clicked.connect(self.gdrive_login)
                 btns.addWidget(lb)
+            if name == "libre":  # Python v počítači → LibreTranslate do složky programu, spustit
+                self.b_libre = QtWidgets.QPushButton("⬇ Nainstalovat a spustit")
+                self.b_libre.setToolTip("Najde Python v počítači, nainstaluje LibreTranslate do složky programu "
+                                        "(nebo použije ten, který už máte) a spustí server.")
+                self.b_libre.clicked.connect(self.install_libre)
+                btns.addWidget(self.b_libre)
             if name in ("gdrive", "webdav"):  # stejné nastavení do telefonu bez opisování
                 qb = QtWidgets.QPushButton("📱 Přenést do telefonu (QR)")
                 qb.setToolTip("Ukáže QR kód – telefon si nastavení i přihlášení načte, nic se neopisuje.")
@@ -2037,6 +2043,12 @@ class SettingsPage(QtWidgets.QWidget):
             btns.addWidget(tb)
             btns.addStretch(1)
             g.addLayout(btns, r, 0, 1, 2)
+            if name == "libre":
+                self.libre_log = LogView()
+                self.libre_log.setMaximumHeight(130)
+                self.libre_log.hide()  # ukáže se až s první zprávou
+                self.libre_log.appended.connect(lambda _t: self.libre_log.show())
+                g.addWidget(self.libre_log, r + 1, 0, 1, 2)
             g.setColumnStretch(1, 1)
             lay.addWidget(box)
         lay.addStretch(1)
@@ -2246,6 +2258,42 @@ class SettingsPage(QtWidgets.QWidget):
         b.clicked.connect(d.accept)
         lay.addWidget(b, 0, Qt.AlignRight)
         d.exec()
+
+    def install_libre(self):
+        """⬇ Nainstalovat a spustit: Python v počítači → LibreTranslate (jen když ještě není) → spustit server."""
+        import libre_launcher
+
+        self.collect()
+        sect = self.win.cfg["engines"].setdefault("libre", {})
+        url = (sect.get("url") or "http://localhost:5000").strip()
+        libre_launcher.configure(sect)
+        self.b_libre.setEnabled(False)
+        log = self.libre_log.log
+
+        def job():
+            if not libre_launcher.is_local(url):
+                raise libre_launcher.LibreError(
+                    f"Adresa {url} je jiný počítač – tam LibreTranslate nainstalujte podle 📘 Návodu (možnost C). "
+                    "Pro tento počítač napište do Adresy serveru http://localhost:5000.")
+            exe = libre_launcher.find_exe()
+            if exe:
+                log(f"✓ LibreTranslate už je nainstalovaný ({exe}).")
+            else:
+                libre_launcher.install(log)
+            if not libre_launcher.ensure_running(url, log, force=True):
+                raise libre_launcher.LibreError("Server se nespustil – důvod je výše.")
+            return url
+
+        def done(res, err):
+            self.b_libre.setEnabled(True)
+            if err:
+                log(f"✗ {err}")
+                return
+            log(f"✓ Hotovo – překladač LibreTranslate je připravený. Webová stránka: {res}")
+            if self.win.cfg["engines"]["libre"].get("autostart", "on") != "off":
+                log("   Příště ho program spustí sám, když překládáte přes LibreTranslate.")
+
+        run_bg(job, done, owner=self)
 
     def test(self, name, btn):
         self.collect()
@@ -3278,6 +3326,12 @@ class MainWindow(QtWidgets.QMainWindow):
             import ollama_launcher
 
             ollama_launcher.stop()
+        except Exception:  # noqa: BLE001
+            pass
+        try:  # stejně LibreTranslate, který spustil program
+            import libre_launcher
+
+            libre_launcher.stop()
         except Exception:  # noqa: BLE001
             pass
         try:

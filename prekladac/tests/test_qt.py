@@ -3981,3 +3981,26 @@ def test_settings_components_has_ffmpeg(qapp, monkeypatch, tmp_path):
     qapp.processEvents()
     assert "připravený" in page.ff_status.text() and "stažený" in page.comp_log.toPlainText()
     win.close()
+
+
+def test_settings_libre_install_button(qapp, monkeypatch):
+    """Nastavení → LibreTranslate → ⬇ Nainstalovat a spustit: použije nalezený server a spustí ho, průběh pod tlačítky."""
+    import libre_launcher
+    import qt_main
+
+    win = qt_main.MainWindow()
+    page = win.settings
+    installed = []
+    monkeypatch.setattr(libre_launcher, "find_exe", lambda search_python=True: None)
+    monkeypatch.setattr(libre_launcher, "install", lambda log: (installed.append(1), log("✓ nainstalováno"))[0])
+    monkeypatch.setattr(libre_launcher, "ensure_running", lambda url, log=None, cancel=None, force=False: force)
+    page.install_libre()
+    for _ in range(300):
+        qapp.processEvents()
+        if page.b_libre.isEnabled():
+            break
+        QtCore.QThread.msleep(10)
+    qapp.processEvents()
+    text = page.libre_log.toPlainText()
+    assert installed and "nainstalováno" in text and "připravený" in text
+    win.close()

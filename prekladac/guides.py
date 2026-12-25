@@ -126,7 +126,14 @@ NEJDŘÍV: potřebujete ho vůbec?
     • mít webovou stránku pro rychlý překlad v prohlížeči (http://localhost:5000).
   Kvalita češtiny je slabší než u DeepL, Gemini nebo Claude; výhodou je, že text neopouští váš počítač.
 
-MOŽNOST A – Python (jen tento počítač)
+NEJJEDNODUŠŠÍ – tlačítko ⬇ Nainstalovat a spustit (tady v Nastavení)
+  Stačí mít nainstalovaný Python (https://www.python.org, při instalaci zaškrtněte „Add python.exe to PATH“).
+  Program ho najde sám, LibreTranslate nainstaluje do vlastní složky (nebo použije ten, který už máte
+  z „pip install libretranslate“) a server spustí. Průběh se ukáže pod tlačítky; poprvé to trvá dlouho
+  (instalace i stažení jazyků). Pak už server spouští program sám, když překládáte přes LibreTranslate,
+  a po zavření programu ho ukončí (Spouštění serveru → Ne to vypne). Jazyky serveru jsou v poli výše.
+
+MOŽNOST A – Python ručně (jen tento počítač)
   1. Python 3.12 nebo 3.13 z https://www.python.org (při instalaci zaškrtněte „Add python.exe to PATH“).
      Novější Python (3.14…) LibreTranslate zatím nemusí zvládnout – nevadí, různé verze Pythonu
      můžou být v počítači vedle sebe. Které máte, ukáže příkaz:
