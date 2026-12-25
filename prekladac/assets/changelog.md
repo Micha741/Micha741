@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.316 (25. 12. 2026)**
 - 🩺 Čtečka → Vzhled → Kontrola zobrazení: když se některá kapitola zobrazuje prázdná, zpráva o formátování kapitol a o prázdných stránkách se zkopíruje do schránky (jen čísla a nastavení, bez textu knihy) a jde poslat vývojáři.
 - 📖 Čtečka: kapitoly s velkým odsazením odstavců nebo s řádky bez zalamování (vložený text z webu či Wordu, opakované Zvětšit odsazení) se zobrazovaly jako prázdné stránky – text utekl za okraj užší stránky čtečky. Odsazení se teď ve čtečce omezí a řádky se zalomí (v knize se nic nemění).
 - 📖 Čtečka: změna písma a velikosti teď funguje i u knih s písmem v pixelech (typicky importované z EPUB nebo z webu). Barvu textu určuje vždy motiv (Den, Sépie, Noc), takže text nesplyne s pozadím ani u bílého nebo průhledného písma a podbarvení z importu.
