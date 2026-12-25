@@ -12,6 +12,9 @@ import sounds
 from i18n import tr
 from qt_common import label, run_bg
 
+AI_SERVICES = {"Claude": "claude", "Google Gemini": "gemini", "OpenAI-kompatibilní": "openai",
+               "Ollama (v počítači)": "ollama"}
+
 
 def _open(path):
     from qt_media import _open_path
@@ -56,7 +59,7 @@ def preview_wav(ffmpeg: str, key: str) -> Path:
 class SoundBox(QtWidgets.QGroupBox):
     """on_change("items") = změnily se zvuky kapitoly, on_change("music") = hudba celého díla."""
 
-    def __init__(self, on_change, music_hint: str = "", own: bool = True, on_suggest=None):
+    def __init__(self, on_change, music_hint: str = "", own: bool = True, on_suggest=None, ribbon: bool = False):
         """own=False (audiokniha): jen vestavěné zvuky, aby zněly jednotně, a bez hudby celého díla;
         on_suggest(all_chapters) = 🤖 AI navrhne zvuky podle textu kapitoly."""
         super().__init__(tr("🔉 Zvuky na pozadí"))
@@ -66,11 +69,11 @@ class SoundBox(QtWidgets.QGroupBox):
         self._loading = False
         g = QtWidgets.QGridLayout(self)
         g.setVerticalSpacing(4)
-        g.addWidget(label(tr("Déšť, vítr, kroky, hrom… pod vybranou kapitolu. Vestavěné zvuky vyrobí program sám, "
-                             "vlastní (MP3, WAV, OGG…) přidáte tlačítkem 🎵 nebo do složky zvuků.") if own else
-                          tr("Déšť, vítr, kroky, hrom… pod vybranou kapitolu – jen vestavěné zvuky, aby audiokniha "
-                             "zněla jednotně. 🤖 AI najde v textu jen místa, kde se zvuk opravdu hodí."), "Hint"),
-                    0, 0, 1, 4)
+        hint = label(tr("Déšť, vítr, kroky, hrom… pod vybranou kapitolu. Vestavěné zvuky vyrobí program sám, "
+                        "vlastní (MP3, WAV, OGG…) přidáte tlačítkem 🎵 nebo do složky zvuků.") if own else
+                     tr("Déšť, vítr, kroky, hrom… pod vybranou kapitolu – jen vestavěné zvuky, aby audiokniha "
+                        "zněla jednotně. 🤖 AI najde v textu jen místa, kde se zvuk opravdu hodí."), "Hint")
+        g.addWidget(hint, 0, 0, 1, 4)
         self.list = QtWidgets.QListWidget()
         self.list.setMaximumHeight(64)
         g.addWidget(self.list, 1, 0, 1, 4)
@@ -126,10 +129,18 @@ class SoundBox(QtWidgets.QGroupBox):
         menu.addAction(tr("Pro všechny kapitoly"), lambda: on_suggest and on_suggest(True))
         self.b_ai.setMenu(menu)
         self.b_ai.setVisible(on_suggest is not None)
+        self.ai_service = QtWidgets.QComboBox()  # kterou AI se zvuky navrhnou (bez klíče Claude třeba Ollama)
+        self.ai_service.setToolTip(tr("Kterou AI se zvuky navrhnou – Ollama běží v počítači zdarma, Gemini má "
+                                      "bezplatný limit; klíče se zadávají v Nastavení"))
+        for text, key in AI_SERVICES.items():
+            self.ai_service.addItem(tr(text), key)
+        self.ai_service.setVisible(on_suggest is not None)
         self.b_own.setVisible(own)
         self.b_dir.setVisible(own)
         for b in (self.b_add, self.b_del, self.b_listen, self.b_ai, self.b_own, self.b_dir):
             brow.addWidget(b)
+            if b is self.b_ai:
+                brow.addWidget(self.ai_service)
         brow.addStretch(1)
         g.addLayout(brow, 3, 0, 1, 4)
 
@@ -152,12 +163,37 @@ class SoundBox(QtWidgets.QGroupBox):
                     mrow.itemAt(k).widget().hide()
         mrow.addStretch(1)
         g.addLayout(mrow, 4, 0, 1, 4)
+        self.ribbon_groups = []
+        if ribbon:  # ovládání do karty pásu „🔉 Zvuky na pozadí“, tady zůstane jen seznam zvuků kapitoly
+            import qt_ribbon as rb
+
+            self.setTitle(tr("Zvuky vybrané kapitoly"))
+            hint.setText(tr("Zvuky přidáte v kartě 🔉 Zvuky nahoře."))
+            for lay in (row, brow):  # popisky „od:“, „na:“ zůstaly v prázdných řádcích
+                for k in range(lay.count()):
+                    w = lay.itemAt(k).widget()
+                    if isinstance(w, QtWidgets.QLabel):
+                        w.hide()
+            self.sound.setMaximumWidth(170)
+            self.list.setMaximumHeight(16777215)
+            g.setRowStretch(1, 1)
+            self.ribbon_groups = [
+                rb.group(tr("Zvuk"), [tr("Zvuk:"), self.sound, tr("Hlasitost:"), self.vol],
+                         [tr("Od:"), self.start, tr("Délka:"), self.dur]),
+                rb.group(tr("Úpravy"), [self.b_add, self.b_listen], [self.b_del, None]),
+                rb.group(tr("AI"), [self.b_ai], [self.ai_service])]
+            self.b_ai.setText(tr("🤖 Navrhnout AI"))
+            for w in (self.start, self.dur):
+                w.setMaximumWidth(110)
         self.music.currentIndexChanged.connect(lambda *_: self._music_changed())
         self.music_vol.valueChanged.connect(lambda *_: self._music_changed())
         self.duck.toggled.connect(lambda *_: self._music_changed())
         self.fill_library()
 
     # ------------------------------------------------------------ knihovna
+    def set_ai_service(self, key: str):
+        self.ai_service.setCurrentIndex(max(0, self.ai_service.findData(key or "claude")))
+
     def fill_library(self, select: str = ""):
         lib = sounds.library() if self.own else {k: v[0] for k, v in sounds.BUILTIN.items()}
         cur, mus = select or self.sound.currentData(), self.music.currentData()

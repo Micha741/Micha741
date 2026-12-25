@@ -165,6 +165,9 @@ def ask_existing_project(parent, f) -> str | None | bool:
     return None if box.clickedButton() is b_new else False
 
 
+LIBRE_LOG_CLOSE_MS = 8000  # za jak dlouho se po úspěšné instalaci LibreTranslate zavře výpis pod tlačítky
+
+
 class LogView(QtWidgets.QPlainTextEdit):
     appended = QtCore.Signal(str)
 
@@ -2354,8 +2357,17 @@ class SettingsPage(QtWidgets.QWidget):
             log(f"✓ Hotovo – překladač LibreTranslate je připravený. Webová stránka: {res}")
             if self.win.cfg["engines"]["libre"].get("autostart", "on") != "off":
                 log("   Příště ho program spustí sám, když překládáte přes LibreTranslate.")
+            self.b_libre.setText("✓ Nainstalováno a běží")
+            QtCore.QTimer.singleShot(LIBRE_LOG_CLOSE_MS, self._close_libre_log)
 
+        self.b_libre.setText("⬇ Nainstalovat a spustit")
         run_bg(job, done, owner=self)
+
+    def _close_libre_log(self):
+        """Po úspěšné instalaci se výpis pod tlačítky sám zavře (při chybě zůstane otevřený)."""
+        if self.b_libre.isEnabled():  # mezitím neběží nové spuštění
+            self.libre_log.hide()
+            self.libre_log.clear()
 
     def test(self, name, btn):
         self.collect()

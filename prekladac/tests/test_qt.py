@@ -4003,6 +4003,9 @@ def test_settings_libre_install_button(qapp, monkeypatch):
     qapp.processEvents()
     text = page.libre_log.toPlainText()
     assert installed and "nainstalováno" in text and "připravený" in text
+    assert page.b_libre.text() == "✓ Nainstalováno a běží"
+    page._close_libre_log()                         # po 8 s se výpis sám zavře
+    assert page.libre_log.isHidden() and not page.libre_log.toPlainText()
     win.close()
 
 
@@ -4077,8 +4080,7 @@ def test_media_audiobook_page_is_ribbon_with_narration(qapp, tmp_path, monkeypat
     win = qt_main.MainWindow()
     page = win.media_page.audio_page
     names = [page.ribbon.tabText(i) for i in range(page.ribbon.count())]
-    assert names == ["🎙 Namluvit", "👥 Postavy", "💾 Uložení MP3", "🎧 Hotová audiokniha", "📝 Název a obálka",
-                     "📤 Uložit jako"]
+    assert names == ["🎙 Namluvit", "👥 Postavy", "💾 MP3", "🎧 Hotová", "🔉 Zvuky", "📝 Popis", "📤 Uložit jako"]
     assert page.narrator is None and not win.media_page.b_audio.isEnabled()
     proj = {"language": "čeština", "outline": json.loads(json.dumps(OUTLINE)), "words": 1000,
             "chapters": [{"text": "První kapitola.", "summary": ""}, {"text": "Druhá kapitola.", "summary": ""}]}
@@ -4090,13 +4092,14 @@ def test_media_audiobook_page_is_ribbon_with_narration(qapp, tmp_path, monkeypat
     win.media_page.refresh()
     nar = page.narrator
     assert nar is not None and nar.embedded and win.media_page.b_audio is nar.b_start and nar.b_start.isEnabled()
-    assert page.ribbon.count() == 6 and page.stack.currentIndex() == 0
+    assert page.ribbon.count() == 7 and page.stack.currentIndex() == 0
     page.ribbon.setCurrentIndex(3)
     assert page.stack.currentIndex() == 1          # karta hotové audioknihy → její kapitoly
     page.ribbon.setCurrentIndex(0)
     nar.reject()                                    # Esc nic nezavře
     assert page.narrator is nar
     nar.start()
+    assert nar.busy and not nar.b_close.isHidden() and nar.b_close.text() == "■ Zastavit"  # jde zastavit
     for _ in range(500):
         qapp.processEvents()
         if not nar.busy:
@@ -4104,12 +4107,17 @@ def test_media_audiobook_page_is_ribbon_with_narration(qapp, tmp_path, monkeypat
         QtCore.QThread.msleep(10)
     qapp.processEvents()
     assert page.panel.table.rowCount() == 2 and page.ribbon.currentIndex() == 3
+    assert nar.b_close.isHidden()
+    sb = page.panel.soundbox                        # 🤖 Navrhnout AI jde i jinou AI než Claude
+    assert sb.ai_service.count() == 4 and not sb.ai_service.isHidden()
+    sb.set_ai_service("ollama")
+    assert sb.ai_service.currentData() == "ollama"
     win.media_page.refresh()                        # stejná kniha → namlouvání zůstane
     assert page.narrator is nar
     monkeypatch.setattr(win, "editor", None, raising=False)
     win.media_page.refresh()
     assert page.narrator is None and not win.media_page.b_audio.isEnabled()
-    assert page.ribbon.count() == 6 and "otevřete knihu" in page.ribbon.widget(0).text().lower()
+    assert page.ribbon.count() == 7 and "otevřete knihu" in page.ribbon.widget(0).text().lower()
     ed.dirty = False
     ed.close()
     win.close()

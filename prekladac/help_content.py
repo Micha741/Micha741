@@ -126,8 +126,9 @@ hlasy Azure a Google (s klíčem). Kliknutím do textu určíte, odkud číst.</
 <h3>🎞 Média</h3>
 <ul>
 <li><b>🎧 Audiokniha</b> – jedna stránka s pásem karet jako Word: <b>🎙 Namluvit</b>, <b>👥 Postavy</b>
-a <b>💾 Uložení MP3</b> namluví knihu otevřenou v okně knihy po kapitolách (vypravěč a postavy různými hlasy,
-kvalita, MP3); <b>🎧 Hotová audiokniha</b>, <b>📝 Název a obálka</b> a <b>📤 Uložit jako</b> ji pak upraví.
+a <b>💾 MP3</b> namluví knihu otevřenou v okně knihy po kapitolách (vypravěč a postavy různými hlasy,
+kvalita, MP3; namlouvání jde kdykoli zastavit tlačítkem ■ Zastavit vpravo nahoře); <b>🎧 Hotová</b>,
+<b>🔉 Zvuky</b> (zvuky na pozadí), <b>📝 Popis</b> (název, autor, obálka) a <b>📤 Uložit jako</b> ji pak upraví.
 Vpravo nahoře je vždy 📂 Otevřít knihu… a pod ním 🎧 Namluvit. Hotovou audioknihu jde otevřít a upravit: pořadí a názvy kapitol, odebrání,
 obálka, namluvit kapitolu znovu, zvuky na pozadí (AI navrhne místa) a uložit jako jiný formát
 (MP3, M4B s kapitolami…). Audioknihu bez textu umí program přepsat zpět na text.</li>
