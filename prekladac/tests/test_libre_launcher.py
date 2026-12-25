@@ -40,34 +40,81 @@ def test_find_exe_in_program_folder_and_user_python(clean, monkeypatch):
     assert ll.find_exe() == own / ll._exe_name("libretranslate")  # složka programu má přednost
 
 
-def test_install_without_python_says_where_to_get_it(clean, monkeypatch):
-    monkeypatch.setattr(ll, "find_python", lambda: None)
-    with pytest.raises(ll.LibreError, match="python.org"):
-        ll.install(lambda m: None)
+def _fake_tools(monkeypatch, calls, pip_fails=False):
+    def run(cmd, timeout=30):
+        calls.append(cmd)
+        if "venv" in cmd:
+            py = ll._scripts(ll.venv_dir()) / ll._exe_name("python")
+            py.parent.mkdir(parents=True, exist_ok=True)
+            py.write_text("")
+        return subprocess.CompletedProcess(cmd, 0, "3.13\n", "")
+
+    def stream(cmd, log, cancel, required, env=None):
+        calls.append(cmd)
+        if "uv" in str(cmd[0]) and "venv" in cmd:
+            assert env and env["UV_PYTHON_INSTALL_DIR"].endswith("python")
+            py = ll._scripts(ll.venv_dir()) / ll._exe_name("python")
+            py.parent.mkdir(parents=True, exist_ok=True)
+            py.write_text("")
+        if cmd[-1] == "libretranslate":
+            if pip_fails and "uv" not in str(cmd[0]):
+                raise ll.LibreError("Instalace LibreTranslate skončila chybou: metadata-generation-failed numpy")
+            (ll._scripts(ll.venv_dir()) / ll._exe_name("libretranslate")).write_text("")
+
+    monkeypatch.setattr(ll, "_run", run)
+    monkeypatch.setattr(ll, "_stream", stream)
+    monkeypatch.setattr(ll, "ensure_uv", lambda log=print: ll.uv_dir() / "uv.exe")
 
 
 def test_install_creates_venv_and_runs_pip(clean, monkeypatch):
     calls = []
     monkeypatch.setattr(ll, "find_python", lambda: (["py", "-3.13"], "3.13"))
-
-    def run(cmd, timeout=30):
-        calls.append(cmd)
-        py = ll._scripts(ll.venv_dir()) / ll._exe_name("python")
-        py.parent.mkdir(parents=True, exist_ok=True)
-        py.write_text("")
-        return subprocess.CompletedProcess(cmd, 0, "", "")
-
-    def stream(cmd, log, cancel, required):
-        calls.append(cmd)
-        if "libretranslate" in cmd:
-            (ll._scripts(ll.venv_dir()) / ll._exe_name("libretranslate")).write_text("")
-
-    monkeypatch.setattr(ll, "_run", run)
-    monkeypatch.setattr(ll, "_stream", stream)
+    _fake_tools(monkeypatch, calls)
     msgs = []
     exe = ll.install(msgs.append)
     assert exe.is_file() and calls[0][:3] == ["py", "-3.13", "-m"] and "venv" in calls[0]
     assert calls[-1][-1] == "libretranslate" and "✓ LibreTranslate je nainstalovaný" in msgs[-1]
+    assert not any("uv" in str(c[0]) for c in calls)
+
+
+@pytest.mark.parametrize("found", [None, (["py", "-3"], "3.15")])
+def test_too_new_or_no_python_uses_own_python_312(clean, monkeypatch, found):
+    """Python 3.15 (numpy pro LibreTranslate k němu nemá balíček) nebo žádný → vlastní Python 3.12 přes uv."""
+    calls = []
+    monkeypatch.setattr(ll, "find_python", lambda: found)
+    old = ll.venv_dir() / "zbytek-z-3.15"
+    old.mkdir(parents=True)
+    _fake_tools(monkeypatch, calls)
+    msgs = []
+    exe = ll.install(msgs.append)
+    assert exe.is_file() and not old.exists()  # nepovedená složka z dřívějška pryč
+    assert calls[0][1:4] == ["venv", "--python", "3.12"] and calls[1][1:3] == ["pip", "install"]
+    assert ("se na LibreTranslate nehodí" if found else "Python v počítači není") in msgs[0]
+
+
+def test_failed_pip_falls_back_to_uv(clean, monkeypatch):
+    calls = []
+    monkeypatch.setattr(ll, "find_python", lambda: (["py", "-3.13"], "3.13"))
+    _fake_tools(monkeypatch, calls, pip_fails=True)
+    msgs = []
+    assert ll.install(msgs.append).is_file()
+    assert any("metadata-generation-failed" in m for m in msgs) and any("vlastním Pythonem" in m for m in msgs)
+    assert "uv" in str(calls[-1][0])
+
+
+def test_uv_download_unpacks_exe(clean, monkeypatch):
+    import io
+    import zipfile
+
+    import free_engines
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("uv-x86_64-pc-windows-msvc/uv.exe", b"MZ")
+    monkeypatch.setattr(ll.sys, "platform", "win32")
+    monkeypatch.setattr(free_engines, "http_request", lambda url, **kw: buf.getvalue())
+    exe = ll.ensure_uv(lambda m: None)
+    assert exe.read_bytes() == b"MZ" and exe.parent == ll.uv_dir()
 
 
 def test_stream_reports_pip_error(clean):

@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- ⬇ LibreTranslate se nainstaluje i s Pythonem 3.14/3.15 nebo úplně bez Pythonu: program si stáhne vlastní Python 3.12 jen pro LibreTranslate (nástrojem uv) – dřív instalace skončila chybou „metadata-generation-failed … numpy“. Když instalace s Pythonem v počítači selže, program to sám zkusí znovu s vlastním. Váš Python zůstane beze změny.
 
 **1.0.306 (25. 12. 2026)**
 - ⬇ LibreTranslate jedním tlačítkem (Nastavení → Služby a klíče → LibreTranslate → ⬇ Nainstalovat a spustit): program najde Python v počítači, LibreTranslate nainstaluje do své složky (nebo použije ten, který už máte z „pip install“) a server spustí. Pak ho spouští sám, když překládáte přes LibreTranslate, a po zavření ho ukončí – jako Ollamu. Nová pole: Jazyky serveru a Spouštění serveru.
