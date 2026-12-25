@@ -4280,3 +4280,44 @@ def test_reader_rebuilds_once_after_first_show(qapp, monkeypatch):
         qapp.processEvents()
     assert calls == [1]
     r.close()
+
+
+def test_reader_lays_out_every_paragraph_for_any_font(qapp, tmp_path):
+    """Po úpravě obrázků na stránku zůstávala část odstavců nevysázená (prázdná stránka podle písma a velikosti)."""
+    import random
+
+    import book_images
+    from qt_editor import BookEditor
+    from qt_reader import Reader
+
+    rnd = random.Random(1)
+    words = "Emma Kira krabice sterilní laboratoř dveře chodba světlo tma ticho zeptala odpověděla".split()
+    o = json.loads(json.dumps(OUTLINE))
+    o["chapters"] = [{"title": f"Kapitola {i}"} for i in range(3)]
+    proj = {"language": "čeština", "outline": o, "chapters": [
+        {"text": "\n\n".join(" ".join(rnd.choice(words) for _ in range(rnd.randint(8, 120))) + "."
+                             for _ in range(60))} for _ in range(3)]}
+    proj["cover"] = book_images.add_image(proj, book_images.text_cover("X", "Y"), ".jpg")
+    path = tmp_path / "k.kniha.json"
+    bw.save_project(path, proj)
+    ed = BookEditor(proj, path, None, text_assist={}, save_options=lambda: None, app_cfg={"engines": {}})
+    for i in range(3):
+        ed.select_chapter(i)
+    ed.store_current()
+    r = Reader(ed.project, {"reader": {}}, lambda: None)
+    r.resize(1200, 820)
+    r.show()
+    qapp.processEvents()
+    for font, size in (("serif", 9), ("serif", 13), ("sans", 11), ("sans", 16)):
+        r.set_pref("font", font)
+        r.set_pref("size", float(size))
+        qapp.processEvents()
+        b, unlaid = r.doc.begin(), 0
+        while b.isValid():
+            unlaid += b.length() > 1 and b.layout().lineCount() == 0
+            b = b.next()
+        assert unlaid == 0, (font, size, unlaid)
+        assert all(r._page_has_ink(n) for n in range(1, r.view.pages - 1)), (font, size)
+    r.close()
+    ed.dirty = False
+    ed.close()

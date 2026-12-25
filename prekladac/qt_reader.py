@@ -344,6 +344,9 @@ class PageView(QtWidgets.QWidget):
         self.ph = h
         self.doc.setPageSize(QtCore.QSizeF(self.pw, self.ph))
         fit_images(self.doc, self.pw, self.ph)  # obálka a obrázky celé na stránce
+        # Qt sází knihu postupně; úprava obrázků uprostřed sazby nechala část odstavců nevysázenou (nulová výška,
+        # žádné řádky) – podle písma a velikosti pak některá stránka zůstala prázdná. Celou knihu vysázet znovu.
+        self.doc.markContentsDirty(0, self.doc.characterCount())
         self.pages = max(1, self.doc.pageCount())
         self._compute_starts()
         self.cache.clear()
