@@ -221,7 +221,8 @@ if long_ones:
           'grafice by na ně nestačila paměť. V Nahrávacím studiu je rozdělte na kratší věty a nahrajte znovu:',
           file=sys.stderr)
     print('\n'.join(long_ones[:20]) + ('\n   …' if len(long_ones) > 20 else ''), file=sys.stderr)
-print(f'ZIPů: {len(zips)} · hlas: {voice} · vět: {len(lines)}', file=sys.stderr)
+longest = max((len(l.partition('|')[2]) for l in lines), default=0)
+print(f'ZIPů: {len(zips)} · hlas: {voice} · vět: {len(lines)} · nejdelší věta: {longest} znaků', file=sys.stderr)
 print(voice)
 PY
 )
@@ -340,10 +341,11 @@ cp "$HOME_T/data/otisk" "$WORK/otisk"
 
 if [[ -z "$DAVKA" ]]; then  # podle paměti grafiky: 8 GB → 8 (víc se nevejde a Windows by půjčoval pomalou RAM), 12 GB → 16
   MEM=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | head -1)
-  if (( MEM >= 11000 )); then DAVKA=16; elif (( MEM >= 7500 )); then DAVKA=8; else DAVKA=6; fi
+  # 8 GB: dávka 6 – ve WSL si část paměti grafiky bere i Windows a s 8 docházela
+  if (( MEM >= 11000 )); then DAVKA=16; elif (( MEM >= 7500 )); then DAVKA=6; else DAVKA=4; fi
 fi
 
-export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True  # méně „rozdrobené“ paměti grafiky
+unset PYTORCH_CUDA_ALLOC_CONF  # expandable_segments ve WSL nefunguje („cuMemSetAccess … Failed to create GPU mapping“)
 WORKERS=2  # víc pomocníků zahltí starší procesor a RAM a Windows pak „zamrzne“
 MEMKB=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
 if (( MEMKB < 5500000 )); then  # Linux (WSL) má méně než ~5 GB RAM → jeden pomocník, ať trénink nedojde paměť
@@ -384,12 +386,12 @@ while true; do
     | tee "$LOG"
   RC=${PIPESTATUS[0]}
   set -e
-  if grep -q "CUDA out of memory" "$LOG" && (( DAVKA > 4 )); then
-    DAVKA=$(( DAVKA > 8 ? 8 : DAVKA / 2 ))
+  if grep -qi "out of memory" "$LOG" && (( DAVKA > 2 )); then
+    DAVKA=$(( DAVKA > 8 ? 8 : (DAVKA + 1) / 2 ))
     echo "⚠ Grafice došla paměť – zkouším znovu s menší dávkou ($DAVKA)."
     continue
   fi
-  if grep -q "CUDA out of memory" "$LOG"; then
+  if grep -qi "out of memory" "$LOG"; then
     echo "❌ Grafice došla paměť i s nejmenší dávkou. Zavřete programy, které grafiku používají (hry, prohlížeč"
     echo "   s videem, Překladač s Ollamou nebo kreslením) a spusťte příkaz znovu – naváže. Případně: --davka 2"
   fi
