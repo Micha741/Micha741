@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- 📖 Návod LibreTranslate (Nastavení → Služby a klíče → LibreTranslate → Návod): podrobné kroky s příkazy po jednom (cd, vytvoření složky, instalace), jak zjistit verzi Pythonu (py -0) a co dělat, když byl LibreTranslate nainstalovaný jen příkazem pip install.
 
 **1.0.302 (23. 12. 2026)**
 - ▶ Poslech u zvuků na pozadí (déšť, hrom…): když chybí FFmpeg, program nabídne jeho stažení – dřív tlačítko nic neudělalo.

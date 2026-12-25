@@ -127,19 +127,35 @@ NEJDŘÍV: potřebujete ho vůbec?
   Kvalita češtiny je slabší než u DeepL, Gemini nebo Claude; výhodou je, že text neopouští váš počítač.
 
 MOŽNOST A – Python (jen tento počítač)
-  1. Nainstalujte Python 3.12 nebo 3.13 z https://www.python.org (při instalaci zaškrtněte
-     „Add python.exe to PATH“). Python 3.14 a novější LibreTranslate zatím nepodporuje.
-  2. V příkazovém řádku (Win+R → cmd) vytvořte samostatnou složku pro server:
-        py -3.12 -m venv %USERPROFILE%\\libretranslate
-        %USERPROFILE%\\libretranslate\\Scripts\\pip install libretranslate
-  3. Spusťte server jen s jazyky, které potřebujete (angličtinu nechte vždy – překládá se přes ni):
-        %USERPROFILE%\\libretranslate\\Scripts\\libretranslate --load-only en,cs,de
-     První spuštění stáhne jazykové modely (stovky MB), chvíli trvá. Okno nechte otevřené –
-     zavřením se server vypne.
+  1. Python 3.12 nebo 3.13 z https://www.python.org (při instalaci zaškrtněte „Add python.exe to PATH“).
+     Novější Python (3.14…) LibreTranslate zatím nemusí zvládnout – nevadí, různé verze Pythonu
+     můžou být v počítači vedle sebe. Které máte, ukáže příkaz:
+        py -0
+  2. Otevřete příkazový řádek (Win+R → cmd → Enter) a příkazy pište po jednom (každý potvrďte Enterem).
+     Vytvoří se samostatná složka C:\Users\<vaše jméno>\libretranslate jen pro server:
+        cd /d %USERPROFILE%
+        py -3.13 -m venv libretranslate
+        cd libretranslate
+        Scripts\python -m pip install --upgrade pip
+        Scripts\pip install libretranslate
+     (Máte-li Python 3.12, napište ve druhém řádku py -3.12. Instalace trvá i desítky minut.)
+  3. Spuštění serveru – jen s jazyky, které potřebujete (angličtinu nechte vždy, překládá se přes ni):
+        %USERPROFILE%\libretranslate\Scripts\libretranslate --load-only en,cs,de
+     První spuštění stáhne jazykové modely (stovky MB), chvíli trvá. Hotovo je, když se objeví
+     „Running on http://127.0.0.1:5000“. Okno nechte otevřené – zavřením se server vypne.
   4. Zkouška: v prohlížeči otevřete http://localhost:5000 – objeví se překladová stránka.
   5. Tady v poli „Adresa serveru“ nechte http://localhost:5000, Uložit → Otestovat.
-  Spouštění se systémem: do souboru libretranslate.bat napište řádek z bodu 3 a soubor dejte do
-  složky Po spuštění (Win+R → shell:startup).
+  Spouštění se systémem: v Poznámkovém bloku napište řádek z bodu 3, uložte jako libretranslate.bat
+  (Typ: Všechny soubory) do složky Po spuštění (Win+R → shell:startup).
+
+  Už jste nainstalovali jen příkazem „pip install libretranslate“ (bez bodu 2)?
+    Server je pak v Pythonu, kterým se instaloval. Kde je, ukáže:
+        where libretranslate
+    Vypíše-li cestu (…\Scripts\libretranslate.exe), spusťte ho rovnou:
+        libretranslate --load-only en,cs,de
+    Když napíše „nenalezeno“, složku Pythonu ukáže py -m pip show libretranslate (řádek Location:
+    …\Lib\site-packages – program je ve vedlejší složce …\Scripts). Když spuštění skončí chybou,
+    nejspíš je Python moc nový: odinstalujte py -m pip uninstall libretranslate a postupujte od bodu 1.
 
 MOŽNOST B – Docker (pohodlnější, sám se spouští)
   1. Nainstalujte Docker Desktop (https://www.docker.com/products/docker-desktop/).
