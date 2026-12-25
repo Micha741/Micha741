@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.321 (25. 12. 2026)**
 - 📖 Čtečka – skutečná příčina prázdných stránek: Qt sází knihu postupně a úprava obrázků (obálky) na velikost stránky uprostřed sazby nechala část odstavců nevysázenou. Podle písma a velikosti pak některá stránka zůstala prázdná – i s nadpisem kapitoly – a přepnutí písma chybu jen „přestěhovalo“. Kniha se teď po každé změně vysází celá; ověřeno u obou písem a všech velikostí 9–32.
 - 📖 Čtečka: některé kapitoly zůstávaly prázdné, dokud se nepřepnulo písmo (patkové / bezpatkové). Kniha se poprvé sestavovala ještě před zobrazením čtečky – teď se po prvním zobrazení a po přesunu okna na jiný monitor sestaví znovu sama.
 - 🎙 Trénink vlastního hlasu (v počítači i v Google Colab): instalace končila chybou „IndexError: list index out of range“ u „Sestavuji součásti…“. Piper 1.9 přesunul kód do jiné složky (piper_tts), trénink proto teď používá ověřenou verzi Piper 1.8.0. Už stažený novější Piper se při dalším spuštění sám přepne.
