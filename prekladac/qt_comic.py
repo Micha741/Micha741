@@ -46,6 +46,10 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
                 "Program ji přepíše na text (Whisper, zdarma v počítači).")
         self.b_book = QtWidgets.QPushButton(tr("📂 Otevřít knihu…"))
         self.b_book.clicked.connect(lambda: self.win.media_page.film.open_book())
+        self.b_cover_ai = QtWidgets.QPushButton(tr("🎨 Obálka AI…"))
+        self.b_cover_ai.setToolTip(tr("AI navrhne obálku knihy s názvem a autorem – komiks ji použije jako první "
+                                      "stránku (uloží se do knihy)"))
+        self.b_cover_ai.clicked.connect(lambda: __import__("qt_cover").ai_book_cover(self))
         self.b_whisper = QtWidgets.QPushButton(tr("🎙 Přepsat audioknihu na text…"))
         self.b_whisper.setToolTip(tr("Audiokniha bez textu (MP3, M4B…) → kniha s kapitolami; přepis běží ve vašem "
                                      "počítači zdarma (Whisper)"))
@@ -157,7 +161,7 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
         self.panel_count.valueChanged.connect(self._count_changed)
         # ---------- pás karet (jako ve Wordu)
         tabs = [(tr("Domů"), rb.row(
-            rb.group(tr("Kniha"), [self.b_book], [self.b_whisper]),
+            rb.group(tr("Kniha"), [self.b_book, self.b_cover_ai], [self.b_whisper]),
             rb.group(tr("Scénář"), [self.b_ai, self.b_split], [tr("Okýnek:"), self.panel_count]),
             rb.group(tr("Písmo"), [self.b_bold, self.b_italic, self.text_size], [None, None, self.b_size_all]),
             rb.group(tr("Panely"), [self.b_add, self.b_del, self.b_undo], [self.b_up, self.b_down]),

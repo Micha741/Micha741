@@ -1635,8 +1635,15 @@ class BookEditor(QtWidgets.QMainWindow):
         self.cover_thumb.setObjectName("CoverThumb")
         cov.grid.addWidget(self.cover_thumb, 0, 0, 2, 1)
         b_cov = self._big(emoji_icon("🖼️"), "Obálka…", self.pick_cover)
+        b_cov.clicked.disconnect()
         b_cov.setToolTip("Obrázek obálky: v EPUB, MOBI a AZW3 jako obálka e-knihy ve čtečce, v DOCX, PDF a tisku "
-                         "jako první strana.")
+                         "jako první strana. Vložte vlastní obrázek, nebo ho nechte navrhnout AI.")
+        cov_menu = QtWidgets.QMenu(b_cov)
+        cov_menu.addAction("🖼️ Vložit obrázek…", self.pick_cover)
+        cov_menu.addAction("🎨 Navrhnout obálku AI…", self.ai_cover)
+        b_cov.setMenu(cov_menu)
+        b_cov.setPopupMode(QtWidgets.QToolButton.InstantPopup)
+        self.cover_menu = cov_menu
         cov.grid.addWidget(b_cov, 0, 1, 2, 1)
         cov.grid.addWidget(self._tb(emoji_icon("🗑️"), "Odebrat obálku", self.remove_cover), 0, 2)
         self.update_cover_thumb()
@@ -2797,6 +2804,14 @@ class BookEditor(QtWidgets.QMainWindow):
                 except Exception:  # noqa: BLE001
                     pass
         self.set_cover_data(data)
+
+    def ai_cover(self):
+        """🎨 AI nakreslí obálku podle knihy, program na ni napíše název a autora."""
+        from qt_cover import ai_cover
+
+        data = ai_cover(self, self.project, self.app_cfg if self.app_cfg is not None else {})
+        if data:
+            self.set_cover_data(data)
 
     def set_cover_data(self, data: bytes):
         try:

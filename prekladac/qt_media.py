@@ -147,6 +147,10 @@ class MediaPanel(QtWidgets.QWidget):
         b_cover = QtWidgets.QPushButton(tr("Změnit obálku…"))
         b_cover.clicked.connect(self.choose_cover)
         crow.addWidget(b_cover)
+        self.b_cover_ai = QtWidgets.QPushButton(tr("🎨 Navrhnout AI…"))
+        self.b_cover_ai.setToolTip(tr("AI nakreslí obálku podle knihy a program na ni napíše název a autora"))
+        self.b_cover_ai.clicked.connect(self.ai_cover)
+        crow.addWidget(self.b_cover_ai)
         crow.addStretch(1)
         if ribbon:
             form.removeRow(0)  # pole jsou v kartě „📝 Popis“
@@ -163,6 +167,7 @@ class MediaPanel(QtWidgets.QWidget):
         else:
             self.cover_view.hide()
             b_cover.hide()
+            self.b_cover_ai.hide()
             lay.addLayout(form)
         srow = QtWidgets.QHBoxLayout()
         self.b_save = QtWidgets.QPushButton(tr("💾 Uložit změny"))
@@ -225,7 +230,7 @@ class MediaPanel(QtWidgets.QWidget):
                 (tr("🔉 Zvuky"), rb.row(*self.soundbox.ribbon_groups)),
                 (tr("📝 Popis"), rb.row(
                     rb.group(tr("Popis"), [tr("Název knihy:"), self.book], [tr("Autor:"), self.author]),
-                    rb.group(tr("Obálka"), [self.cover_view, b_cover]),
+                    rb.group(tr("Obálka"), [self.cover_view, b_cover], [None, self.b_cover_ai]),
                     rb.group(tr("Změny"), [self.b_save2]))),
                 (tr("📤 Uložit jako"), rb.row(
                     rb.group(tr("Formát"), [tr("Formát:"), self.fmt], [tr("Kvalita:"), self.quality]),
@@ -482,6 +487,18 @@ class MediaPanel(QtWidgets.QWidget):
         data, _ext = book_images.shrink(Path(f).read_bytes())
         self.cover, self.cover_changed = data, True
         self._show_cover()
+
+    def ai_cover(self):
+        """🎨 Obálka AI pro hotovou audioknihu: podle knihy v okně knihy (je-li otevřená), jinak podle názvu."""
+        from qt_cover import ai_cover
+
+        ed = getattr(self.win, "editor", None)
+        proj = ed.project if ed is not None else {"outline": {"title": self.book.text()}}
+        data = ai_cover(self, proj, self.win.cfg, self.book.text(), self.author.text(),
+                        save_cfg=getattr(self.win, "save_cfg", None))
+        if data:
+            self.cover, self.cover_changed = data, True
+            self._show_cover()
 
     def _ffmpeg(self, then):
         """FFmpeg připravený (případně stáhnout na pozadí) → then(cesta)."""

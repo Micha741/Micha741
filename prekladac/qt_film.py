@@ -2561,6 +2561,9 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
         self.b_book = QtWidgets.QPushButton(tr("📂 Otevřít knihu…"))
         self.b_book.setToolTip(tr("Otevřít knihu (*.kniha.json, EPUB, DOCX…) – film se dělá z knihy v okně knihy"))
         self.b_book.clicked.connect(self.open_book)
+        self.b_cover_ai = QtWidgets.QPushButton(tr("🎨 Obálka AI…"))
+        self.b_cover_ai.setToolTip(tr("AI navrhne obálku knihy s názvem a autorem – film jí začíná (uloží se do knihy)"))
+        self.b_cover_ai.clicked.connect(lambda: __import__("qt_cover").ai_book_cover(self))
         self.ch_list = QtWidgets.QListWidget()
         self.ch_list.setMaximumWidth(150)  # úzký – víc místa pro panely; celý název ukáže bublina
         self.ch_list.setTextElideMode(Qt.ElideRight)
@@ -2626,7 +2629,7 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
 
         # ---------- pás karet (jako ve Wordu)
         tabs = [(tr("Domů"), rb.row(
-            rb.group(tr("Kniha"), [self.b_book]),
+            rb.group(tr("Kniha"), [self.b_book], [self.b_cover_ai]),
             rb.group(tr("Scény"), [self.b_add, self.b_del, self.b_undo], [self.b_reset, tr("Scén:"), self.scene_count]),
             rb.group(tr("Obrázek"), [self.b_image])))]
         tabs += self._ai_tabs(cfg)

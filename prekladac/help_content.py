@@ -108,7 +108,8 @@ v <b>⚙ Nastavení → Služby a klíče</b>.</li>
 <ul>
 <li>Napište popis (asi 20 vět), zvolte žánr, styl a délku. AI navrhne osnovu, kterou můžete upravit,
 a pak píše kapitolu po kapitole.</li>
-<li>Hotovou knihu otevřete v <b>okně knihy</b>: úpravy textu jako ve Wordu, obrázky a obálka,
+<li>Hotovou knihu otevřete v <b>okně knihy</b>: úpravy textu jako ve Wordu, obrázky a obálka
+(vlastní obrázek, nebo <b>🎨 Navrhnout obálku AI</b> – AI nakreslí obrázek a program na něj napíše název a autora),
 karty Hledání, Metadata (anotace, série, ISBN… se uloží do všech formátů) a Export (EPUB, PDF, Word, Kindle…), tisk.</li>
 <li>Otevřít jde i hotovou knihu (DOCX, EPUB, PDF, MOBI…) – rozdělí se na kapitoly.</li>
 </ul>

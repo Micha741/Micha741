@@ -4121,3 +4121,141 @@ def test_media_audiobook_page_is_ribbon_with_narration(qapp, tmp_path, monkeypat
     ed.dirty = False
     ed.close()
     win.close()
+
+
+def _png(w=640, h=480, color=(40, 90, 160)):
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (w, h), color).save(buf, "PNG")
+    return buf.getvalue()
+
+
+def test_title_cover_crops_to_2_3_and_writes_title():
+    import io
+
+    import book_images
+    from PIL import Image
+
+    plain = book_images.title_cover(_png(), "", "")
+    titled = book_images.title_cover(_png(), "Strážce majáku", "Jan Novák")
+    for data in (plain, titled):
+        with Image.open(io.BytesIO(data)) as im:
+            assert im.size == (1200, 1800)
+    assert plain != titled
+
+
+def test_cover_prompt_from_book_without_text():
+    import image_ai as iai
+
+    proj = {"outline": json.loads(json.dumps(OUTLINE))}
+    p = iai.cover_prompt(proj, "akvarel")
+    assert "Strážce majáku" in p and "mapu" in p and "akvarel" in p and "Bez textu" in p
+
+
+def test_draw_cover_is_portrait(monkeypatch):
+    import image_ai as iai
+
+    seen = {}
+    monkeypatch.setattr(iai, "draw", lambda prompt, engine, cfg, log, cancel: (seen.update(cfg), (b"x", ".png"))[1])
+    assert iai.draw_cover("obálka", "sd-gpu", {"draw_engine": "sd-gpu"}, {}) == b"x"
+    assert seen["portrait"] and seen["aspect"] == "2:3" and "text" in seen["sd_negative"]
+    cmd = iai.sd_command(Path("sd"), Path("sd_turbo.safetensors"), "p", Path("o.png"), "sd-gpu", 1,
+                         cfg={"portrait": True})
+    w, h = int(cmd[cmd.index("-W") + 1]), int(cmd[cmd.index("-H") + 1])
+    assert h > w
+
+
+def test_editor_cover_menu_ai_cover(qapp, tmp_path, monkeypatch):
+    import image_ai as iai
+    import qt_cover
+    from qt_editor import BookEditor
+
+    proj = {"language": "čeština", "outline": json.loads(json.dumps(OUTLINE)), "author": "Jan Novák",
+            "chapters": [{"text": "Text.", "summary": ""} for _ in OUTLINE["chapters"]]}
+    path = tmp_path / "k.kniha.json"
+    bw.save_project(path, proj)
+    ed = BookEditor(proj, path, None, text_assist={}, save_options=lambda: None, app_cfg={"engines": {}})
+    names = [a.text() for a in ed.cover_menu.actions()]
+    assert names == ["🖼️ Vložit obrázek…", "🎨 Navrhnout obálku AI…"]
+    monkeypatch.setattr(qt_cover, "confirm_downloads", lambda *a: True)
+    monkeypatch.setattr(iai, "draw_cover", lambda *a, **k: _png())
+    dlg = qt_cover.CoverAIDialog(ed.project, ed.app_cfg)
+    assert dlg.title.text() == "Strážce majáku" and dlg.author.text() == "Jan Novák"
+    assert not dlg.b_use.isEnabled()
+    dlg.draw()
+    for _ in range(300):
+        qapp.processEvents()
+        if not dlg.busy:
+            break
+        QtCore.QThread.msleep(10)
+    qapp.processEvents()
+    assert dlg.b_use.isEnabled() and dlg.result
+    with_title = dlg.result
+    dlg.with_text.setChecked(False)
+    assert dlg.result != with_title
+    ed.set_cover_data(dlg.result)
+    assert ed.project.get("cover")
+    dlg.deleteLater()
+    ed.dirty = False
+    ed.close()
+
+
+def test_reader_scales_pixel_fonts_and_forces_theme_color(qapp):
+    from qt_reader import THEMES, build_reader_doc
+
+    para = "Kde jsi byla? zeptala se Emma tiše. " * 10
+    html = f'<p><span style="font-size:16px; color:#f5ecd9; background-color:#f5ecd9">{para}</span></p>'
+    proj = {"outline": json.loads(json.dumps(OUTLINE)), "chapters": [{"text": "x", "html": html}]}
+    sizes = []
+    for size in (9, 20):
+        doc, _ = build_reader_doc(proj, {"size": size, "theme": "sepia"})
+        b = doc.begin()
+        while b.isValid() and "Emma" not in b.text():
+            b = b.next()
+        cf = b.begin().fragment().charFormat()
+        sizes.append(cf.fontPointSize())
+        assert cf.foreground().color() == QtGui.QColor(THEMES["sepia"][2])  # text nesplyne s pozadím
+        assert cf.background().style() == QtCore.Qt.NoBrush
+    assert sizes[1] > sizes[0] > 0                       # písmo v pixelech se mění s velikostí ve čtečce
+
+
+@pytest.mark.parametrize("html", ['<p style="margin-left:2000px">{}</p>', '<p style="white-space:nowrap">{}</p>',
+                                  '<pre>{}</pre>'])
+def test_reader_keeps_indented_or_unwrapped_text_on_page(qapp, html):
+    """Velké odsazení nebo řádky bez zalamování z úprav nesmí text odsunout mimo stránku čtečky."""
+    from qt_reader import Reader
+
+    para = "Kde jsi byla? zeptala se Emma tiše a dívala se z okna na déšť. " * 8
+    proj = {"outline": json.loads(json.dumps(OUTLINE)), "chapters": [{"text": "", "html": html.format(para) * 8}]}
+    r = Reader(proj, {"reader": {}}, lambda: None)
+    r.resize(1000, 700)
+    r.show()
+    qapp.processEvents()
+    v = r.view
+    img = v.render(v.page_of(r.chapters[0][1]) + 1 if v.pages > 2 else 1).toImage()
+    dark = sum(1 for y in range(0, img.height(), 8) for x in range(0, img.width(), 8)
+               if QtGui.QColor(img.pixel(x, y)).lightness() < 120)
+    assert dark > 200                                   # na stránce je vidět text
+    r.close()
+
+
+def test_reader_diagnosis_has_no_book_text(qapp, monkeypatch):
+    from qt_reader import Reader
+
+    secret = "Tajemná věta knihy, která nesmí do zprávy. " * 20
+    proj = {"outline": json.loads(json.dumps(OUTLINE)),
+            "chapters": [{"text": "", "html": f'<p style="margin-left:300px">{secret}</p>' * 5}]}
+    r = Reader(proj, {"reader": {}}, lambda: None)
+    r.resize(1000, 700)
+    r.show()
+    qapp.processEvents()
+    rep = r.diagnosis()
+    assert "Kapitola 1:" in rep and "max odsazení vlevo': 300" in rep and "prázdné strany: žádné" in rep
+    assert "Tajemná" not in rep and "Strážce" not in rep
+    r.show_diagnosis()
+    assert QtWidgets.QApplication.clipboard().text() == rep
+    r._diag_dialog.close()
+    r.close()
