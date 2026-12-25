@@ -4020,3 +4020,44 @@ def test_settings_libre_pick_languages(qapp, monkeypatch):
     qapp.processEvents()
     assert "stáhnou se při dalším spuštění" in page.libre_log.toPlainText()
     win.close()
+
+
+def test_sound_listen_plays_inside_program(qapp, monkeypatch, tmp_path):
+    """▶ Poslech: zvuk zahraje program sám (bez jiné aplikace), tlačítko ■ Zastavit ho zastaví."""
+    import wave
+
+    import film
+    import qt_sounds
+
+    wav = tmp_path / "déšť.wav"
+    with wave.open(str(wav), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(8000)
+        w.writeframes(b"\0\0" * 8000)
+    played, opened = [], []
+
+    class Player:
+        def play(self, p):
+            played.append(p)
+
+        def stop(self):
+            played.append("stop")
+
+    monkeypatch.setattr(qt_sounds, "_player", Player)
+    monkeypatch.setattr(qt_sounds, "_open", opened.append)
+    monkeypatch.setattr(film, "ffmpeg_exe", lambda: "ffmpeg")
+    monkeypatch.setattr(qt_sounds, "preview_wav", lambda ff, key: wav)
+    box = qt_sounds.SoundBox(lambda what: None)
+    assert box.sound.count() and box.sound.currentData()
+    box.listen()
+    for _ in range(300):
+        qapp.processEvents()
+        if played:
+            break
+        QtCore.QThread.msleep(10)
+    assert played == [str(wav)] and not opened and box.b_listen.text() == "■ Zastavit"
+    assert 1000 <= box._play_timer.interval() <= 1500  # 1 s zvuku → tlačítko se samo vrátí
+    box.listen()  # ■ Zastavit
+    assert played[-1] == "stop" and box.b_listen.text() == "▶ Poslech"
+    box.deleteLater()

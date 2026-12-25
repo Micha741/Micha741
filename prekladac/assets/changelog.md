@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- ▶ Poslech u zvuků na pozadí hraje přímo v programu – už se neotevírá jiná aplikace ani dotaz, v čem zvuk přehrát. Během hraní je na tlačítku ■ Zastavit; zvuk se zastaví i po zavření okna.
 
 **1.0.308 (25. 12. 2026)**
 - 🌐 LibreTranslate → Jazyky serveru → 🌐 Vybrat jazyky…: přes 50 jazyků k zaškrtnutí (ukrajinština, polština, japonština…). Chybějící jazyky se stáhnou; běžící server spuštěný programem se sám spustí znovu s novými jazyky.
