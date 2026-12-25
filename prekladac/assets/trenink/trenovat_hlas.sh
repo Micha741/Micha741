@@ -145,14 +145,44 @@ n = re.sub(r'\n[ \t]*ModelCheckpoint\(\s*monitor="val_mos",.*?\n[ \t]*\),', '', 
 if n != s:
     open(p, 'w', encoding='utf-8').write(n)
     print('✓ Oprava Piper: kontrolní bod podle val_mos vypnut')
+# PyTorch 2.16 odstranil torch.jit.script (AttributeError při startu tréninku). Piper ho má jen jako zrychlení
+# jedné funkce – bez něj trénuje stejně.
+p = sys.argv[1] + '/src/piper/train/vits/commons.py'
+s = open(p, encoding='utf-8').read()
+n = re.sub(r'^@torch\.jit\.script[ \t]*\n', '', s, flags=re.M)
+if n != s:
+    open(p, 'w', encoding='utf-8').write(n)
+    print('✓ Oprava Piper: torch.jit.script vypuštěn (nový PyTorch ho nemá)')
+# Nový PyTorch (od 2.9) ukládá ONNX přes torch.export a s modelem Piper spadne (assert v rational_quadratic_spline);
+# osvědčená cesta přes TorchScript v něm pořád je – vyzkoušeno s PyTorch 2.16.
+p = sys.argv[1] + '/src/piper/train/export_onnx.py'
+s = open(p, encoding='utf-8').read()
+if 'dynamo=' not in s:
+    n = s.replace('opset_version=OPSET_VERSION,', 'opset_version=OPSET_VERSION,\n        dynamo=False,', 1)
+    if n != s:
+        open(p, 'w', encoding='utf-8').write(n)
+        print('✓ Oprava Piper: export hlasu osvědčenou cestou')
 PY
 MOS=()
 grep -q "mos_metric" "$REPO/src/piper/train/vits/lightning.py" && MOS=(--model.mos_metric none)  # bez stahování UTMOS
 
 # ---------------------------------------------------------------- data: všechny ZIPy ve složce → jeden vstup
 VOICE=$(python3 - "$SLOZKA" "$HOME_T/data" <<'PY'
-import glob, hashlib, os, shutil, sys, zipfile
+import glob, hashlib, os, shutil, sys, wave, zipfile
 src, out = sys.argv[1], sys.argv[2]
+# Příliš dlouhá věta (odstavec, omylem spojené řádky) potřebuje v Piperu paměť grafiky rostoucí s druhou mocninou
+# délky – i jedna taková shodí trénink s „CUDA out of memory“ při jakékoli dávce. Piper se učí z vět do ~15 s.
+MAX_ZNAKU, MAX_SEKUND = 400, 25.0
+long_ones = []
+
+
+def seconds(path):
+    try:
+        with wave.open(path) as w:
+            return w.getnframes() / float(w.getframerate() or 1)
+    except Exception:  # noqa: BLE001 – nečitelný WAV posoudí Piper sám
+        return 0.0
+
 zips = sorted(glob.glob(src + '/*.zip'), key=os.path.getmtime)
 if not zips:
     sys.exit('Ve složce není žádný ZIP s nahrávkami – v Překladači ho vytvoří tlačítko Trénovat v tomto počítači.')
@@ -168,9 +198,16 @@ for k, z in enumerate(reversed(zips)):
         base = os.path.dirname(meta)
         for line in open(meta, encoding='utf-8'):
             wav, _, text = line.rstrip('\n').partition('|')
+            # Piper čte metadata.csv jako CSV: rovná uvozovka na začátku věty (přímá řeč) slepí všechny řádky až
+            # po další uvozovku do jedné obří „věty“ (tisíce hlásek → CUDA out of memory i s dávkou 2)
+            text = ' '.join(text.replace('"', '').replace('|', ' ').split())
             if not text or text.lower() in seen or not os.path.isfile(f'{base}/wavs/{wav}'):
                 continue
             seen.add(text.lower())
+            dur = seconds(f'{base}/wavs/{wav}')
+            if len(text) > MAX_ZNAKU or dur > MAX_SEKUND:
+                long_ones.append(f'   {wav}: {len(text)} znaků, {dur:.0f} s – „{text[:50]}…“')
+                continue
             new = f'{len(lines) + 1:05d}.wav'
             shutil.copy(f'{base}/wavs/{wav}', f'{out}/wavs/{new}')
             audio.update(open(f'{out}/wavs/{new}', 'rb').read())
@@ -182,7 +219,13 @@ open(out + '/metadata.csv', 'w', encoding='utf-8').write(body)
 open(out + '/otisk', 'w').write(hashlib.sha1(body.encode() + audio.digest()).hexdigest())
 open(out + '/otisk-stary', 'w').write(hashlib.sha1(body.encode()).hexdigest())  # dřívější otisk (jen text)
 voice = names[0] if names else 'muj_hlas'
-print(f'ZIPů: {len(zips)} · hlas: {voice} · vět: {len(lines)}', file=sys.stderr)
+if long_ones:
+    print(f'⚠ Vynechávám {len(long_ones)} příliš dlouhých nahrávek (víc než {MAX_ZNAKU} znaků nebo {MAX_SEKUND:.0f} s) – '
+          'grafice by na ně nestačila paměť. V Nahrávacím studiu je rozdělte na kratší věty a nahrajte znovu:',
+          file=sys.stderr)
+    print('\n'.join(long_ones[:20]) + ('\n   …' if len(long_ones) > 20 else ''), file=sys.stderr)
+longest = max((len(l.partition('|')[2]) for l in lines), default=0)
+print(f'ZIPů: {len(zips)} · hlas: {voice} · vět: {len(lines)} · nejdelší věta: {longest} znaků', file=sys.stderr)
 print(voice)
 PY
 )
@@ -301,9 +344,11 @@ cp "$HOME_T/data/otisk" "$WORK/otisk"
 
 if [[ -z "$DAVKA" ]]; then  # podle paměti grafiky: 8 GB → 8 (víc se nevejde a Windows by půjčoval pomalou RAM), 12 GB → 16
   MEM=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | head -1)
-  if (( MEM >= 11000 )); then DAVKA=16; elif (( MEM >= 7500 )); then DAVKA=8; else DAVKA=6; fi
+  # 8 GB: dávka 6 – ve WSL si část paměti grafiky bere i Windows a s 8 docházela
+  if (( MEM >= 11000 )); then DAVKA=16; elif (( MEM >= 7500 )); then DAVKA=6; else DAVKA=4; fi
 fi
 
+unset PYTORCH_CUDA_ALLOC_CONF  # expandable_segments ve WSL nefunguje („cuMemSetAccess … Failed to create GPU mapping“)
 WORKERS=2  # víc pomocníků zahltí starší procesor a RAM a Windows pak „zamrzne“
 MEMKB=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
 if (( MEMKB < 5500000 )); then  # Linux (WSL) má méně než ~5 GB RAM → jeden pomocník, ať trénink nedojde paměť
@@ -344,10 +389,14 @@ while true; do
     | tee "$LOG"
   RC=${PIPESTATUS[0]}
   set -e
-  if grep -q "CUDA out of memory" "$LOG" && (( DAVKA > 4 )); then
-    DAVKA=$(( DAVKA > 8 ? 8 : DAVKA / 2 ))
+  if grep -qi "out of memory" "$LOG" && (( DAVKA > 2 )); then
+    DAVKA=$(( DAVKA > 8 ? 8 : (DAVKA + 1) / 2 ))
     echo "⚠ Grafice došla paměť – zkouším znovu s menší dávkou ($DAVKA)."
     continue
+  fi
+  if grep -qi "out of memory" "$LOG"; then
+    echo "❌ Grafice došla paměť i s nejmenší dávkou. Zavřete programy, které grafiku používají (hry, prohlížeč"
+    echo "   s videem, Překladač s Ollamou nebo kreslením) a spusťte příkaz znovu – naváže. Případně: --davka 2"
   fi
   break
 done

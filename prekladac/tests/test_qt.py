@@ -4362,3 +4362,32 @@ def test_cover_dialog_copilot_clipboard_and_file(qapp, tmp_path, monkeypatch):
     assert dlg2.engine.currentData() == qt_cover.COPILOT
     dlg.deleteLater()
     dlg2.deleteLater()
+
+
+def test_openrouter_login_and_pick_free_model(qapp, monkeypatch):
+    """Nastavení → OpenAI-kompatibilní → 🔑 Přihlásit k OpenRouteru: klíč a adresa se vyplní a uloží,
+    pak nabídka modelů zdarma nastaví Model."""
+    import openrouter_auth as ora
+    import qt_main
+
+    w = qt_main.MainWindow()
+    page = w.settings
+    f = page.fields["openai"]
+    f["model"].setText("")
+    monkeypatch.setattr(ora, "login", lambda open_browser, cancel=None, log=None: "sk-or-v1-abc")
+    monkeypatch.setattr(ora, "free_models", lambda: [("google/gemma-4-31b-it:free", "Gemma 4 31B"),
+                                                     ("x/small:free", "Small")])
+    monkeypatch.setattr(qt_main.SettingsPage, "_exec_menu", staticmethod(
+        lambda menu, pos: next(a for a in menu.actions() if a.data() == "google/gemma-4-31b-it:free")))
+    monkeypatch.setattr(QtWidgets.QMessageBox, "information", lambda *a, **k: None)
+    monkeypatch.setattr(QtWidgets.QMessageBox, "warning", lambda *a, **k: None)
+    page.openrouter_login(open_browser=lambda url: None)
+    import time
+    for _ in range(200):
+        qapp.processEvents()
+        if page.b_or_login.isEnabled():
+            break
+        time.sleep(0.01)
+    sect = w.cfg["engines"]["openai"]
+    assert sect["api_key"] == "sk-or-v1-abc" and sect["url"] == ora.API_URL
+    assert sect["model"] == "google/gemma-4-31b-it:free" and f["model"].text() == sect["model"]

@@ -63,6 +63,13 @@ STARTER = [
 ]
 
 
+def training_text(text: str) -> str:
+    """Věta do metadata.csv: bez rovných uvozovek a svislítek. Piper čte soubor jako CSV a uvozovka na začátku
+    věty (přímá řeč) by slepila všechny řádky až po další uvozovku do jedné obří věty – trénink pak padá
+    s „CUDA out of memory“. Pro výslovnost uvozovky nehrají roli."""
+    return " ".join(str(text).replace('"', "").replace("|", " ").split())
+
+
 class StudioError(Exception):
     pass
 
@@ -221,7 +228,7 @@ class Dataset:
                     z.writestr(f"{self.name}/wavs/{p.name}", normalized_wav(p))
                 else:
                     z.write(p, f"{self.name}/wavs/{p.name}")
-                lines.append(f"{p.name}|{self.sentences[i]}")
+                lines.append(f"{p.name}|{training_text(self.sentences[i])}")
             z.writestr(f"{self.name}/metadata.csv", "\n".join(lines) + "\n")
             z.writestr(f"{self.name}/README.txt", "Datová sada pro trénování hlasu Piper (formát LJSpeech, 22050 Hz mono).\n"
                        "Nahrajte tento ZIP do sešitu Google Colab z Překladače (Nastavení → Součásti → Vlastní hlas → Návod).\n")

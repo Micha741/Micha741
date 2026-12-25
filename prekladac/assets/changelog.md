@@ -73,6 +73,13 @@
 # Historie verzí
 
 **Nová verze**
+- 🔑 Nastavení → OpenAI-kompatibilní: nové tlačítko **Přihlásit k OpenRouteru**. Po přihlášení v prohlížeči a kliknutí na Povolit dostane program klíč sám (oficiální přihlášení OpenRouteru, heslo program nevidí), uloží ho šifrovaně, vyplní adresu API a nabídne modely zdarma. Tlačítko **📋 Modely zdarma…** ukáže aktuální seznam modelů zdarma (větší nahoře), takže název modelu není potřeba opisovat z webu.
+- 🎙 Trénink hlasu: skutečná příčina „CUDA out of memory“ i s dávkou 2. Piper čte seznam vět jako CSV, takže věta z rozdělené přímé řeči začínající rovnou uvozovkou („"Kde jsi byla?“) slepila všechny řádky až po další uvozovku do jedné obří věty. Ze 807 vět tak zbylo 638 a některé měly tisíce hlásek. Rovné uvozovky se teď z textů pro trénink odstraňují: ve skriptu v počítači, v sešitu Colab i v exportu ZIP z Nahrávacího studia. Pro výslovnost nehrají roli.
+- 🎙 Trénink hlasu v počítači: s kartou 8 GB začíná dávkou 6 místo 8, protože ve WSL si část paměti grafiky bere i Windows. Při nedostatku paměti zkouší menší dávku až do 2 (pozná i hlášku „CUDA driver error: out of memory“). Zrušeno nastavení expandable_segments, které ve WSL padalo s „Failed to create GPU mapping“. Při přípravě dat se vypíše délka nejdelší věty.
+- 🎙 Trénink hlasu v počítači: „CUDA out of memory“ i s nejmenší dávkou. Způsobovala ho jedna příliš dlouhá nahrávka (odstavec nebo omylem spojené věty), protože paměť grafiky roste s druhou mocninou délky věty. Skript teď vynechá nahrávky delší než 400 znaků nebo 25 s a vypíše, které to jsou. Když paměť dojde i tak, poradí, co zavřít.
+- 🎙 Trénink vlastního hlasu (v počítači i v Google Colab): s novým PyTorch 2.16 trénink hned spadl s chybou „module 'torch.jit' has no attribute 'script'“. Skript teď Piper sám opraví. Hotový hlas se navíc ukládá osvědčenou cestou, protože nový způsob exportu z PyTorch s Piperem padal. Vyzkoušeno s PyTorch 2.16. PyTorch není potřeba stahovat znovu.
+
+**1.0.325 (25. 12. 2026)**
 - 🔑 OpenAI-kompatibilní služby (OpenRouter, Groq…): klíč vložený i s okolím z ukázky na webu („export OPENROUTER_API_KEY=sk-or-…“, uvozovky, „Bearer“) si program očistí a podle klíče sám použije adresu OpenRouteru. Hláška 401 „Incorrect API key provided: export O…“ tak zmizí. Když je v poli jen ukázka („sk-or-v1-...“), program to řekne česky.
 
 **1.0.323 (25. 12. 2026)**
