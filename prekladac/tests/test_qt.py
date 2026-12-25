@@ -4003,6 +4003,9 @@ def test_settings_libre_install_button(qapp, monkeypatch):
     qapp.processEvents()
     text = page.libre_log.toPlainText()
     assert installed and "nainstalováno" in text and "připravený" in text
+    assert page.b_libre.text() == "✓ Nainstalováno a běží"
+    page._close_libre_log()                         # po 8 s se výpis sám zavře
+    assert page.libre_log.isHidden() and not page.libre_log.toPlainText()
     win.close()
 
 

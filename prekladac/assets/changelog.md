@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- ⬇ LibreTranslate: po úspěšné instalaci se výpis pod tlačítky za pár sekund sám zavře a tlačítko ukáže „✓ Nainstalováno a běží“. Při chybě výpis zůstane otevřený.
 
 **1.0.311 (25. 12. 2026)**
 - ⬇ LibreTranslate: vlastní Python 3.12 si program stahuje jako oficiální balíček z python.org (asi 15 MB) a rozbalí ho do své složky – bez nástroje uv. Ten ve Windows končil chybou „Failed to create Python minor version link directory … os error 448 (nedůvěryhodný přípojný bod)“. Zbytky po uv program sám smaže.
