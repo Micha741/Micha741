@@ -4220,3 +4220,23 @@ def test_reader_scales_pixel_fonts_and_forces_theme_color(qapp):
         assert cf.foreground().color() == QtGui.QColor(THEMES["sepia"][2])  # text nesplyne s pozadím
         assert cf.background().style() == QtCore.Qt.NoBrush
     assert sizes[1] > sizes[0] > 0                       # písmo v pixelech se mění s velikostí ve čtečce
+
+
+@pytest.mark.parametrize("html", ['<p style="margin-left:2000px">{}</p>', '<p style="white-space:nowrap">{}</p>',
+                                  '<pre>{}</pre>'])
+def test_reader_keeps_indented_or_unwrapped_text_on_page(qapp, html):
+    """Velké odsazení nebo řádky bez zalamování z úprav nesmí text odsunout mimo stránku čtečky."""
+    from qt_reader import Reader
+
+    para = "Kde jsi byla? zeptala se Emma tiše a dívala se z okna na déšť. " * 8
+    proj = {"outline": json.loads(json.dumps(OUTLINE)), "chapters": [{"text": "", "html": html.format(para) * 8}]}
+    r = Reader(proj, {"reader": {}}, lambda: None)
+    r.resize(1000, 700)
+    r.show()
+    qapp.processEvents()
+    v = r.view
+    img = v.render(v.page_of(r.chapters[0][1]) + 1 if v.pages > 2 else 1).toImage()
+    dark = sum(1 for y in range(0, img.height(), 8) for x in range(0, img.width(), 8)
+               if QtGui.QColor(img.pixel(x, y)).lightness() < 120)
+    assert dark > 200                                   # na stránce je vidět text
+    r.close()

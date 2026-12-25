@@ -39,6 +39,7 @@ SPREADS = {"auto": "podle okna", "1": "jedna strana", "2": "dvě strany"}
 DEFAULT_PREFS = {"font": "serif", "size": 13.0, "line": 1.45, "margin": 48, "theme": "sepia", "justify": True,
                  "turn": "curl", "spread": "auto", "tts_rate": 1.0}
 FONTS = {"serif": "Georgia", "sans": "Segoe UI"}
+MAX_INDENT = 80.0  # nejvíc odsazení odstavce ve čtečce (px) – víc by na úzké stránce text vytlačilo pryč
 LANG_CODES = {"čeština": "cs", "slovenština": "sk", "angličtina": "en", "němčina": "de", "polština": "pl",
               "francouzština": "fr", "španělština": "es", "italština": "it", "ruština": "ru", "ukrajinština": "uk",
               "maďarština": "hu"}
@@ -205,6 +206,15 @@ def build_reader_doc(project: dict, prefs: dict) -> tuple[QtGui.QTextDocument, l
             bf.setAlignment(Qt.AlignHCenter)  # obrázek vždy na střed stránky
         else:
             bf.setLineHeight(line * 100, prop)
+        # velké odsazení z úprav nebo z vloženého textu (široké okno úprav) by na užší stránce čtečky odsunulo
+        # text mimo stránku – stránka by vypadala prázdná; odsazení se proto omezí
+        bf.setNonBreakableLines(False)  # řádky bez zalamování (vložený text, <pre>) by utekly za okraj stránky
+        if bf.indent() > 2:
+            bf.setIndent(2)
+        for get, put, cap in ((bf.leftMargin, bf.setLeftMargin, MAX_INDENT), (bf.rightMargin, bf.setRightMargin, MAX_INDENT),
+                              (bf.textIndent, bf.setTextIndent, 60.0)):
+            if abs(get()) > cap:
+                put(cap if get() > 0 else 0.0)
         al = bf.alignment()
         al = int(al.value) if hasattr(al, "value") else int(al)
         if prefs.get("justify", True) and not (al & (0x2 | 0x4 | 0x8)) and len(b.text()) > 80:
