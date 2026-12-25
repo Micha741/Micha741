@@ -118,8 +118,20 @@ class MediaPanel(QtWidgets.QWidget):
         if self.audio:
             from qt_sounds import SoundBox
 
-            self.soundbox = SoundBox(self._audio_sounds_changed, own=False, on_suggest=self.suggest_sounds)
-            lay.addWidget(self.soundbox)
+            self.soundbox = SoundBox(self._audio_sounds_changed, own=False, on_suggest=self.suggest_sounds,
+                                     ribbon=ribbon)
+            if ribbon:  # kapitoly vlevo, zvuky vybrané kapitoly vpravo
+                i = lay.indexOf(self.table)
+                lay.removeWidget(self.table)
+                split = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
+                split.setChildrenCollapsible(False)
+                split.addWidget(self.table)
+                split.addWidget(self.soundbox)
+                split.setStretchFactor(0, 3)
+                split.setStretchFactor(1, 2)
+                lay.insertWidget(i, split, 1)
+            else:
+                lay.addWidget(self.soundbox)
             self.table.itemSelectionChanged.connect(self._show_sounds)
 
         form = QtWidgets.QFormLayout()
@@ -136,7 +148,7 @@ class MediaPanel(QtWidgets.QWidget):
         crow.addWidget(b_cover)
         crow.addStretch(1)
         if ribbon:
-            form.removeRow(0)  # pole jsou v kartě „Hotová audiokniha“
+            form.removeRow(0)  # pole jsou v kartě „📝 Popis“
             self.book = QtWidgets.QLineEdit()
             for e in (self.book, self.author):
                 e.setFixedWidth(220)
@@ -199,17 +211,18 @@ class MediaPanel(QtWidgets.QWidget):
         if ribbon:
             import qt_ribbon as rb
 
-            self.b_save2 = QtWidgets.QPushButton(self.b_save.text())  # i v kartě Název a obálka
+            self.b_save2 = QtWidgets.QPushButton(self.b_save.text())  # i v kartě 📝 Popis
             self.b_save2.setToolTip(self.b_save.toolTip())
             self.b_save2.clicked.connect(self.save_changes)
 
             ebox.deleteLater()
             self.fmt.setMinimumContentsLength(18)
             self.ribbon_pages = [
-                (tr("🎧 Hotová audiokniha"), rb.row(
+                (tr("🎧 Hotová"), rb.row(
                     rb.group(tr("Složka"), [self.b_folder, self.b_save], [self.folder_label]),
                     rb.group(tr("Kapitola"), [self.b_play, self.b_redo], [self.b_up, self.b_down, self.b_remove]))),
-                (tr("📝 Název a obálka"), rb.row(
+                (tr("🔉 Zvuky"), rb.row(*self.soundbox.ribbon_groups)),
+                (tr("📝 Popis"), rb.row(
                     rb.group(tr("Popis"), [tr("Název knihy:"), self.book], [tr("Autor:"), self.author]),
                     rb.group(tr("Obálka"), [self.cover_view, b_cover]),
                     rb.group(tr("Změny"), [self.b_save2]))),
@@ -826,7 +839,7 @@ class AudioPage(QtWidgets.QWidget):
         pl.addWidget(self.panel, 1)
         self.stack.addWidget(_scroll(pw))
         self._narrate_pages = [(tr("🎙 Namluvit"), self._placeholder()), (tr("👥 Postavy"), self._placeholder()),
-                               (tr("💾 Uložení MP3"), self._placeholder())]
+                               (tr("💾 MP3"), self._placeholder())]
         self._rebuild_ribbon()
         self.ribbon.currentChanged.connect(self._tab_changed)
 

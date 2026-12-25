@@ -126,7 +126,7 @@ class AudiobookDialog(QtWidgets.QDialog):
             rb.group(tr("Uložené věty"), [self.cache_info], [b_clear]))
         if embedded:  # pás karet má stránka Média → Audiokniha (spolu s kartami hotové audioknihy)
             self.ribbon_pages = [(tr("🎙 Namluvit"), home), (tr("👥 Postavy"), cast_tab),
-                                 (tr("💾 Uložení MP3"), save_tab)]
+                                 (tr("💾 MP3"), save_tab)]
             self.b_close.setText(tr("■ Zastavit"))
             self.b_close.setVisible(False)
             self.b_full.setVisible(False)
@@ -378,10 +378,7 @@ class AudiobookDialog(QtWidgets.QDialog):
         self.cancel.clear()
         self.b_ai.setEnabled(False)
         self.b_start.setEnabled(False)
-        if self.embedded:
-            self.b_close.setVisible(True)
-        else:
-            self.b_close.setText(tr("Zastavit"))
+        self._show_stop(True)
         self.bar.setVisible(True)
         self.bar.setValue(0)
         cast_now = dict(self.cast["chars"])
@@ -404,7 +401,7 @@ class AudiobookDialog(QtWidgets.QDialog):
             self.busy = False
             self.b_ai.setEnabled(True)
             self.b_start.setEnabled(True)
-            self.b_close.setText(tr("Zavřít"))
+            self._show_stop(False)
             n = self._ai_done_count
             if err:
                 self.log.appendPlainText("✗ " + str(err) + (tr(" – mluvčí z {} hotových kapitol zůstali uložení v "
@@ -583,7 +580,7 @@ class AudiobookDialog(QtWidgets.QDialog):
         self.busy = True
         self.cancel.clear()
         self.b_start.setEnabled(False)
-        self.b_close.setText(tr("Zastavit"))
+        self._show_stop(True)
         self.bar.setVisible(True)
         self.bar.setValue(0)
         out_dir = self.editor.export_dir()
@@ -596,10 +593,7 @@ class AudiobookDialog(QtWidgets.QDialog):
         def done(files, err):
             self.busy = False
             self.b_start.setEnabled(True)
-            if self.embedded:
-                self.b_close.setVisible(False)
-            else:
-                self.b_close.setText(tr("Zavřít"))
+            self._show_stop(False)
             if err:
                 self.log.appendPlainText("✗ " + str(err))
                 return
@@ -617,6 +611,14 @@ class AudiobookDialog(QtWidgets.QDialog):
                 self.on_done(files)
 
         run_bg(work, done, owner=self)
+
+    def _show_stop(self, on: bool):
+        """Během namlouvání nebo určování mluvčích: tlačítko ■ Zastavit (ve stránce se ukáže, v okně Zavřít →
+        Zastavit)."""
+        if self.embedded:
+            self.b_close.setVisible(on)
+        else:
+            self.b_close.setText(tr("■ Zastavit") if on else tr("Zavřít"))
 
     def reject(self):
         if self.busy:
