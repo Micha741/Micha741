@@ -189,3 +189,17 @@ def test_delete_voice(tmp_path):
     assert vs.voice_names() == ["druhy", "prvni"]
     assert vs.delete_voice("druhy") and vs.voice_names() == ["prvni"]
     assert not vs.delete_voice("neni")
+
+
+def test_training_text_has_no_csv_quotes():
+    """Rovná uvozovka (rozdělená přímá řeč) by Piperu v metadata.csv slepila řádky do jedné obří věty."""
+    import csv
+    import io
+
+    from voice_studio import training_text
+
+    assert training_text('"Kde jsi byla?') == "Kde jsi byla?"
+    assert training_text("a | b\nc") == "a b c"
+    rows = "\n".join(f"{i}.wav|{training_text(t)}" for i, t in
+                     enumerate(['"Kde jsi byla?', "Druhá věta.", 'Čekala jsem."', "Čtvrtá."]))
+    assert len(list(csv.reader(io.StringIO(rows), delimiter="|"))) == 4

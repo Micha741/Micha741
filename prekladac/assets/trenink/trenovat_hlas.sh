@@ -198,6 +198,9 @@ for k, z in enumerate(reversed(zips)):
         base = os.path.dirname(meta)
         for line in open(meta, encoding='utf-8'):
             wav, _, text = line.rstrip('\n').partition('|')
+            # Piper čte metadata.csv jako CSV: rovná uvozovka na začátku věty (přímá řeč) slepí všechny řádky až
+            # po další uvozovku do jedné obří „věty“ (tisíce hlásek → CUDA out of memory i s dávkou 2)
+            text = ' '.join(text.replace('"', '').replace('|', ' ').split())
             if not text or text.lower() in seen or not os.path.isfile(f'{base}/wavs/{wav}'):
                 continue
             seen.add(text.lower())
