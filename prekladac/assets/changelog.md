@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.327 (25. 12. 2026)**
 - 🔑 Nastavení → OpenAI-kompatibilní: nové tlačítko **Přihlásit k OpenRouteru**. Po přihlášení v prohlížeči a kliknutí na Povolit dostane program klíč sám (oficiální přihlášení OpenRouteru, heslo program nevidí), uloží ho šifrovaně, vyplní adresu API a nabídne modely zdarma. Tlačítko **📋 Modely zdarma…** ukáže aktuální seznam modelů zdarma (větší nahoře), takže název modelu není potřeba opisovat z webu.
 - 🎙 Trénink hlasu: skutečná příčina „CUDA out of memory“ i s dávkou 2. Piper čte seznam vět jako CSV, takže věta z rozdělené přímé řeči začínající rovnou uvozovkou („"Kde jsi byla?“) slepila všechny řádky až po další uvozovku do jedné obří věty. Ze 807 vět tak zbylo 638 a některé měly tisíce hlásek. Rovné uvozovky se teď z textů pro trénink odstraňují: ve skriptu v počítači, v sešitu Colab i v exportu ZIP z Nahrávacího studia. Pro výslovnost nehrají roli.
 - 🎙 Trénink hlasu v počítači: s kartou 8 GB začíná dávkou 6 místo 8, protože ve WSL si část paměti grafiky bere i Windows. Při nedostatku paměti zkouší menší dávku až do 2 (pozná i hlášku „CUDA driver error: out of memory“). Zrušeno nastavení expandable_segments, které ve WSL padalo s „Failed to create GPU mapping“. Při přípravě dat se vypíše délka nejdelší věty.
