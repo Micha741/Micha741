@@ -127,14 +127,16 @@ NEJDŘÍV: zvládne to váš počítač?
   Kvalita češtiny je slabší než u DeepL, Gemini nebo Claude. Výhoda: text neopouští váš počítač.
 
 2. NEJJEDNODUŠŠÍ – TLAČÍTKO ⬇ NAINSTALOVAT A SPUSTIT (doporučeno)
-  Potřebujete jen Python. Máte-li ho, přeskočte bod a.
-    a) Python: https://www.python.org → Downloads → Windows → stáhnout a spustit instalátor.
-       Na první obrazovce zaškrtněte „Add python.exe to PATH“, pak Install Now.
+  Python instalovat nemusíte. Když v počítači není Python 3.12 nebo 3.13 (třeba máte jen novější
+  3.14/3.15, pro který LibreTranslate zatím nemá balíčky), program si stáhne vlastní Python 3.12
+  jen pro LibreTranslate (nástrojem uv, asi 50 MB). Váš Python zůstane beze změny.
+    a) (nepovinné) Máte-li Python 3.12 nebo 3.13, program ho použije.
     b) Tady v Nastavení → Služby a klíče → LibreTranslate nechte Adresu serveru
-       http://localhost:5000 a do Jazyků serveru napište kódy jazyků, které potřebujete
-       (např. en,cs,de; angličtina se přidá vždy, překládá se přes ni). Uložit.
+       http://localhost:5000 a tlačítkem 🌐 Vybrat jazyky… zaškrtněte jazyky, které potřebujete
+       (angličtina je vždy, překládá se přes ni). Další jazyky jde kdykoli doplnit stejně –
+       běžící server se spustí znovu a nové jazyky stáhne.
     c) Klikněte na ⬇ Nainstalovat a spustit. Průběh se píše pod tlačítky:
-         „Python … nalezen“ → „Instaluji LibreTranslate…“ (i desítky minut, stahuje se kolem 1–2 GB)
+         „Python … nalezen“ (nebo „program použije vlastní“) → „Instaluji LibreTranslate…“ (i desítky minut, stahuje se kolem 1–2 GB)
          → „spouštím ho na pozadí“ → napoprvé stahuje jazyky (několik minut)
          → „✓ LibreTranslate běží“.
        Máte-li LibreTranslate už nainstalovaný (třeba „pip install libretranslate“), program ho najde
@@ -143,21 +145,22 @@ NEJDŘÍV: zvládne to váš počítač?
   Dál se o nic starat nemusíte: když překládáte přes LibreTranslate, program server spustí sám
   (bez okna) a po zavření programu ho ukončí. Kdo server spouští sám, nastaví
   Spouštění serveru → „Ne“.
-  Kde co je: instalace ve složce %APPDATA%\\Prekladac\\libretranslate, výpis serveru v souboru
+  Kde co je: instalace ve složce %APPDATA%\\Prekladac\\libretranslate (vlastní Python ve složce
+  %APPDATA%\\Prekladac\\python, nástroj uv v %APPDATA%\\Prekladac\\uv), výpis serveru v souboru
   %APPDATA%\\Prekladac\\libretranslate-serve.txt (obojí otevřete napsáním cesty do Win+R).
 
 3. KDYŽ TO NEJDE – CO ZKUSIT
-  „V počítači není Python“
-    → Nainstalujte Python (bod 2a) se zaškrtnutým „Add python.exe to PATH“. Po instalaci zavřete
-      a znovu otevřete Překladač. Kontrola: Win+R → cmd → napište py -0 (vypíše verze Pythonu).
-    → Otevře se místo toho Microsoft Store? To je jen zástupce, ne Python: nainstalujte Python
-      z python.org, nebo v Nastavení Windows → Aplikace → Pokročilá nastavení aplikací →
-      Aliasy pro spouštění aplikací vypněte „python.exe“ a „python3.exe“.
+  „Stažení uv“ nebo „Python 3.12“ se nepovedlo
+    → Zkontrolujte internet; antivirus nebo firemní proxy může stahování z github.com blokovat.
+      Jinak nainstalujte Python 3.13 sami z https://www.python.org (zaškrtněte „Add python.exe
+      to PATH“), zavřete a otevřete Překladač a klikněte na tlačítko znovu – použije se ten.
+    → Otevře se Microsoft Store? To je jen zástupce, ne Python: v Nastavení Windows → Aplikace →
+      Pokročilá nastavení aplikací → Aliasy pro spouštění aplikací vypněte „python.exe“.
   „Instalace LibreTranslate skončila chybou“ (v hlášce je poslední výpis pipu)
-    → Zmiňuje-li verzi Pythonu, „wheel“, „Microsoft Visual C++“ nebo „metadata-generation-failed“,
-      je Python na některý balíček moc nový. Nainstalujte vedle něj Python 3.13 (verze můžou být
-      v počítači vedle sebe; program použije 3.13 přednostně), smažte složku
-      %APPDATA%\\Prekladac\\libretranslate a klikněte na tlačítko znovu.
+    → „metadata-generation-failed“, „wheel“ nebo „Microsoft Visual C++“ (třeba u numpy) znamená,
+      že Python je na některý balíček moc nový. Program to pozná a sám to zkusí znovu s vlastním
+      Pythonem 3.12. Kdyby chyba zůstala, smažte složku %APPDATA%\\Prekladac\\libretranslate
+      a klikněte na tlačítko znovu.
     → „No space left“ / „Nedostatek místa“: uvolněte na disku C: asi 5 GB.
     → Chyba připojení nebo certifikátu: zkontrolujte internet; antivirus nebo firemní proxy může
       stahování blokovat – zkuste to na chvíli bez kontroly HTTPS v antiviru.
@@ -180,13 +183,14 @@ NEJDŘÍV: zvládne to váš počítač?
     → Server překládá na procesoru. Pomůže méně jazyků v Jazycích serveru, výkonnější počítač,
       nebo pro jeden počítač „Offline v počítači“ (bez serveru, stejné modely).
   Chcete začít úplně znovu
-    → Zavřete Překladač, smažte složku %APPDATA%\\Prekladac\\libretranslate a soubor
-      libretranslate-serve.txt vedle ní, otevřete Překladač a klikněte na tlačítko znovu.
+    → Zavřete Překladač, smažte ve složce %APPDATA%\\Prekladac složky libretranslate, python
+      a uv a soubor libretranslate-serve.txt, otevřete Překladač a klikněte na tlačítko znovu.
 
 4. RUČNĚ V PŘÍKAZOVÉM ŘÁDKU (když tlačítko nechcete)
-  Win+R → cmd → Enter, příkazy pište po jednom, každý potvrďte Enterem:
+  Potřebujete Python 3.12 nebo 3.13 (s novějším instalace balíčků selže). Win+R → cmd → Enter,
+  příkazy pište po jednom, každý potvrďte Enterem:
         cd /d %USERPROFILE%
-        py -m venv libretranslate
+        py -3.13 -m venv libretranslate
         libretranslate\\Scripts\\python -m pip install --upgrade pip
         libretranslate\\Scripts\\pip install libretranslate
         libretranslate\\Scripts\\libretranslate --load-only en,cs,de

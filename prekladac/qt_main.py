@@ -2010,7 +2010,16 @@ class SettingsPage(QtWidgets.QWidget):
                             QtWidgets.QLineEdit.Normal if e.echoMode() == QtWidgets.QLineEdit.Password
                             else QtWidgets.QLineEdit.Password))
                 g.addWidget(QtWidgets.QLabel(text + ":"), r, 0)
-                g.addWidget(w, r, 1)
+                if (name, key) == ("libre", "langs"):  # jazyky k zaškrtnutí, ne jen kódy
+                    row = QtWidgets.QHBoxLayout()
+                    row.addWidget(w, 1)
+                    pb = QtWidgets.QPushButton("🌐 Vybrat jazyky…")
+                    pb.setToolTip("Zaškrtněte jazyky, které má server umět – chybějící se stáhnou.")
+                    pb.clicked.connect(lambda: self.pick_libre_langs())
+                    row.addWidget(pb)
+                    g.addLayout(row, r, 1)
+                else:
+                    g.addWidget(w, r, 1)
                 self.fields[name][key] = w
                 r += 1
                 if isinstance(w, QtWidgets.QLineEdit):
@@ -2259,6 +2268,57 @@ class SettingsPage(QtWidgets.QWidget):
         lay.addWidget(b, 0, Qt.AlignRight)
         d.exec()
 
+    def pick_libre_langs(self, codes: list[str] | None = None):
+        """🌐 Vybrat jazyky…: zaškrtnout jazyky serveru LibreTranslate. codes = bez okna (testy)."""
+        import libre_launcher as ll
+
+        field = self.fields["libre"]["langs"]
+        have = {c.strip() for c in field.text().replace(";", ",").split(",") if c.strip()} | {"en"}
+        if codes is None:
+            dlg = QtWidgets.QDialog(self)
+            dlg.setWindowTitle("Jazyky serveru LibreTranslate")
+            v = QtWidgets.QVBoxLayout(dlg)
+            v.addWidget(label("Zaškrtněte jazyky, které chcete překládat. Každý jazyk má asi 100–200 MB a "
+                              "stáhne se při spuštění serveru. Angličtina je vždy – překládá se přes ni. "
+                              "Méně jazyků = rychlejší start serveru.", "Hint"))
+            inner = QtWidgets.QWidget()
+            grid = QtWidgets.QGridLayout(inner)
+            checks = {}
+            items = sorted(ll.LANGUAGES.items(), key=lambda kv: (kv[0] not in ("en", "cs"), kv[1]))
+            for i, (code, title) in enumerate(items):
+                c = QtWidgets.QCheckBox(f"{title} ({code})")
+                c.setChecked(code in have)
+                c.setEnabled(code != "en")
+                checks[code] = c
+                grid.addWidget(c, i // 3, i % 3)
+            sc = QtWidgets.QScrollArea()
+            sc.setWidgetResizable(True)
+            sc.setWidget(inner)
+            sc.setMinimumWidth(560)
+            v.addWidget(sc, 1)
+            bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+            bb.button(QtWidgets.QDialogButtonBox.Cancel).setText("Zrušit")
+            bb.accepted.connect(dlg.accept)
+            bb.rejected.connect(dlg.reject)
+            v.addWidget(bb)
+            dlg.resize(620, 480)
+            if dlg.exec() != QtWidgets.QDialog.Accepted:
+                return
+            codes = [c for c, w in checks.items() if w.isChecked()]
+        codes = ["en"] + [c for c in codes if c != "en"]
+        field.setText(",".join(dict.fromkeys(codes)))
+        self.collect()
+        self.win.save_cfg()
+        sect = self.win.cfg["engines"].setdefault("libre", {})
+        ll.configure(sect)
+        if ll.needs_restart():  # běžící server (spuštěný programem) se spustí znovu s novými jazyky
+            url = (sect.get("url") or "http://localhost:5000").strip()
+            self.libre_log.log("Jazyky uloženy: " + ll.langs())
+            run_bg(lambda: ll.restart(url, self.libre_log.log), None)
+        else:
+            self.libre_log.log("Jazyky uloženy: " + ll.langs() + " – stáhnou se při dalším spuštění serveru "
+                               "(⬇ Nainstalovat a spustit, nebo samy při překladu).")
+
     def install_libre(self):
         """⬇ Nainstalovat a spustit: Python v počítači → LibreTranslate (jen když ještě není) → spustit server."""
         import libre_launcher
@@ -2280,7 +2340,9 @@ class SettingsPage(QtWidgets.QWidget):
                 log(f"✓ LibreTranslate už je nainstalovaný ({exe}).")
             else:
                 libre_launcher.install(log)
-            if not libre_launcher.ensure_running(url, log, force=True):
+            ok = (libre_launcher.restart(url, log) if libre_launcher.needs_restart()
+                  else libre_launcher.ensure_running(url, log, force=True))
+            if not ok:
                 raise libre_launcher.LibreError("Server se nespustil – důvod je výše.")
             return url
 

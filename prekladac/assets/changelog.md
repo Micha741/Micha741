@@ -73,6 +73,10 @@
 # Historie verzí
 
 **Nová verze**
+- 🌐 LibreTranslate → Jazyky serveru → 🌐 Vybrat jazyky…: přes 50 jazyků k zaškrtnutí (ukrajinština, polština, japonština…). Chybějící jazyky se stáhnou; běžící server spuštěný programem se sám spustí znovu s novými jazyky.
+- ⬇ LibreTranslate se nainstaluje i s Pythonem 3.14/3.15 nebo úplně bez Pythonu: program si stáhne vlastní Python 3.12 jen pro LibreTranslate (nástrojem uv) – dřív instalace skončila chybou „metadata-generation-failed … numpy“. Když instalace s Pythonem v počítači selže, program to sám zkusí znovu s vlastním. Váš Python zůstane beze změny.
+
+**1.0.306 (25. 12. 2026)**
 - ⬇ LibreTranslate jedním tlačítkem (Nastavení → Služby a klíče → LibreTranslate → ⬇ Nainstalovat a spustit): program najde Python v počítači, LibreTranslate nainstaluje do své složky (nebo použije ten, který už máte z „pip install“) a server spustí. Pak ho spouští sám, když překládáte přes LibreTranslate, a po zavření ho ukončí – jako Ollamu. Nová pole: Jazyky serveru a Spouštění serveru.
 - ⬇ FFmpeg je nově v Nastavení → Součásti: ukáže, jestli je stažený, a jedním tlačítkem ho stáhne (potřebují ho zvuky na pozadí a jejich ▶ Poslech, obrázkový film a videa).
 - 📖 Návod LibreTranslate je přepracovaný: nejdřív tlačítko ⬇ Nainstalovat a spustit krok za krokem, pak velká část „Když to nejde – co zkusit“ (chybí Python, otevře se Microsoft Store, chyba instalace, obsazený port, pomalý start, kde je výpis serveru, jak začít znovu), ruční postup po jednotlivých příkazech, Docker a server pro domácí síť.

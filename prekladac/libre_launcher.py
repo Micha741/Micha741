@@ -25,8 +25,27 @@ LOG_NAME = "libretranslate-serve.txt"
 PYTHON_URL = "https://www.python.org/downloads/windows/"
 # pořadí: verze, se kterými LibreTranslate určitě běží, pak jakýkoli Python 3
 PY_CANDIDATES = (["py", "-3.13"], ["py", "-3.12"], ["py", "-3"], ["python"], ["python3"])
+GOOD_PY = ("3.12", "3.13")  # novější Python nemá pro balíčky LibreTranslate (numpy, torch…) hotové balíčky
+UV_PY = "3.12"  # vlastní Python, který si program stáhne přes uv, když vhodný v počítači není
+UV_URL = "https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip"
+
+# jazyky, které LibreTranslate (modely Argos) umí – kód: český název
+LANGUAGES = {
+    "en": "angličtina", "cs": "čeština", "sk": "slovenština", "de": "němčina", "pl": "polština",
+    "fr": "francouzština", "es": "španělština", "it": "italština", "pt": "portugalština",
+    "pb": "portugalština (Brazílie)", "nl": "nizozemština", "ru": "ruština", "uk": "ukrajinština",
+    "hu": "maďarština", "ro": "rumunština", "bg": "bulharština", "sl": "slovinština", "hr": "chorvatština",
+    "sr": "srbština", "sq": "albánština", "el": "řečtina", "tr": "turečtina", "da": "dánština",
+    "sv": "švédština", "nb": "norština", "fi": "finština", "et": "estonština", "lv": "lotyština",
+    "lt": "litevština", "ga": "irština", "eu": "baskičtina", "ca": "katalánština", "gl": "galicijština",
+    "eo": "esperanto", "ja": "japonština", "zh": "čínština", "zt": "čínština (tradiční)", "ko": "korejština",
+    "vi": "vietnamština", "th": "thajština", "id": "indonéština", "ms": "malajština", "tl": "tagalština",
+    "hi": "hindština", "bn": "bengálština", "ur": "urdština", "fa": "perština", "ar": "arabština",
+    "he": "hebrejština", "az": "ázerbájdžánština", "ky": "kyrgyzština",
+}
 
 _lock = threading.Lock()
+_started_langs = ""  # s jakými jazyky běží server, který spustil program
 _proc: subprocess.Popen | None = None
 _log_file = None
 _failed: dict[str, float] = {}
@@ -141,39 +160,111 @@ def find_exe(search_python: bool = True) -> Path | None:
     return None
 
 
-def install(log=print, cancel: threading.Event | None = None) -> Path:
-    """Nainstaluje LibreTranslate do složky programu (vlastní prostředí Pythonu). Vrátí cestu k libretranslate.exe."""
-    py = find_python()
-    if py is None:
-        raise LibreError("V počítači není Python. Nainstalujte Python 3.12 nebo novější z " + PYTHON_URL +
-                         " (zaškrtněte „Add python.exe to PATH“) a klikněte na tlačítko znovu.")
-    cmd, ver = py
+def _py_version(py: Path) -> str:
+    r = _run([str(py), "-c", "import sys;print('%d.%d' % sys.version_info[:2])"])
+    return r.stdout.strip() if r is not None and r.returncode == 0 else ""
+
+
+def uv_dir() -> Path:
+    return app_dir() / "uv"
+
+
+def ensure_uv(log=print) -> Path:
+    """uv (jeden soubor, asi 20 MB) – umí stáhnout Python 3.12 a nainstalovat do něj LibreTranslate."""
+    exe = uv_dir() / _exe_name("uv")
+    if exe.is_file():
+        return exe
+    w = shutil.which("uv")
+    if w:
+        return Path(w)
+    if sys.platform != "win32":
+        raise LibreError("Nástroj uv chybí – nainstalujte ho (https://docs.astral.sh/uv/) nebo Python 3.12.")
+    import io
+    import zipfile
+
+    from free_engines import http_request
+
+    log("Stahuji nástroj uv (asi 20 MB) – stáhne vlastní Python 3.12 jen pro LibreTranslate…")
+    data = http_request(UV_URL, timeout=600, service="Stažení uv", retries=2)
+    exe.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        member = next((n for n in z.namelist() if n.lower().rsplit("/", 1)[-1] == "uv.exe"), None)
+        if not member:
+            raise LibreError("V balíčku uv chybí uv.exe.")
+        tmp = exe.with_suffix(".part")
+        tmp.write_bytes(z.read(member))
+        tmp.replace(exe)
+    return exe
+
+
+def _uv_env() -> dict:
+    return dict(os.environ, UV_PYTHON_INSTALL_DIR=str(app_dir() / "python"),
+                UV_CACHE_DIR=str(uv_dir() / "cache"), UV_NO_PROGRESS="1")
+
+
+def _install_uv(log, cancel) -> None:
+    uv = ensure_uv(log)
     vd = venv_dir()
-    log(f"Python {ver} nalezen ({' '.join(cmd)}).")
+    shutil.rmtree(vd, ignore_errors=True)
+    env = _uv_env()
+    log(f"Připravuji Python {UV_PY} pro LibreTranslate (stáhne se jednou, asi 30 MB)…")
+    _stream([str(uv), "venv", "--python", UV_PY, str(vd)], log, cancel, required=True, env=env)
+    log("Instaluji LibreTranslate (stahuje se hodně balíčků – i desítky minut, okno nechte otevřené)…")
+    _stream([str(uv), "pip", "install", "--python", str(_scripts(vd) / _exe_name("python")), "libretranslate"],
+            log, cancel, required=True, env=env)
+
+
+def _install_pip(cmd: list[str], log, cancel) -> None:
+    vd = venv_dir()
     vpy = _scripts(vd) / _exe_name("python")
+    if vpy.is_file() and _py_version(vpy) not in GOOD_PY:
+        shutil.rmtree(vd, ignore_errors=True)  # složka z nevhodného Pythonu (dřívější pokus)
     if not vpy.is_file():
         log(f"Vytvářím složku pro LibreTranslate: {vd}")
         r = _run(cmd + ["-m", "venv", str(vd)], timeout=600)
         if r is None or r.returncode != 0:
             raise LibreError("Složku pro LibreTranslate se nepodařilo vytvořit: " +
                              ((r.stderr or r.stdout).strip()[-400:] if r else "Python nejde spustit"))
-    steps = ([str(vpy), "-m", "pip", "install", "--upgrade", "pip"],
-             [str(vpy), "-m", "pip", "install", "--upgrade", "libretranslate"])
-    for i, step in enumerate(steps):
-        log("Aktualizuji pip…" if i == 0 else
-            "Instaluji LibreTranslate (stahuje se hodně balíčků – i desítky minut, okno nechte otevřené)…")
-        _stream(step, log, cancel, required=i == 1)
-    exe = _scripts(vd) / _exe_name("libretranslate")
+    log("Aktualizuji pip…")
+    _stream([str(vpy), "-m", "pip", "install", "--upgrade", "pip"], log, cancel, required=False)
+    log("Instaluji LibreTranslate (stahuje se hodně balíčků – i desítky minut, okno nechte otevřené)…")
+    _stream([str(vpy), "-m", "pip", "install", "--upgrade", "libretranslate"], log, cancel, required=True)
+
+
+def install(log=print, cancel: threading.Event | None = None) -> Path:
+    """Nainstaluje LibreTranslate do složky programu (vlastní prostředí Pythonu). Vrátí cestu k libretranslate.exe.
+    Python 3.12/3.13 v počítači se použije; jiný (novější, žádný) nebo nepovedená instalace → program si
+    přes uv stáhne vlastní Python 3.12."""
+    py = find_python()
+    if py and py[1] in GOOD_PY:
+        log(f"Python {py[1]} nalezen ({' '.join(py[0])}).")
+        try:
+            _install_pip(py[0], log, cancel)
+        except LibreError as e:
+            if cancel is not None and cancel.is_set():
+                raise
+            log(f"⚠ {e}")
+            log("Zkouším to znovu s vlastním Pythonem programu…")
+            _install_uv(log, cancel)
+    else:
+        log((f"Python {py[1]} se na LibreTranslate nehodí (potřebuje {' nebo '.join(GOOD_PY)}) – "
+             if py else "Python v počítači není – ") + "program použije vlastní (váš Python zůstane beze změny).")
+        _install_uv(log, cancel)
+    exe = _scripts(venv_dir()) / _exe_name("libretranslate")
     if not exe.is_file():
         raise LibreError(f"Instalace doběhla, ale {exe.name} ve složce {exe.parent} chybí.")
     log(f"✓ LibreTranslate je nainstalovaný ({exe}).")
     return exe
 
 
-def _stream(cmd: list[str], log, cancel, required: bool) -> None:
+SHOW = ("Collecting", "Downloading", "Resolved", "Prepared", "Installed", "Using CPython", "Creating")
+SHOW_ALWAYS = ("Successfully", "ERROR", "error:", "Installed")
+
+
+def _stream(cmd: list[str], log, cancel, required: bool, env: dict | None = None) -> None:
     try:
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                             text=True, encoding="utf-8", errors="replace", creationflags=_NO_WINDOW)
+                             text=True, encoding="utf-8", errors="replace", creationflags=_NO_WINDOW, env=env)
     except OSError as e:
         raise LibreError(f"Nepodařilo se spustit instalaci ({e}).") from e
     tail: list[str] = []
@@ -187,16 +278,14 @@ def _stream(cmd: list[str], log, cancel, required: bool) -> None:
         if cancel is not None and cancel.is_set():
             p.kill()
             raise LibreError("Instalace zastavena.")
-        # stručně: jen „Collecting …“ / „Successfully …“ a nejvýš jeden řádek za 2 s
-        if (line.startswith(("Collecting", "Successfully", "ERROR")) and time.monotonic() - last > 2) \
-                or line.startswith(("Successfully", "ERROR")):
+        # stručně: jen důležité řádky pipu / uv a nejvýš jeden za 2 s
+        if (line.lstrip().startswith(SHOW) and time.monotonic() - last > 2) or line.lstrip().startswith(SHOW_ALWAYS):
             last = time.monotonic()
             log("   " + line[:160])
     p.wait()
     if p.returncode != 0 and required:
         raise LibreError("Instalace LibreTranslate skončila chybou: " + " | ".join(tail)[-500:] +
-                         ". Když chyba zmiňuje verzi Pythonu, nainstalujte vedle něj Python 3.13 z " + PYTHON_URL +
-                         " a zkuste to znovu.")
+                         ". Zkontrolujte připojení k internetu a místo na disku (asi 5 GB) a zkuste to znovu.")
 
 
 def is_local(url: str) -> bool:
@@ -237,7 +326,7 @@ def started_by_us() -> bool:
 def ensure_running(url: str, log=None, cancel: threading.Event | None = None, force: bool = False) -> bool:
     """Server na adrese url neodpovídá: zkusí ho spustit. True = teď běží. force = tlačítko (i při vypnutém
     spouštění podle potřeby)."""
-    global _proc, _log_file
+    global _proc, _log_file, _started_langs
     if not (enabled() or force) or not is_local(url):
         return False
     base = _base(url)
@@ -267,6 +356,7 @@ def ensure_running(url: str, log=None, cancel: threading.Event | None = None, fo
                     lp.unlink()
                 _log_file = open(lp, "ab")
                 start = _log_file.tell()
+                _started_langs = langs()
                 env = dict(os.environ, PYTHONIOENCODING="utf-8")
                 _proc = subprocess.Popen([str(exe), "--host", "127.0.0.1", "--port", str(port),
                                           "--load-only", langs()], env=env, stdin=subprocess.DEVNULL,
@@ -302,6 +392,20 @@ def ensure_running(url: str, log=None, cancel: threading.Event | None = None, fo
         if log:
             log(f"✗ LibreTranslate se do {START_WAIT // 60} min nerozběhl – nechávám ho spouštět dál. Výpis: {lp}")
         return False
+
+
+def needs_restart() -> bool:
+    """Server spuštěný programem běží s jinými jazyky, než jsou teď v nastavení."""
+    return started_by_us() and _started_langs != langs()
+
+
+def restart(url: str, log=None, cancel: threading.Event | None = None) -> bool:
+    """Nové jazyky: server spuštěný programem ukončí a spustí znovu (chybějící jazyky se stáhnou)."""
+    if log:
+        log(f"↻ Spouštím LibreTranslate znovu s jazyky {langs()} – nové jazyky se stáhnou…")
+    stop()
+    time.sleep(1)  # Windows uvolní port
+    return ensure_running(url, log, cancel, force=True)
 
 
 def stop() -> None:
