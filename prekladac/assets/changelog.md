@@ -73,7 +73,7 @@
 # Historie verzí
 
 **Nová verze**
-- ⬇ LibreTranslate se hned ukončil s „FileExistsError: [WinError 183] … C:\Windows\TEMP\libretranslate-files-translate“ (třeba po přidání jazyka). Pracovní složku v dočasné složce Windows mohl dřív založit jiný účet nebo správce. Server má teď vlastní dočasnou složku %APPDATA%\Prekladac\libretranslate-tmp.
+- ⬇ LibreTranslate se hned ukončil s „FileExistsError: [WinError 183] … libretranslate-files-translate“ (třeba po přidání jazyka). Server si pracovní složku zakládal sám v dočasné složce Windows a padal při souběhu s jiným spuštěním LibreTranslate, nebo když do C:\Windows\TEMP účet neviděl. Má teď vlastní dočasnou složku %APPDATA%\Prekladac\libretranslate-tmp a pracovní složku mu program založí předem.
 
 **1.0.321 (25. 12. 2026)**
 - 📖 Čtečka – skutečná příčina prázdných stránek: Qt sází knihu postupně a úprava obrázků (obálky) na velikost stránky uprostřed sazby nechala část odstavců nevysázenou. Podle písma a velikosti pak některá stránka zůstala prázdná – i s nadpisem kapitoly – a přepnutí písma chybu jen „přestěhovalo“. Kniha se teď po každé změně vysází celá; ověřeno u obou písem a všech velikostí 9–32.
