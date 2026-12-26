@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- Napsat knihu: informační řádek pod pásem karet (služba, model, odhad rozsahu a ceny) se ukáže na 5 sekund a pak se skryje, ať nezabírá místo. Znovu se objeví, když upravíte popis nebo osnovu, změníte počet kapitol, délku, službu či model. Když chybí klíč, zůstane vidět.
 - Gemini → 📋 Vybrat model…: modely jsou seřazené **od nejlepšího pro překlad** (odhad podle generace a typu – novější Flash bývá lepší než starší Pro). Modely s kódovým jménem (Argon, Neon, Omni…) jsou označené jako experimentální a jsou níž, modely pro přepis řeči a varianty pro nástroje v nabídce nejsou, aliasy „Latest“ jsou hned pod nejlepším modelem svého typu a Gemma je seřazená od největší.
 - Odhad zbývajícího času po navázání (např. psaní knihy od kapitoly 7): počítá se jen z tempa tohoto běhu – dřív ho zkreslovaly kapitoly hotové už předtím.
 

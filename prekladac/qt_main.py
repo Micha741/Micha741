@@ -1012,6 +1012,13 @@ class BookPage(QtWidgets.QWidget):
         il.addWidget(label("·", "Hint", wrap=False))
         il.addWidget(self.est, 1)
         il.addWidget(self.mature)
+        # řádek se ukáže na pár sekund (při otevření a při změně osnovy, popisu, rozsahu nebo služby) a pak se
+        # skryje, ať nezabírá místo; zůstane, když něco chybí (klíč…)
+        self.info = info
+        self._info_timer = QtCore.QTimer(self)
+        self._info_timer.setSingleShot(True)
+        self._info_timer.setInterval(self.INFO_SECONDS * 1000)
+        self._info_timer.timeout.connect(self._hide_info)
 
         # ---------- stránka s popisem a osnovou
         def heading(text, hint):
@@ -1083,6 +1090,8 @@ class BookPage(QtWidgets.QWidget):
         outer.setSpacing(0)
         outer.addWidget(top)
         outer.addWidget(info)
+        for ed in (self.desc, self.outline):  # úprava popisu nebo osnovy (scénáře) → řádek s odhadem znovu
+            ed.textChanged.connect(self.flash_info)
         outer.addWidget(split, 1)
 
         self.b_outline.clicked.connect(self.do_outline)
@@ -1175,6 +1184,20 @@ class BookPage(QtWidgets.QWidget):
             cfg["book_chapters"], cfg["book_words"] = self.nchap.value(), self.nwords.value()
             self.win.save_cfg()
 
+    INFO_SECONDS = 5
+
+    def flash_info(self, *_):
+        """Ukáže informační řádek (služba, odhad rozsahu a ceny) a za INFO_SECONDS ho zase skryje."""
+        if not hasattr(self, "info"):
+            return
+        self.info.show()
+        self._info_timer.start()
+
+    def _hide_info(self):
+        if self.svc_status.text().startswith("⚠"):  # chybí klíč apod. – nesmí zmizet
+            return
+        self.info.hide()
+
     def on_service(self, *_):
         cfg = self.win.cfg
         svc = self.service.currentData()
@@ -1186,6 +1209,7 @@ class BookPage(QtWidgets.QWidget):
             self.est.setText(self.writer().estimate(self.nchap.value(), self.nwords.value()))
         except Exception as e:  # noqa: BLE001
             self.est.setText(str(e))
+        self.flash_info()
 
     MODEL_SUGGESTIONS = {"gemini": [GeminiEngine.DEFAULT_MODEL],
                          "ollama": [OllamaEngine.DEFAULT_MODEL, "aya-expanse:8b", "gemma3:4b"],
