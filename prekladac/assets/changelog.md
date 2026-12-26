@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- Ollama a llama.cpp spolu: jeden může knihu psát a druhý ji kontrolovat jako redaktor (třeba Ollama s Gemma 3 12B píše, llama.cpp s Qwen 3 8B navrhuje opravy), nebo psát popisy obrázků pro komiks a film. Oba modely se do grafické karty s 8 GB nevejdou, proto se střídají: před každou odpovědí jeden uvolní grafickou kartu druhému (z disku NVMe se model načte za pár vteřin).
 
 **1.0.350 (26. 12. 2026)**
 - **llama.cpp – AI v počítači bez Ollamy** (Nastavení → Služby a klíče → llama.cpp): program si sám stáhne llama.cpp z GitHubu (s grafickou kartou NVIDIA verzi CUDA, jinak Vulkan nebo jen procesor) a vybraný model z Hugging Face – Gemma 3 12B (nejlepší čeština, pro kartu s 8 GB jako RTX 3050), Qwen 3 8B, Aya Expanse 8B nebo Gemma 3 4B, případně vlastní soubor GGUF. Server spouští skrytě, jen když je potřeba, před kreslením obrázků uvolní grafickou kartu a po zavření programu ho ukončí. Jde zvolit pro překlad, Napsat knihu, redaktora, přepis kapitol, audioknihu i Obrázkový film; odpovědi hlídá gramatika serveru, takže model nevrátí rozbitý JSON. Tlačítko **⬇ Stáhnout llama.cpp a model** připraví vše předem, přerušené stahování naváže.
