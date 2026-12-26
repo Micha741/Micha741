@@ -12,7 +12,7 @@ from i18n import tr
 from qt_common import label, run_bg
 
 SERVICES = [("Claude", "claude"), ("Google Gemini", "gemini"), ("OpenAI-kompatibilní (DeepSeek, OpenRouter…)", "openai"),
-            ("Ollama (v počítači)", "ollama")]
+            ("Ollama (v počítači)", "ollama"), ("llama.cpp (v počítači)", "llamacpp")]
 
 
 class RewriteDialog(QtWidgets.QDialog):

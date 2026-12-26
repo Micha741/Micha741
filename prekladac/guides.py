@@ -189,6 +189,42 @@ ODKAZY
   Stažení: https://ollama.com/download
   Modely: https://ollama.com/library""",
 
+    "llamacpp": """llama.cpp – AI model ve vašem počítači bez Ollamy (zdarma, offline)
+
+Co to je: program, který spouští jazykové modely (Gemma, Qwen, Aya…) přímo ve vašem počítači. Je to stejný
+„motor“, který používá uvnitř Ollama – tady ho ale Překladač stáhne a spouští sám, nic neinstalujete.
+
+1. Zvolte Model:
+   • Gemma 3 12B (7,3 GB) – nejlepší čeština; pro grafickou kartu s 8 GB (např. RTX 3050, 3060, 4060).
+   • Qwen 3 8B / Aya Expanse 8B (5 GB) – celé se vejdou do karty s 8 GB, rychlejší.
+   • Gemma 3 4B (2,5 GB) – pro slabší počítač nebo kartu se 4–6 GB.
+2. Sestavení nechte Automaticky – s kartou NVIDIA se stáhne verze CUDA (nejrychlejší), jinak Vulkan
+   (AMD, Intel). „Jen procesor“ funguje všude, ale je pomalé.
+3. Klikněte ⬇ Stáhnout llama.cpp a model. Stáhne se program (CUDA asi 600 MB) a model do složky
+   %APPDATA%\\Prekladac\\llama.cpp. Přerušené stahování příště naváže. Model se dá stáhnout i později –
+   program ho stáhne sám při prvním použití.
+4. Vyberte llama.cpp jako službu: v překladu, v Napsat knihu, u redaktora nebo v přepisu kapitol.
+
+Jak to běží: program spustí llama-server skrytě na pozadí (bez okna), až je potřeba, a po zavření programu ho
+ukončí. Před kreslením obrázků (Stable Diffusion, FLUX) ho na chvíli ukončí, aby grafická karta byla volná.
+Odpovědi hlídá „gramatika“ podle schématu – model nemůže vrátit rozbitý JSON.
+
+Vlastní model: do pole Vlastní model GGUF napište cestu k souboru .gguf (např. stažený z
+https://huggingface.co).
+
+ČASTÉ CHYBY
+• „nedostatek paměti grafické karty“ – zvolte menší model nebo menší Kontext, zavřete kreslení obrázků.
+• „ovladač NVIDIA je starý“ – aktualizujte ovladač (https://www.nvidia.com/cs-cz/drivers/), nebo zvolte
+  Sestavení Vulkan.
+• „port drží jiný program“ – ve Správci úloh ukončete „llama-server“ a zkuste to znovu.
+• Stahování se přerušilo – klikněte znovu na ⬇ Stáhnout, naváže se.
+Výpis serveru při potížích: %APPDATA%\\Prekladac\\llama.cpp\\llama-server.txt
+Program llama.cpp: https://github.com/ggml-org/llama.cpp
+
+Licence: llama.cpp je MIT. Modely mají vlastní licence (Gemma – Gemma Terms of Use, Qwen – Apache 2.0,
+Aya Expanse – jen nekomerční použití); program je nevkládá, stahujete si je sami z Hugging Face.
+""",
+
     "libre": """LibreTranslate – vlastní překladový server (zdarma, offline, pro pokročilé)
 
 1. NEJDŘÍV: POTŘEBUJETE HO VŮBEC?

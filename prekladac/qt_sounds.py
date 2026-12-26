@@ -13,7 +13,7 @@ from i18n import tr
 from qt_common import label, run_bg
 
 AI_SERVICES = {"Claude": "claude", "Google Gemini": "gemini", "OpenAI-kompatibilní": "openai",
-               "Ollama (v počítači)": "ollama"}
+               "Ollama (v počítači)": "ollama", "llama.cpp (v počítači)": "llamacpp"}
 
 
 def _open(path):

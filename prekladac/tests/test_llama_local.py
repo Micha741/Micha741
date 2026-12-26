@@ -1,0 +1,138 @@
+"""llama.cpp v počítači: výběr sestavení, stažení (falešný GitHub), příkaz serveru, odpověď přes OpenAI rozhraní."""
+import io
+import json
+import sys
+import zipfile
+
+import pytest
+
+import free_engines as fe
+import llama_local as ll
+
+
+@pytest.fixture(autouse=True)
+def appdata(tmp_path, monkeypatch):
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    ll.configure({})
+    ll.SETTINGS.update(model=ll.DEFAULT_MODEL, variant="auto", ctx="8192", gguf="", threads="auto")
+    yield
+    ll.stop()
+
+
+def zip_bytes(names):
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        for n in names:
+            z.writestr(n, b"x")
+    return b.getvalue()
+
+
+def test_variant_and_download_cuda_with_runtime(monkeypatch):
+    monkeypatch.setattr(ll, "has_nvidia", lambda: True)
+    assert ll.variant() == "cuda"
+    monkeypatch.setattr(ll, "has_nvidia", lambda: False)
+    assert ll.variant() == "vulkan" and ll.variant("cpu") == "cpu"
+    assets = [{"name": n, "browser_download_url": "u/" + n, "size": 1}
+              for n in ("llama-b9999-bin-win-cuda-12.4-x64.zip", "cudart-llama-bin-win-cuda-12.4-x64.zip",
+                        "llama-b9999-bin-win-cuda-13.5-x64.zip", "llama-b9999-bin-win-vulkan-x64.zip")]
+    got = []
+
+    def fake(url, **kw):
+        if url == ll.REPO_API:
+            return json.dumps({"tag_name": "b9999", "assets": assets}).encode()
+        got.append(url)
+        return zip_bytes(["llama-server.exe"] if "cudart" not in url else ["cudart64_12.dll", "../zle.txt"])
+
+    monkeypatch.setattr(fe, "http_request", fake)
+    exe = ll.download_server("cuda", log=lambda *_: None)
+    assert got == ["u/llama-b9999-bin-win-cuda-12.4-x64.zip", "u/cudart-llama-bin-win-cuda-12.4-x64.zip"]
+    assert exe == ll.server_exe("cuda") and (exe.parent / "cudart64_12.dll").is_file()
+    assert not (ll.base_dir() / "zle.txt").exists()                     # nic mimo složku
+    assert "staženo" in ll.status() or ll.variant() == "vulkan"
+
+
+def test_command_model_and_errors():
+    ll.SETTINGS["model"] = "qwen3-8b"
+    assert ll.model_file().name == "Qwen3-8B-Q4_K_M.gguf" and ll.model_name() == "Qwen3-8B-Q4_K_M"
+    ll.SETTINGS["gguf"] = r"D:\modely\muj.gguf"
+    assert ll.model_file().name.endswith("muj.gguf")
+    cmd = ll.command(ll.base_dir() / "llama-server.exe", ll.model_file(), 8192, 5)
+    assert cmd[cmd.index("-c") + 1] == "8192" and cmd[cmd.index("--port") + 1] == str(ll.PORT)
+    assert "-t" in cmd and "127.0.0.1" in cmd
+    assert "menší model" in ll.why_failed("ggml_backend_cuda_buffer_type_alloc_buffer: out of memory")
+    assert "Vulkan" in ll.why_failed("CUDA error: no CUDA-capable device is detected")
+
+
+def test_server_start_and_engine_answer(monkeypatch, tmp_path):
+    """Falešný llama-server (Python): /health a /v1/chat/completions; engine pošle schéma a přečte JSON."""
+    d = ll.base_dir() / "cpu"
+    d.mkdir(parents=True)
+    (d / "llama-server.exe").write_bytes(b"")
+    model = ll.models_dir() / ll.MODELS[ll.DEFAULT_MODEL][2]
+    model.parent.mkdir(parents=True)
+    model.write_bytes(b"gguf")
+    ll.SETTINGS["variant"] = "cpu"
+    seen = tmp_path / "pozadavek.json"
+    script = f"""
+import json, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        self.send_response(200); self.end_headers(); self.wfile.write(b'{{"status":"ok"}}')
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        open({str(seen)!r}, 'w').write(json.dumps(body))
+        segs = ['Ahoj svete'] * 1
+        out = {{"choices": [{{"finish_reason": "stop", "message": {{"content":
+               "<think>hmm</think>" + json.dumps({{"translations": segs}})}}}}],
+               "usage": {{"prompt_tokens": 5, "completion_tokens": 3}}}}
+        data = json.dumps(out).encode()
+        self.send_response(200); self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(data))); self.end_headers(); self.wfile.write(data)
+HTTPServer(('127.0.0.1', {ll.PORT}), H).serve_forever()
+"""
+    monkeypatch.setattr(ll, "command", lambda exe, model, ctx, threads=None: [sys.executable, "-c", script])
+    import gpu_guard  # noqa: F401
+
+    eng = fe.LlamaCppEngine("čeština", "", {"variant": "cpu"})
+    logs = []
+    eng.on_log = logs.append
+    res = eng._complete_json("sys", [{"text": "Hello world"}], {"type": "object", "properties": {
+        "translations": {"type": "array", "items": {"type": "string"}}}}, max_tokens=100)
+    assert res == {"translations": ["Ahoj svete"]} and ll.running()
+    body = json.loads(seen.read_text())
+    assert body["response_format"]["type"] == "json_object" and "translations" in json.dumps(body["response_format"])
+    assert any("Spouštím llama.cpp" in x for x in logs) and eng.tokens_out == 3
+    eng._complete_json("sys", [{"text": "x"}], {"type": "object"}, max_tokens=10)   # běží → nespouští znovu
+    assert sum("Spouštím" in x for x in logs) == 1
+    assert ll.stop() and not ll.running()
+
+
+def test_missing_model_downloads_from_hugging_face(monkeypatch):
+    import image_ai
+
+    urls = []
+
+    def fake_dl(url, dst, log, cancel, what):
+        urls.append(url)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(b"g")
+        return dst
+
+    monkeypatch.setattr(image_ai, "download_file", fake_dl)
+    p = ll.download_model("gemma3-4b", log=lambda *_: None)
+    assert p.is_file() and urls == [
+        "https://huggingface.co/unsloth/gemma-3-4b-it-GGUF/resolve/main/gemma-3-4b-it-Q4_K_M.gguf"]
+    ll.download_model("gemma3-4b", log=lambda *_: None)
+    assert len(urls) == 1                                                  # stažený se nestahuje znovu
+
+
+def test_app_service_and_engine():
+    import app
+
+    assert "llamacpp" in app.SERVICES and "llamacpp" in fe.ENGINE_LABELS
+    ok, text = app.service_ready({"engines": {"llamacpp": {}}}, "llamacpp")
+    assert ok and "stáhne se" in text
+    eng = app.make_engine("llamacpp", "čeština", {"model": "aya-8b"}, "")
+    assert isinstance(eng, fe.LlamaCppEngine) and eng.model == "aya-expanse-8b-Q4_K_M" and eng.workers == 1

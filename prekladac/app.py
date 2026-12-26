@@ -58,6 +58,18 @@ SERVICES = {
                                            [("on", "Program ji spustí sám, když je potřeba (a po zavření ukončí)"),
                                             ("off", "Ne – Ollamu spouštím sám (ikona u hodin)")]),
                                           ("exe", "Cesta k ollama.exe (prázdné = najít samo)", False, "", None)]),
+    "llamacpp": ("llama.cpp (AI v počítači – program stáhne a spustí sám)", [
+        ("model", "Model", False, "gemma3-12b", "llama_models"),
+        ("variant", "Sestavení", False, "auto", [("auto", "Automaticky (NVIDIA → CUDA, jinak Vulkan)"),
+                                                  ("cuda", "Grafická karta NVIDIA (CUDA) – nejrychlejší"),
+                                                  ("vulkan", "Grafická karta AMD / Intel / NVIDIA (Vulkan)"),
+                                                  ("cpu", "Jen procesor (pomalé)")]),
+        ("ctx", "Kontext (kolik textu model vidí najednou)", False, "8192",
+         [("8192", "8 000 tokenů (doporučeno)"), ("16384", "16 000 tokenů (dlouhé kapitoly, víc paměti)"),
+          ("4096", "4 000 tokenů (nejméně paměti)")]),
+        ("threads", "Procesor", False, "auto", list(OllamaEngine.THREADS.items())[:2]),
+        ("gguf", "Vlastní model GGUF (cesta k souboru, prázdné = model výše)", False, "", None),
+    ]),
     "libre": ("LibreTranslate", [("url", "Adresa serveru", False, "http://localhost:5000", None),
                                  ("api_key", "API klíč (nepovinný)", True, "", None),
                                  ("langs", "Jazyky serveru (kódy, např. en,cs,de)", False, "en,cs,de", None),
@@ -126,6 +138,10 @@ SERVICE_HELP = {
     "gemini": ("Bezplatná úroveň s limity. Klíč: aistudio.google.com → Get API key.",
                "https://aistudio.google.com/apikey"),
     "ollama": ("Offline, zdarma. Nainstalujte Ollama a stáhněte model: ollama pull gemma3:12b", "https://ollama.com"),
+    "llamacpp": ("Offline, zdarma, bez instalace Ollamy: program si stáhne llama.cpp (pro grafiku NVIDIA verzi CUDA) "
+                 "a vybraný model z Hugging Face, spouští ho skrytě podle potřeby a po zavření ukončí. Tlačítko "
+                 "⬇ Stáhnout llama.cpp a model připraví vše předem (model 2,5–7,3 GB).",
+                 "https://github.com/ggml-org/llama.cpp"),
     "libre": ("Pro pokročilé: vlastní překladový server (v tomto počítači, na jiném počítači nebo NAS v síti). Pro "
               "jeden počítač je jednodušší „Offline v počítači“ – stejné modely bez serveru. Máte-li Python, tlačítko "
               "⬇ Nainstalovat a spustit vše udělá samo a server pak program spouští podle potřeby.",
@@ -214,6 +230,11 @@ def service_ready(cfg: dict, service: str) -> tuple[bool, str]:
         return True, "offline: " + ", ".join(f"{a}→{b}" for a, b in sorted(pairs))
     if service in ("ollama", "libre"):
         return True, f"adresa {sect.get('url') or 'výchozí'}"
+    if service == "llamacpp":
+        import llama_local
+
+        llama_local.configure(sect)
+        return True, llama_local.status() + ("" if llama_local.ready() else " – stáhne se při prvním použití")
     if service == "openai" and not sect.get("model"):
         return False, "chybí název modelu – otevřete ⚙ Nastavení"
     key = sect.get("api_key") or os.environ.get(ENV_KEYS.get(service, ""), "")
@@ -241,6 +262,10 @@ def make_engine(name: str, lang: str, cfg: dict, notes: str):
         ollama_launcher.configure(cfg)
         return OllamaEngine(lang, cfg.get("url", ""), cfg.get("model", ""), notes, cfg.get("batch", ""),
                             cfg.get("threads", ""))
+    if name == "llamacpp":
+        from free_engines import LlamaCppEngine
+
+        return LlamaCppEngine(lang, notes, cfg)
     if name == "libre":
         import libre_launcher
 

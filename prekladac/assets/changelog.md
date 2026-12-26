@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- **llama.cpp – AI v počítači bez Ollamy** (Nastavení → Služby a klíče → llama.cpp): program si sám stáhne llama.cpp z GitHubu (s grafickou kartou NVIDIA verzi CUDA, jinak Vulkan nebo jen procesor) a vybraný model z Hugging Face – Gemma 3 12B (nejlepší čeština, pro kartu s 8 GB jako RTX 3050), Qwen 3 8B, Aya Expanse 8B nebo Gemma 3 4B, případně vlastní soubor GGUF. Server spouští skrytě, jen když je potřeba, před kreslením obrázků uvolní grafickou kartu a po zavření programu ho ukončí. Jde zvolit pro překlad, Napsat knihu, redaktora, přepis kapitol, audioknihu i Obrázkový film; odpovědi hlídá gramatika serveru, takže model nevrátí rozbitý JSON. Tlačítko **⬇ Stáhnout llama.cpp a model** připraví vše předem, přerušené stahování naváže.
 
 **1.0.348 (26. 12. 2026)**
 - Okno knihy → **🔤 Zkontrolovat písmo** (u Výchozího písma knihy): program porovná písmo a velikost textu všech kapitol s 1. kapitolou, ukáže, kde se liší, a jedním tlačítkem je sjednotí. Tučné, kurzíva, barvy a obrázky zůstanou, nadpisům se srovná jen druh písma; vrátit jde tlačítkem ↩️.

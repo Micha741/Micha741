@@ -100,7 +100,7 @@ zvolte cílový jazyk, výstupní formát a překladač a klikněte na <b>▶ Sp
 <li><b>Obrázky a skeny</b> se čtou pomocí OCR (Tesseract v počítači, nebo Gemini / Claude). Více obrázků
 jde spojit do jednoho dokumentu, nebo uložit každý zvlášť (karta Obrázky a OCR).</li>
 <li>Překladače: Google (zdarma), Google Cloud, DeepL, Microsoft Azure, Claude, Gemini, OpenAI-kompatibilní,
-Ollama a LibreTranslate (ve vlastním počítači) a offline překlad bez internetu. Klíče a návody jsou
+Ollama, llama.cpp a LibreTranslate (ve vlastním počítači) a offline překlad bez internetu. Klíče a návody jsou
 v <b>⚙ Nastavení → Služby a klíče</b>.</li>
 </ul>
 
