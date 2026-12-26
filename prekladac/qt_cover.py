@@ -224,6 +224,8 @@ class CoverAIDialog(QtWidgets.QDialog):
             self.b_stop.setVisible(False)
             if err:
                 self.log.appendPlainText("✗ " + str(err))
+                if getattr(err, "daily", False):
+                    self.offer_fallback()
                 return
             self.raw = data
             self._compose()
@@ -231,6 +233,24 @@ class CoverAIDialog(QtWidgets.QDialog):
 
         run_bg(lambda: iai.draw_cover(prompt, engine, self.cfg, self.project, self.append, self.cancel), done,
                owner=self)
+
+    def offer_fallback(self):
+        """Gemini vyčerpal denní limit: nabídne kreslení zdarma jinak (Copilot v prohlížeči, Stable Diffusion)."""
+        box = QtWidgets.QMessageBox(self)
+        box.setWindowTitle(tr("Gemini – denní limit"))
+        box.setIcon(QtWidgets.QMessageBox.Icon.Information)
+        box.setText(tr("Gemini dnes už obrázky zdarma nenakreslí (limit se obnoví kolem 9:00 ráno)."))
+        box.setInformativeText(tr("Chcete kreslit jinak? Microsoft Copilot kreslí zdarma v prohlížeči (stačí účet "
+                                  "Microsoft), Stable Diffusion kreslí přímo v počítači i bez grafické karty "
+                                  "(pomaleji, asi 1–5 minut)."))
+        cop = box.addButton(tr("Microsoft Copilot"), QtWidgets.QMessageBox.AcceptRole)
+        sd = box.addButton(tr("Stable Diffusion (procesor)"), QtWidgets.QMessageBox.ActionRole)
+        box.addButton(tr("Zatím ne"), QtWidgets.QMessageBox.RejectRole)
+        box.exec()
+        pick = COPILOT if box.clickedButton() is cop else "sd-cpu" if box.clickedButton() is sd else None
+        if pick:
+            self.engine.setCurrentIndex(self.engine.findData(pick))
+            self.log.appendPlainText(tr("Kreslení přepnuto na: {}").format(self.engine.currentText()))
 
     def _compose(self, *_):
         if not self.raw:

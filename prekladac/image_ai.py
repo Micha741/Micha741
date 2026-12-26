@@ -56,7 +56,38 @@ _NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
 
 class ImageError(Exception):
-    pass
+    def __init__(self, msg: str = "", daily: bool = False):
+        super().__init__(msg)
+        self.daily = daily  # vyčerpaný denní limit Gemini – nabídnout náhradu (Copilot, Stable Diffusion)
+
+
+DAILY_ADVICE = ("Náhrada zdarma i pro slabší počítač: „Microsoft Copilot – v prohlížeči“ (stačí účet Microsoft, "
+                "obrázek pak vrátíte tlačítkem 📋 Vložit ze schránky), nebo „Stable Diffusion – jen procesor“ "
+                "(kreslí v počítači bez grafické karty, obrázek asi 1–5 minut). Gemini půjde zase po obnovení limitu.")
+
+
+def _gemini_daily_fallback(url: str, body: dict, key: str, model: str, err, log) -> tuple[dict, str]:
+    """Denní limit vyčerpaný: každý kreslicí model Gemini má vlastní limit – zkusí ostatní; jinak rada s náhradou."""
+    from free_engines import EngineError, RateLimited, http_json
+
+    try:
+        others = [m for m in _gemini_models(key) if m != model][:4]
+    except EngineError:
+        others = []
+    for other in others:
+        if log:
+            log(f"   Gemini {model}: denní limit vyčerpaný – zkouším {other}…")
+        try:
+            data = http_json(url.replace(f"/models/{model}:", f"/models/{other}:"), data=body,
+                             headers={"x-goog-api-key": key}, service="Gemini", timeout=300, retries=1, backoff=(10,))
+        except RateLimited:
+            continue
+        except EngineError as e:
+            if "HTTP 404" in str(e) or "HTTP 400" in str(e) or "HTTP 403" in str(e):
+                continue
+            raise ImageError(str(e)) from e
+        return data, other
+    raise ImageError(f"{err}\n\n{DAILY_ADVICE}", daily=True) from err
 
 
 # ------------------------------------------------------------------ Stable Diffusion (stable-diffusion.cpp)
@@ -669,7 +700,7 @@ def gemini_generate(prompt: str, key: str, model: str = "", aspect: str = "16:9"
                     images: list[bytes] | None = None) -> tuple[bytes, str]:
     """Nakreslí obrázek modelem Gemini; vrátí (data, použitý model). Vyřazený model nahradí dostupným,
     přetížený (HTTP 503…) zkusí nahradit jiným kreslicím modelem Gemini."""
-    from free_engines import EngineError, gemini_overloaded, http_json
+    from free_engines import EngineError, RateLimited, gemini_overloaded, http_json
 
     if not key:
         raise ImageError("Gemini: chybí API klíč – Nastavení → Služby a klíče → Google Gemini.")
@@ -685,6 +716,9 @@ def gemini_generate(prompt: str, key: str, model: str = "", aspect: str = "16:9"
                              retries=3, backoff=(15, 30, 60))
             break
         except EngineError as e:
+            if isinstance(e, RateLimited) and (e.daily or "denní limit" in str(e)):
+                data, model = _gemini_daily_fallback(url, body, key, model, e, log)
+                break
             if gemini_overloaded(e):
                 data, model = _gemini_other_model(url, body, key, model, e, log)
                 break

@@ -4638,3 +4638,28 @@ def test_review_suggestions_in_editor(qapp, tmp_path, monkeypatch):
     assert ed.text.extraSelections() == []
     ed.dirty = False
     ed.close()
+
+
+def test_cover_daily_limit_offers_copilot(qapp, monkeypatch):
+    """Obálka: Gemini vyčerpal denní limit → okno nabídne Microsoft Copilot nebo Stable Diffusion (procesor)."""
+    import image_ai as iai
+    import qt_cover
+
+    cfg = {"engines": {"gemini": {"api_key": "k"}}, "cover_engine": "gemini"}
+    dlg = qt_cover.CoverAIDialog({"outline": {"title": "T", "chapters": []}}, cfg)
+    dlg.engine.setCurrentIndex(dlg.engine.findData("gemini"))
+    monkeypatch.setattr(qt_cover, "confirm_downloads", lambda *a: True)
+    monkeypatch.setattr(iai, "draw_cover", lambda *a, **k: (_ for _ in ()).throw(
+        iai.ImageError("Gemini: vyčerpaný denní limit\n\n" + iai.DAILY_ADVICE, daily=True)))
+    monkeypatch.setattr(QtWidgets.QMessageBox, "exec", lambda self: 0)
+    monkeypatch.setattr(QtWidgets.QMessageBox, "clickedButton", lambda self: next(
+        x for x in self.buttons() if self.buttonRole(x) == QtWidgets.QMessageBox.AcceptRole))
+    dlg.prompt.setPlainText("hrad v mlze")
+    dlg.draw()
+    for _ in range(300):
+        qapp.processEvents()
+        if not dlg.busy:
+            break
+        QtCore.QThread.msleep(10)
+    qapp.processEvents()
+    assert dlg.engine.currentData() == qt_cover.COPILOT and "Copilot" in dlg.log.toPlainText()
