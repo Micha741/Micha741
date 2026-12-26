@@ -86,7 +86,7 @@ def test_free_models_filters_and_sorts():
     ]
     got = ora.free_models(data)
     assert [m for m, _ in got] == ["openrouter/free", "google/gemma-4-31b-it:free", "y/zero", "x/small:free"]
-    assert "262 tis. kontextu" in got[0][1]
+    assert "262 tis. kontextu" in got[1][1] and "dostupný" in got[0][1]
 
 
 def test_callback_over_ipv6_localhost():
