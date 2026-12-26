@@ -4431,3 +4431,18 @@ def test_gemini_pick_model(qapp, monkeypatch):
     assert page.gemini_pick_model(models=[("gemini-3.8-flash", "Flash"), ("gemini-3.8-pro", "Pro")]) == "gemini-3.8-pro"
     assert w.cfg["engines"]["gemini"]["model"] == "gemini-3.8-pro"
     assert page.fields["gemini"]["model"].text() == "gemini-3.8-pro"
+
+
+def test_work_panel_eta_after_resume(qapp, monkeypatch):
+    """Navázání na rozepsanou knihu (proužek začíná na 50 %): odhad času jen z tempa tohoto běhu."""
+    import time
+    import qt_main
+
+    p = qt_main.WorkPanel(show_log=False)
+    now = [1000.0]
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+    p.set_busy(True)
+    p.bar.setValue(500)          # 50 % hned na začátku (dřívější kapitoly)
+    now[0] += 600
+    p.bar.setValue(600)          # za 10 min dalších 10 % → zbývá 40 % ≈ 40 min
+    assert p._eta == "zbývá asi 40 min" and "zbývá asi 40 min" in p.msg.text()

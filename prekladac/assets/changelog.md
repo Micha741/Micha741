@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- Odhad zbývajícího času po navázání (např. psaní knihy od kapitoly 7): počítá se jen z tempa tohoto běhu – dřív ho zkreslovaly kapitoly hotové už předtím.
 
 **1.0.338 (26. 12. 2026)**
 - 🐞 Napsat knihu: psaní spadlo s „✗ 'summary'“, když model (typicky zdarma přes OpenRouter) vrátil delší verzi kapitoly bez shrnutí. Chybějící shrnutí si teď program vyžádá zvlášť, a když ho model nevrátí ani tak, použije obsah kapitoly z osnovy – psaní pokračuje.

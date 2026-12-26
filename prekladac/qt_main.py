@@ -227,6 +227,7 @@ class WorkPanel(QtWidgets.QWidget):
         self._last = ""
         self._eta = ""
         self._start = 0.0
+        self._start_value = None
         self.bar.valueChanged.connect(self._progress)
         self._update()
 
@@ -246,7 +247,11 @@ class WorkPanel(QtWidgets.QWidget):
 
         if not self.busy or not self._start:
             return
-        self._eta = self.eta_text(time.monotonic() - self._start, value / max(1, self.bar.maximum()))
+        # po navázání (kniha od kapitoly 7) se počítá jen tempo od začátku tohoto běhu, ne dřívější kapitoly
+        if self._start_value is None:
+            self._start_value = value
+        top = max(1, self.bar.maximum() - self._start_value)
+        self._eta = self.eta_text(time.monotonic() - self._start, (value - self._start_value) / top)
         self._fmt()
 
     def _fmt(self):
@@ -283,6 +288,7 @@ class WorkPanel(QtWidgets.QWidget):
 
         self.busy = on
         self._start = time.monotonic() if on else 0.0
+        self._start_value = None
         self._eta = ""
         if on:
             self.error_shown = False
