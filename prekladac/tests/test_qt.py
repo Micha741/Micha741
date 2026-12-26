@@ -4414,3 +4414,16 @@ def test_openrouter_paste_code_from_browser(qapp, monkeypatch):
         time.sleep(0.01)
     assert got == {"code": "060ef8c0-c541-4d55-8185-6e33cb90226c", "ver": "VER"}
     assert w.cfg["engines"]["openai"]["url"] == ora.API_URL
+
+
+def test_gemini_pick_model(qapp, monkeypatch):
+    """Nastavení → Gemini → 📋 Vybrat model…: vybraný model se nastaví a uloží."""
+    import qt_main
+
+    w = qt_main.MainWindow()
+    page = w.settings
+    monkeypatch.setattr(qt_main.SettingsPage, "_exec_menu", staticmethod(
+        lambda menu, pos: next(a for a in menu.actions() if a.data() == "gemini-3.8-pro")))
+    assert page.gemini_pick_model(models=[("gemini-3.8-flash", "Flash"), ("gemini-3.8-pro", "Pro")]) == "gemini-3.8-pro"
+    assert w.cfg["engines"]["gemini"]["model"] == "gemini-3.8-pro"
+    assert page.fields["gemini"]["model"].text() == "gemini-3.8-pro"

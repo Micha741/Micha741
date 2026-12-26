@@ -106,7 +106,11 @@ ODKAZY
 1. Otevřete https://aistudio.google.com a přihlaste se Google účtem.
 2. Klikněte na „Get API key“ → „Create API key“.
 3. Zkopírujte klíč (začíná „AIza…“) a vložte ho sem do pole „API klíč“.
-4. Uložit → Otestovat.
+4. Model: tlačítko 📋 Vybrat model… ukáže modely, které váš klíč smí používat (nejnovější nahoře).
+   Flash – rychlý, dobrý překlad, bezplatná úroveň; Flash-Lite – nejrychlejší; Pro – nejlepší kvalita, ale
+   bez zapnuté fakturace má jen malý nebo žádný bezplatný limit; „náhled (preview)“ se může změnit nebo zmizet.
+   Placené použití: AI Studio → Billing (Fakturace) → propojit s Google Cloud a platební kartou.
+5. Uložit → Otestovat.
 
 Bezplatná úroveň má limit požadavků za minutu – program při překročení počká a zkusí to znovu.
 Text z bezplatné úrovně může Google použít ke zlepšování služeb (na citlivé dokumenty ji nepoužívejte).
@@ -118,9 +122,13 @@ KDYŽ TO NEJDE
   „User location is not supported“ (HTTP 400) – bezplatné Gemini API ve vaší zemi nejde; zapněte
     v AI Studiu fakturaci, nebo použijte jiný překladač.
   „API key not valid“ (HTTP 400/403) – klíč zkopírovaný neúplně, nebo smazaný v AI Studiu.
+  „HTTP 429 … limit: 0“ u modelu Pro – model nemá na bezplatné úrovni žádný limit; zvolte Flash, nebo
+    zapněte fakturaci.
 ODKAZY
   Klíč: https://aistudio.google.com/apikey
-  Limity: https://ai.google.dev/gemini-api/docs/rate-limits""",
+  Limity: https://ai.google.dev/gemini-api/docs/rate-limits
+  Ceník: https://ai.google.dev/gemini-api/docs/pricing
+  Fakturace: https://aistudio.google.com/billing""",
 
     "claude": """Claude API (Anthropic) – placené podle spotřeby, nejlepší kvalita
 

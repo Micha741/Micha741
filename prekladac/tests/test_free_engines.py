@@ -923,3 +923,26 @@ def test_openai_compat_cleans_pasted_key_and_rejects_placeholder():
     for raw in ("export OPENROUTER_API_KEY=sk-or-v1-...", "<OPENROUTER_API_KEY>"):
         with _pt.raises(EngineError, match="ukázka"):
             OpenAICompatEngine("cs", "", raw, "m")
+
+
+def test_gemini_model_choices_order_and_filter():
+    from free_engines import gemini_model_choices
+
+    gen = ["generateContent"]
+    data = [
+        {"name": "models/gemini-3.8-flash", "displayName": "Gemini 3.8 Flash", "supportedGenerationMethods": gen},
+        {"name": "models/gemini-3.8-pro", "displayName": "Gemini 3.8 Pro", "supportedGenerationMethods": gen},
+        {"name": "models/gemini-3.8-flash-lite", "supportedGenerationMethods": gen},
+        {"name": "models/gemini-4-pro-preview", "supportedGenerationMethods": gen},
+        {"name": "models/gemini-2.5-flash", "supportedGenerationMethods": gen},
+        {"name": "models/gemini-3.8-flash-image", "supportedGenerationMethods": gen},
+        {"name": "models/gemini-3.8-flash-tts", "supportedGenerationMethods": gen},
+        {"name": "models/text-embedding-004", "supportedGenerationMethods": ["embedContent"]},
+        {"name": "models/gemma-4-31b-it", "supportedGenerationMethods": gen},
+        {"name": "models/gemini-embedding-001", "supportedGenerationMethods": ["embedContent"]},
+    ]
+    got = [m for m, _ in gemini_model_choices("k", data)]
+    assert got == ["gemini-3.8-pro", "gemini-3.8-flash", "gemini-3.8-flash-lite", "gemini-2.5-flash",
+                   "gemini-4-pro-preview", "gemma-4-31b-it"]
+    labels = dict(gemini_model_choices("k", data))
+    assert "náhled" in labels["gemini-4-pro-preview"] and "Flash-Lite" in labels["gemini-3.8-flash-lite"]
