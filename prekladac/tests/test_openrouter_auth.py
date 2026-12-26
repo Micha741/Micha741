@@ -143,3 +143,19 @@ def test_allowed_providers_404_explained(monkeypatch):
     monkeypatch.setattr(fe.urllib.request, "urlopen", boom)
     with pytest.raises(EngineError, match="nabízí jen: decart; váš účet povoluje jen: google-vertex, nvidia, openai"):
         fe.http_request("https://openrouter.ai/api/v1/chat/completions", data={}, service="OpenRouter", retries=0)
+
+
+def test_provider_404_explained(monkeypatch):
+    import io
+    import urllib.error
+    import free_engines as fe
+
+    body = (b'{"error":{"message":"Provider returned error","code":404,"metadata":{"raw":"{\\"status\\":404}",'
+            b'"provider_name":"Nvidia","is_byok":false}}}')
+
+    def boom(req, timeout=0, context=None):
+        raise urllib.error.HTTPError(req.full_url, 404, "nf", {}, io.BytesIO(body))
+
+    monkeypatch.setattr(fe.urllib.request, "urlopen", boom)
+    with pytest.raises(EngineError, match="Nvidia teď tento model nemá"):
+        fe.http_request("https://openrouter.ai/api/v1/chat/completions", data={}, service="OpenRouter", retries=0)

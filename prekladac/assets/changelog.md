@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🔑 OpenRouter: chyba 404 „Provider returned error“ (model má poskytovatel dočasně nedostupný, např. NVIDIA) se vysvětlí česky a poradí Free Models Router.
 - 🔑 OpenRouter: chyba „No allowed providers“ se vysvětlí česky – účet má omezené poskytovatele (Allowed providers) a vybraný model nabízí jiný. Hláška ukáže koho model potřebuje a koho účet povoluje a poradí, co změnit.
 
 **1.0.331 (26. 12. 2026)**
