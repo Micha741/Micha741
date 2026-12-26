@@ -81,9 +81,11 @@ def test_free_models_filters_and_sorts():
         {"id": "google/lyria-3-clip-preview", "name": "Lyria", "pricing": {"prompt": "0", "completion": "0"},
          "context_length": 1000000, "architecture": {"output_modalities": ["audio", "text"]}},
         {"id": "google/lyria-x:free", "name": "Lyria X", "context_length": 900000},
+        {"id": "openrouter/free", "name": "Free Models Router", "context_length": 200000,
+         "pricing": {"prompt": "0", "completion": "0"}},
     ]
     got = ora.free_models(data)
-    assert [m for m, _ in got] == ["google/gemma-4-31b-it:free", "y/zero", "x/small:free"]
+    assert [m for m, _ in got] == ["openrouter/free", "google/gemma-4-31b-it:free", "y/zero", "x/small:free"]
     assert "262 tis. kontextu" in got[0][1]
 
 

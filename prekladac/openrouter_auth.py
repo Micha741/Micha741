@@ -222,7 +222,11 @@ def free_models(models: list[dict] | None = None) -> list[tuple[str, str]]:
             continue  # hudba, obrázky, řeč – na překlad nejdou
         ctx = int(m.get("context_length") or 0)
         name = str(m.get("name") or mid)
-        good = any(g in low for g in GOOD)
-        out.append((not good, -ctx, mid, f"{name} – {ctx // 1000} tis. kontextu" if ctx else name))
+        text = f"{name} – {ctx // 1000} tis. kontextu" if ctx else name
+        if low.startswith("openrouter/"):  # Free Models Router: sám vybere model zdarma, který je právě dostupný
+            rank, text = 0, f"{name} – sám vybere dostupný model zdarma (nejjistější)"
+        else:
+            rank = 1 if any(g in low for g in GOOD) else 2
+        out.append((rank, -ctx, mid, text))
     out.sort()
-    return [(mid, text) for _g, _c, mid, text in out]
+    return [(mid, text) for _r, _c, mid, text in out]
