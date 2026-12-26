@@ -4465,3 +4465,63 @@ def test_book_info_bar_hides_and_returns_on_edit(qapp):
     b.svc_status.setText("⚠ chybí klíč – otevřete ⚙ Nastavení")
     b._hide_info()
     assert not b.info.isHidden()
+
+
+def test_kdp_dialog_print_cover_listing_reviews(qapp, tmp_path, monkeypatch):
+    """📦 Vydat na Amazon KDP: tiskové PDF → počet stran → obálka; AI popis a rozbor recenzí se uloží ke knize."""
+    import book_writer as bw
+    import qt_kdp
+    import qt_main
+    from PySide6 import QtWidgets
+
+    w = qt_main.MainWindow()
+    b = w.book
+    monkeypatch.setattr(QtWidgets.QMessageBox, "information", lambda *a, **k: None)
+    b.open_kdp()  # bez knihy jen upozornění
+    para = "<p>" + "Slunce zapadalo nad lesem a Jirka šel pomalu domů. " * 12 + "</p>"
+    proj = {"outline": {"title": "Hlad a tma", "synopsis": "Jirka hledá cestu.",
+                        "chapters": [{"title": f"K{i}", "summary": "s"} for i in range(8)]},
+            "author": "Michal", "language": "čeština",
+            "chapters": [{"title": f"K{i}", "text": "", "html": para * 25} for i in range(8)]}
+    path = tmp_path / "kniha.kniha.json"
+    bw.save_project(path, proj)
+    b.project, b.path = proj, path
+    b.bdir.setText(str(tmp_path))
+    d = qt_kdp.KdpDialog(b)
+    assert "Nejdřív uložte tiskové PDF" in d.cover_size.text()
+    names = iter([str(tmp_path / "tisk"), str(tmp_path / "obalka.pdf")])
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *a, **k: (next(names), ""))
+    f = d.save_interior()
+    assert f.endswith("tisk.pdf") and d.pages > 24 and "stran" in d.print_info.text()
+    assert "hřbet" in d.cover_size.text()
+    assert d.save_cover().endswith("obalka.pdf") and "Uloženo" in d.cover_info.text()
+    saved = bw.load_project(path)["kdp"]
+    assert saved["pages"] == d.pages and saved["trim"] == "6x9"
+
+    class FakeWriter:
+        class backend:  # noqa: N801
+            @staticmethod
+            def complete(system, user, schema, max_tokens, cache=False):
+                if "praised" in schema["properties"]:
+                    return {"praised": ["napětí"], "missing": ["mapa"], "complaints": [], "suggestions": ["mapa lesa"]}
+                return {"subtitle": "Noc v lese", "description": "<p>Háček.</p>",
+                        "keywords": [f"slovo {i}" for i in range(7)], "categories": ["Kniha › Beletrie"]}
+
+    def qt_wait(cond, secs=10):
+        import time
+        end = time.time() + secs
+        while not cond() and time.time() < end:
+            qapp.processEvents()
+            time.sleep(0.02)
+        assert cond()
+
+    monkeypatch.setattr(b, "writer", lambda: FakeWriter())
+    d.make_listing()
+    qt_wait(lambda: d.subtitle.text() == "Noc v lese")
+    assert d.kws[6].text() == "slovo 6" and "Háček." in d.back.toPlainText()
+    assert bw.load_project(path)["kdp"]["keywords"][0] == "slovo 0"
+    d.reviews.setPlainText("Kniha byla napínavá, ale chyběla mi mapa lesa a postavy byly ploché. " * 3)
+    d.analyze()
+    qt_wait(lambda: "Čtenářům chybělo" in d.review_out.toPlainText())
+    d.suggestions_to_desc()
+    assert "mapa lesa" in b.desc.toPlainText()

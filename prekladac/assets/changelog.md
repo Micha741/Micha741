@@ -73,6 +73,12 @@
 # Historie verzí
 
 **Nová verze**
+- **📦 Vydat na Amazon KDP…** (Napsat knihu → karta Výstupní formáty) – okno se čtyřmi kroky pro tištěnou knihu na Amazonu:
+  1. **Tiskové PDF** vnitřku: formáty KDP (6 × 9″, 5,5 × 8,5″, 5 × 8″, A5, 7 × 10″…), zrcadlové okraje – u hřbetu širší podle počtu stran (tabulka KDP), čísla stran, titulní strana a tiráž (© rok, autor, ISBN), kapitoly od nové stránky, vložená písma; upozorní na méně než 24 stran.
+  2. **Obálka s hřbetem** v jednom PDF: zadní strana s anotací + hřbet + přední strana s obrázkem obálky, spadávka 0,32 cm, šířka hřbetu z počtu stran a papíru (bílý, krémový, barevný), text na hřbetu od 80 stran, volné místo pro čárový kód.
+  3. **Popis pro Amazon**: AI z osnovy navrhne podtitul, popis (jen značky, které KDP dovolí, max. 4000 znaků), 7 klíčových slov (do 50 znaků, bez zakázaných slov jako „bestseller“ či „zdarma“) a 3 kategorie; kontrola délek a kopírování do schránky.
+  4. **Rozbor recenzí** podobných knih: vložíte recenze z Amazonu, AI shrne, co čtenáři chválí, co jim chybělo a co je zlobilo, a navrhne, co přidat do vaší knihy; návrhy jdou připsat do Popisu knihy.
+  Vše se ukládá ke knize. AI dostává jen osnovu a shrnutí, ne celý text knihy.
 
 **1.0.342 (26. 12. 2026)**
 - Napsat knihu: informační řádek pod pásem karet (služba, model, odhad rozsahu a ceny) se ukáže na 5 sekund a pak se skryje, ať nezabírá místo. Znovu se objeví, když upravíte popis nebo osnovu, změníte počet kapitol, délku, službu či model. Když chybí klíč, zůstane vidět.

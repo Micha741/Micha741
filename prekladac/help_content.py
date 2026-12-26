@@ -112,6 +112,13 @@ a pak píše kapitolu po kapitole.</li>
 (vlastní obrázek, nebo <b>🎨 Navrhnout obálku AI</b> – AI nakreslí obrázek a program na něj napíše název a autora; s volbou <i>Microsoft Copilot</i> se popis zkopíruje a Copilot otevře v prohlížeči, obrázek pak vrátíte tlačítkem 📋 Vložit ze schránky nebo 📂 Ze souboru…),
 karty Hledání, Metadata (anotace, série, ISBN… se uloží do všech formátů) a Export (EPUB, PDF, Word, Kindle…), tisk.</li>
 <li>Otevřít jde i hotovou knihu (DOCX, EPUB, PDF, MOBI…) – rozdělí se na kapitoly.</li>
+<li><b>📦 Vydat na Amazon KDP…</b> (karta Výstupní formáty) – vše pro tištěnou knihu na Amazonu:
+<b>tiskové PDF</b> vnitřku (formát 6 × 9″ a další, širší okraj u hřbetu podle počtu stran, čísla stran,
+tiráž), <b>obálka s hřbetem</b> (zadní strana + hřbet + přední strana se spadávkou, šířka hřbetu
+z počtu stran, místo pro čárový kód), <b>popis pro Amazon</b> (AI navrhne podtitul, popis, 7 klíčových slov
+a kategorie z osnovy – ne z celého textu) a <b>rozbor recenzí</b> podobných knih (vložíte recenze, AI shrne,
+co čtenářům chybělo; návrhy jdou přidat do popisu knihy). Na KDP pak vyberete stejný formát a papír,
+„No Bleed“ a nahrajete obě PDF.</li>
 </ul>
 
 <h3>📖 Čtečka</h3>

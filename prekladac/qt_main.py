@@ -963,9 +963,14 @@ class BookPage(QtWidgets.QWidget):
         scope_tab = ribbon_row(
             group("Kniha", [("Jazyk knihy:", self.blang), ("Kapitol:", self.nchap), ("Slov na kapitolu:", self.nwords)]),
             group("Umělá inteligence", [("Služba:", self.service), (self.model_label, self.model_stack)]))
+        self.b_kdp = big("📦", "Vydat na\nAmazon KDP…", "Tiskové PDF, obálka s hřbetem, popis a klíčová slova "
+                                                       "pro Amazon, rozbor recenzí podobných knih")
+        self.b_kdp.clicked.connect(self.open_kdp)
+        kdp_grp = RibbonGroup("Tištěná kniha")
+        kdp_grp.grid.addWidget(self.b_kdp, 0, 0)
         out_tab = ribbon_row(
             group("Uložit hotovou knihu do formátů", [("", fmt_w)]),
-            group("Výstupní složka", [("", dir_w)]))
+            group("Výstupní složka", [("", dir_w)]), kdp_grp)
         # karta Soubor (jako ve Wordu): nová, otevřít, uložit, uložit jako, naposledy otevřené
         self.b_new = big("📄", "Nová\nkniha", "Začít novou knihu (Ctrl+N)")
         self.b_save = big("💾", "Uložit", "Uložit knihu – popis, žánr, rozsah i osnovu (Ctrl+S)")
@@ -1185,6 +1190,16 @@ class BookPage(QtWidgets.QWidget):
             self.win.save_cfg()
 
     INFO_SECONDS = 5
+
+    def open_kdp(self):
+        """📦 Vydat na Amazon KDP… – okno s tiskovým PDF, obálkou, popisem a rozborem recenzí."""
+        if not self.project or not (self.project.get("outline") or {}).get("chapters"):
+            QtWidgets.QMessageBox.information(self, "Vydat na Amazon KDP",
+                                              "Nejdřív otevřete nebo napište knihu (karta Soubor nebo Kniha).")
+            return
+        from qt_kdp import KdpDialog
+
+        KdpDialog(self).exec()
 
     def flash_info(self, *_):
         """Ukáže informační řádek (služba, odhad rozsahu a ceny) a za INFO_SECONDS ho zase skryje."""
