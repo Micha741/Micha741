@@ -201,20 +201,28 @@ def _is_free(m: dict) -> bool:
         return False
 
 
+# modely, které umějí dobře česky / překládat – nahoru nabídky (ostatní podle velikosti kontextu)
+GOOD = ("deepseek", "gemma", "llama", "qwen", "mistral", "gpt-oss", "glm", "kimi", "nemotron")
+NOT_TEXT = ("lyria", "image", "tts", "audio", "embed", "guard", "moderation", "whisper", "veo", "imagen")
+
+
 def free_models(models: list[dict] | None = None) -> list[tuple[str, str]]:
-    """Modely zdarma (id, popis) – textové, seřazené podle velikosti kontextu. models = data z /models (testy)."""
+    """Textové modely zdarma (id, popis) – známé dobré rodiny nahoře. models = data z /models (testy)."""
     if models is None:
         models = (http_json(MODELS_URL, timeout=60, retries=2, service="OpenRouter") or {}).get("data") or []
     out = []
     for m in models:
         mid = str(m.get("id") or "")
-        if not mid or not _is_free(m):
+        low = mid.lower()
+        if not mid or not _is_free(m) or any(w in low for w in NOT_TEXT):
             continue
-        mods = (m.get("architecture") or {}).get("output_modalities") or ["text"]
-        if "text" not in mods:
-            continue
+        arch = m.get("architecture") or {}
+        outs = arch.get("output_modalities") or ["text"]
+        if list(outs) != ["text"] or "text" not in (arch.get("input_modalities") or ["text"]):
+            continue  # hudba, obrázky, řeč – na překlad nejdou
         ctx = int(m.get("context_length") or 0)
         name = str(m.get("name") or mid)
-        out.append((ctx, mid, f"{name} – {ctx // 1000} tis. kontextu" if ctx else name))
-    out.sort(key=lambda t: (-t[0], t[1]))
-    return [(mid, text) for _ctx, mid, text in out]
+        good = any(g in low for g in GOOD)
+        out.append((not good, -ctx, mid, f"{name} – {ctx // 1000} tis. kontextu" if ctx else name))
+    out.sort()
+    return [(mid, text) for _g, _c, mid, text in out]

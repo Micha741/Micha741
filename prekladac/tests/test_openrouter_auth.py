@@ -78,6 +78,9 @@ def test_free_models_filters_and_sorts():
         {"id": "x/small:free", "name": "Small", "context_length": 8192},
         {"id": "y/zero", "name": "Zero", "pricing": {"prompt": "0", "completion": "0"}, "context_length": 32000},
         {"id": "z/img:free", "name": "Obrázky", "architecture": {"output_modalities": ["image"]}},
+        {"id": "google/lyria-3-clip-preview", "name": "Lyria", "pricing": {"prompt": "0", "completion": "0"},
+         "context_length": 1000000, "architecture": {"output_modalities": ["audio", "text"]}},
+        {"id": "google/lyria-x:free", "name": "Lyria X", "context_length": 900000},
     ]
     got = ora.free_models(data)
     assert [m for m, _ in got] == ["google/gemma-4-31b-it:free", "y/zero", "x/small:free"]
@@ -106,3 +109,18 @@ def test_code_from_pasted_address_and_manual_finish(monkeypatch):
     monkeypatch.setattr(ora, "_pending_verifier", "V")
     monkeypatch.setattr(ora, "exchange_code", lambda c, v: f"{c}/{v}")
     assert ora.finish_manually("http://localhost:3000/?code=abcdefgh") == "abcdefgh/V"
+
+
+def test_zdr_404_explained(monkeypatch):
+    import io
+    import urllib.error
+    import free_engines as fe
+
+    body = b'{"error":{"message":"0 endpoints ... guardrail restrictions and data policy ... ZDR violation"}}'
+
+    def boom(req, timeout=0, context=None):
+        raise urllib.error.HTTPError(req.full_url, 404, "nf", {}, io.BytesIO(body))
+
+    monkeypatch.setattr(fe.urllib.request, "urlopen", boom)
+    with pytest.raises(EngineError, match="settings/privacy"):
+        fe.http_request("https://openrouter.ai/api/v1/chat/completions", data={}, service="OpenRouter", retries=0)
