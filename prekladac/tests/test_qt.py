@@ -4446,3 +4446,22 @@ def test_work_panel_eta_after_resume(qapp, monkeypatch):
     now[0] += 600
     p.bar.setValue(600)          # za 10 min dalších 10 % → zbývá 40 % ≈ 40 min
     assert p._eta == "zbývá asi 40 min" and "zbývá asi 40 min" in p.msg.text()
+
+
+def test_book_info_bar_hides_and_returns_on_edit(qapp):
+    """Napsat knihu: řádek se službou a odhadem se po pár sekundách skryje; úprava osnovy ho ukáže znovu.
+    Když chybí klíč (⚠), zůstane."""
+    import qt_main
+
+    w = qt_main.MainWindow()
+    b = w.book
+    b.svc_status.setText("✓ klíč nastaven · model: x")
+    b.flash_info()
+    assert not b.info.isHidden() and b._info_timer.isActive()
+    b._hide_info()
+    assert b.info.isHidden()
+    b.outline.setPlainText("1. Začátek — něco se stane")
+    assert not b.info.isHidden()
+    b.svc_status.setText("⚠ chybí klíč – otevřete ⚙ Nastavení")
+    b._hide_info()
+    assert not b.info.isHidden()
