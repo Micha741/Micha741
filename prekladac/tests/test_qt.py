@@ -4560,8 +4560,10 @@ def test_book_reviewer_second_model(qapp, tmp_path, monkeypatch):
         def cost_summary(self):
             return "Gemini: hotovo"
 
+    assert b.review_mode.currentData() == "suggest"  # výchozí: jen návrhy, rozhoduje autor
     b.reviewer.setCurrentIndex(b.reviewer.findData("gemini"))
     assert b.review_mode.isEnabled() and w.cfg["book_reviewer"] == "gemini"
+    b.review_mode.setCurrentIndex(b.review_mode.findData("fix"))
     monkeypatch.setattr(b, "reviewer_backend", lambda lang: Rev())
     assert isinstance(b.writer().reviewer, Rev)
     monkeypatch.setattr(QtWidgets.QMessageBox, "exec", lambda self: 0)
@@ -4576,3 +4578,63 @@ def test_book_reviewer_second_model(qapp, tmp_path, monkeypatch):
     saved = bw.load_project(path)["chapters"][0]
     assert saved["text"] == "Odstavec oprava." and saved["original"] == "Odstavec chyba."
     assert saved["review"]["notes"] == ["chyba → oprava"]
+
+
+def test_review_suggestions_in_editor(qapp, tmp_path, monkeypatch):
+    """🧑‍🏫 Návrhy redaktora: návrhy podtržené v textu (vrstva, text se nemění), přijmout / odmítnout, Ctrl+Z."""
+    from qt_editor import BookEditor
+    from qt_review import ReviewDialog
+
+    class Rev:
+        name = "Gemini"
+
+        def complete(self, system, user, schema, max_tokens, cache=False):
+            assert schema is bw.REVIEW_SUGGEST_SCHEMA
+            return {"suggestions": [
+                {"kind": "překlep", "quote": "pes štěkal", "replacement": "pes štěkal", "reason": "x"},
+                {"kind": "překlep", "quote": "kočka mňoukal", "replacement": "kočka mňoukala", "reason": "rod"},
+                {"kind": "opakování", "quote": "velmi velmi", "replacement": "velmi", "reason": "dvakrát"},
+                {"kind": "paradox", "quote": "Jan spal", "replacement": "Jan bděl", "reason": "v kap. 1 odjel"}]}
+
+        def cost_summary(self):
+            return ""
+
+    monkeypatch.setattr(bw, "make_backend", lambda *a, **k: Rev())
+    proj = {"language": "čeština", "outline": {"title": "T", "chapters": [{"title": "A", "summary": "a"}]},
+            "chapters": [{"text": "Ráno pes štěkal a kočka mňoukal.\n\nBylo to velmi velmi divné. Jan spal.",
+                          "summary": "a"}]}
+    p = tmp_path / "r.kniha.json"
+    bw.save_project(p, proj)
+    ed = BookEditor(proj, p, None, text_assist={}, save_options=lambda: None, app_cfg={"engines": {}})
+    ed.show()
+    dlg = ReviewDialog(ed)
+    dlg.show()
+    assert dlg.list.count() == 0 and "žádné návrhy" in dlg.status.text()
+    dlg.run(False)
+    for _ in range(300):
+        qapp.processEvents()
+        if not dlg.busy:
+            break
+        QtCore.QThread.msleep(10)
+    qapp.processEvents()
+    assert dlg.list.count() == 4 and "4 návrhů čeká" in dlg.status.text()
+    assert len(ed.text.extraSelections()) == 4                                   # vrstva nad textem
+    assert "mňoukal." in ed.text.toPlainText()                                    # text se sám nezměnil
+    dlg.list.setCurrentRow(1)
+    assert ed.text.textCursor().position() == ed.text.toPlainText().index("kočka")
+    assert dlg.accept_current()
+    assert "kočka mňoukala." in ed.text.toPlainText() and ed.dirty
+    assert ed.project["chapters"][0]["review"]["suggestions"][1]["status"] == "accepted"
+    assert len(ed.text.extraSelections()) == 3
+    ed.text.undo()                                                                 # Ctrl+Z vrátí přijatou opravu
+    assert "kočka mňoukal." in ed.text.toPlainText()
+    dlg.list.setCurrentRow(3)
+    dlg.reject_current()
+    assert ed.project["chapters"][0]["review"]["suggestions"][3]["status"] == "rejected"
+    dlg.accept_all()
+    assert "velmi divné" in ed.text.toPlainText() and "velmi velmi" not in ed.text.toPlainText()
+    assert "Jan spal" in ed.text.toPlainText() and bw.open_suggestions(ed.project) == 0
+    dlg.close()
+    assert ed.text.extraSelections() == []
+    ed.dirty = False
+    ed.close()

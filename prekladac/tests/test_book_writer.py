@@ -497,6 +497,11 @@ class FakeReviewer:
         text = user.split("TEXT KAPITOLY:\n", 1)[1]
         if schema is bw.REVIEW_NOTES_SCHEMA:
             return {"notes": ["opakuje se slovo slovo1"]}
+        if schema is bw.REVIEW_SUGGEST_SCHEMA:
+            return {"suggestions": [
+                {"kind": "překlep", "quote": text.split()[0], "replacement": "Oprava", "reason": "překlep"},
+                {"kind": "neznámý", "quote": "text, který v kapitole není", "replacement": "x", "reason": "r"},
+                {"kind": "překlep", "quote": text.split()[0], "replacement": "Oprava", "reason": "dvakrát"}]}
         new = "Krátce." if self.short else text.replace("Odstavec", "Opravený odstavec")
         return {"text": new, "notes": ["opraven pravopis", "  "]}
 
@@ -542,9 +547,30 @@ def test_review_book_notes_and_only_unreviewed(tmp_path):
     rev = FakeReviewer()
     path = tmp_path / ("k" + bw.PROJECT_SUFFIX)
     stats = bw.review_book(rev, project, path, "fix", log=lambda *_: None)
-    # kapitola 2 už zkontrolovaná se přeskočí; kapitola s formátováním z editoru jen připomínky
-    assert stats == {"fixed": 1, "notes": 1, "failed": 0, "chapters": 2}
-    assert project["chapters"][2]["review"]["mode"] == "notes" and project["chapters"][2]["text"] == "<p>C</p>"
+    # kapitola 2 už zkontrolovaná se přeskočí; kapitola s formátováním z editoru jen návrhy
+    assert stats == {"fixed": 1, "notes": 0, "suggested": 1, "failed": 0, "chapters": 2}
+    assert project["chapters"][2]["review"]["mode"] == "suggest" and project["chapters"][2]["text"] == "<p>C</p>"
     assert bw.load_project(path)["chapters"][0]["text"].startswith("Opravený odstavec")
     stats = bw.review_book(rev, project, None, "notes", log=lambda *_: None, again=True)
     assert stats["notes"] == 3 and project["chapters"][0]["review"]["notes"] == ["opakuje se slovo slovo1"]
+
+
+def test_reviewer_suggestions_do_not_change_text(monkeypatch, tmp_path):
+    """Režim návrhů: text zůstane, návrhy s citací z textu se uloží ke schválení (vymyšlené citace se zahodí)."""
+    w = make_writer(monkeypatch, FakeClaude())
+    w.reviewer, w.review_mode = FakeReviewer(), "suggest"
+    project = {"language": "čeština", "words": 1500, "outline": OUTLINE, "chapters": []}
+    w.write(project, tmp_path / ("k" + bw.PROJECT_SUFFIX))
+    ch = project["chapters"][0]
+    assert ch["text"].startswith("Odstavec jedna") and "original" not in ch
+    assert ch["review"]["mode"] == "suggest"
+    assert ch["review"]["suggestions"] == [{"kind": "překlep", "quote": "Odstavec", "replacement": "Oprava",
+                                            "reason": "překlep", "status": "open"}]
+    assert bw.open_suggestions(project) == 3
+    assert bw.accept_suggestion("Odstavec a Odstavec", ch["review"]["suggestions"][0]) == "Oprava a Odstavec"
+    with pytest.raises(bw.BookError):
+        bw.accept_suggestion("jiný text", ch["review"]["suggestions"][0])
+    # kapitola upravená v okně knihy: místo přepsání jen návrhy
+    p2 = {"language": "čeština", "outline": OUTLINE, "chapters": [{"text": "Odstavec X.", "html": "<p>Odstavec X.</p>"}]}
+    stats = bw.review_book(FakeReviewer(), p2, None, "fix", log=lambda *_: None)
+    assert stats["suggested"] == 1 and p2["chapters"][0]["text"] == "Odstavec X."

@@ -114,7 +114,9 @@ karty Hledání, Metadata (anotace, série, ISBN… se uloží do všech formát
 <li>Otevřít jde i hotovou knihu (DOCX, EPUB, PDF, MOBI…) – rozdělí se na kapitoly.</li>
 <li><b>🧑‍🏫 Redaktor</b> (karta Rozsah a služba): druhý model zkontroluje každou napsanou kapitolu – opraví text,
 nebo jen napíše připomínky. Např. píše Claude a opravuje Gemini. Tlačítko <b>Zkontrolovat kapitoly</b> na kartě Kniha
-projde i hotovou knihu. Původní text kapitoly zůstává uložený.</li>
+projde i hotovou knihu. Původní text kapitoly zůstává uložený. Výchozí je režim <b>Navrhnout opravy ke schválení</b>:
+text se nemění, návrhy uvidíte v okně knihy (Kniha → <b>🧑‍🏫 Návrhy redaktora…</b>) oranžově podtržené a každý přijmete
+nebo odmítnete.</li>
 <li><b>📦 Vydat na Amazon KDP…</b> (karta Výstupní formáty) – vše pro tištěnou knihu na Amazonu:
 <b>tiskové PDF</b> vnitřku (formát 6 × 9″ a další, širší okraj u hřbetu podle počtu stran, čísla stran,
 tiráž), <b>obálka s hřbetem</b> (zadní strana + hřbet + přední strana se spadávkou, šířka hřbetu

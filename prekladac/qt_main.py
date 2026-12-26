@@ -876,7 +876,7 @@ class BookPage(QtWidgets.QWidget):
         for key, (text, tip) in bw.REVIEW_MODES.items():
             self.review_mode.addItem(text, key)
             self.review_mode.setItemData(self.review_mode.count() - 1, tip, Qt.ToolTipRole)
-        self.review_mode.setCurrentIndex(max(0, self.review_mode.findData(cfg.get("book_review_mode", "fix"))))
+        self.review_mode.setCurrentIndex(max(0, self.review_mode.findData(cfg.get("book_review_mode", "suggest"))))
         self.reviewer.currentIndexChanged.connect(self._reviewer_changed)
         self.review_mode.currentIndexChanged.connect(self._reviewer_changed)
         self.review_mode.setEnabled(bool(self.reviewer.currentData()))
@@ -1193,7 +1193,8 @@ class BookPage(QtWidgets.QWidget):
     def review_note(self, wr) -> str:
         if wr.reviewer is None:
             return ""
-        what = "opraví text" if wr.review_mode == "fix" else "napíše připomínky"
+        what = {"fix": "opraví text", "suggest": "navrhne opravy (přijmete je v okně knihy)"}.get(
+            wr.review_mode, "napíše připomínky")
         return (f"Redaktor {wr.reviewer.name} každou kapitolu zkontroluje a {what} – u placených služeb to "
                 "znamená zhruba stejný počet tokenů navíc u redaktora.\n\n")
 
@@ -1224,7 +1225,9 @@ class BookPage(QtWidgets.QWidget):
         box = QtWidgets.QMessageBox(self)
         box.setWindowTitle("Zkontrolovat kapitoly")
         box.setIcon(QtWidgets.QMessageBox.Icon.Question)
-        what = "opraví text (původní verze zůstane, jde vrátit)" if mode == "fix" else "napíše připomínky"
+        what = {"fix": "opraví text (původní verze zůstane uložená)",
+                "suggest": "navrhne jednotlivé opravy – text se nezmění, v okně knihy (🧑‍🏫 Návrhy redaktora) "
+                           "je uvidíte barevně a každou přijmete nebo odmítnete"}.get(mode, "napíše připomínky")
         box.setText(f"Redaktor {reviewer.name} projde napsané kapitoly a {what}.")
         go = box.addButton("Zkontrolovat" + (" zbývající" if done_before else ""), QtWidgets.QMessageBox.AcceptRole)
         all_b = box.addButton("Znovu všechny", QtWidgets.QMessageBox.ActionRole) if done_before else None
@@ -1264,7 +1267,9 @@ class BookPage(QtWidgets.QWidget):
                 self.logv.log("Zastaveno. Zkontrolované kapitoly jsou uložené.")
                 return
             self.logv.log(f"✓ Redaktor hotov: opraveno {stats['fixed']}, s připomínkami {stats['notes']}"
-                          + (f", nepovedlo se {stats['failed']}" if stats["failed"] else "") + " kapitol.")
+                          + (f", nepovedlo se {stats['failed']}" if stats["failed"] else "") + " kapitol"
+                          + (f"; {stats['suggested']} návrhů oprav – otevřete knihu (✏ Upravit knihu → "
+                             "🧑‍🏫 Návrhy redaktora) a rozhodněte o nich." if stats["suggested"] else "."))
             for f in files:
                 self.logv.log(f"✓ Uloženo: {f}")
 

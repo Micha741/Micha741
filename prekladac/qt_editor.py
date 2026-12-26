@@ -731,6 +731,9 @@ class BookEditor(QtWidgets.QMainWindow):
         if project["chapters"]:
             self.select_chapter(0)
         self._update_title()
+        n_sg = bw.open_suggestions(project)
+        if n_sg:  # redaktor při psaní navrhl opravy – ať o nich autor ví
+            self.statusBar().showMessage(f"🧑‍🏫 Redaktor navrhl {n_sg} oprav – Kniha → Návrhy redaktora…", 20000)
 
     # ================================================================ pás karet
     def _tb(self, icon, tip, fn=None, checkable=False, shortcut=None) -> QtWidgets.QToolButton:
@@ -1659,6 +1662,11 @@ class BookEditor(QtWidgets.QMainWindow):
         b_sc.setToolTip("AI zkontroluje souvislosti knihy (rozpory mezi kapitolami, nedotažené linky) a sestaví "
                         "časovou osu a mapu postav po kapitolách")
         ai.grid.addWidget(b_sc, 0, 2, 2, 1)
+        b_rv = self._big(emoji_icon("🧑‍🏫"), "Návrhy redaktora…", self.review_suggestions)
+        b_rv.setToolTip("Jiný model navrhne opravy (překlepy, opakování, souvislosti, čas a data, paradoxy, vhodnější "
+                        "výraz) – v textu jsou barevně podtržené a každou přijmete nebo odmítnete")
+        ai.grid.addWidget(b_rv, 0, 3, 2, 1)
+        self.b_review = b_rv
         self._title_group = info  # Název a Autor jsou v kartě Metadata
         return self._row(look, cov, chap, ai)
 
@@ -1678,6 +1686,18 @@ class BookEditor(QtWidgets.QMainWindow):
         dlg = getattr(self, "_story_dialog", None)
         if dlg is None or not dlg.isVisible():
             self._story_dialog = dlg = StoryCheckDialog(self)
+        dlg.show()
+        dlg.raise_()
+
+    def review_suggestions(self):
+        """🧑‍🏫 Návrhy redaktora: okno vedle textu, návrhy barevně v textu, přijmout / odmítnout."""
+        if not self.project["chapters"]:
+            return
+        from qt_review import ReviewDialog
+
+        dlg = getattr(self, "_review_dialog", None)
+        if dlg is None or not dlg.isVisible():
+            self._review_dialog = dlg = ReviewDialog(self)
         dlg.show()
         dlg.raise_()
 
