@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🎙 Trénink hlasu v počítači: ukázka „ukazka.wav“ se po exportu nevytvořila (příkaz piper se v nových verzích změnil a chyba se skrývala). Ukázka se teď tvoří přímo přes Piper v Pythonu, a když se nepovede, skript vypíše proč – hlas samotný je hotový i tak.
 
 **1.0.329 (26. 12. 2026)**
 - 🔑 Přihlášení k OpenRouteru: po kliknutí na Authorize mohl prohlížeč ukázat „localhost odmítl připojení“ – program teď čeká na návrat i přes IPv6 (prohlížeče ve Windows zkoušejí localhost nejdřív tak) a čeká 15 minut místo 5 (na stránce OpenRouteru se někdy musí doplnit štítek klíče). Kdyby se prohlížeč přesto nedovolal, nabídne program **📋 Vložit adresu z prohlížeče…** – stačí zkopírovat adresu „http://localhost:3000/?code=…“. Během čekání jde přihlášení tlačítkem zrušit.

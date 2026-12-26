@@ -254,8 +254,33 @@ c = json.load(open(p, encoding='utf-8'))
 c['dataset'] = name
 json.dump(c, open(p, 'w', encoding='utf-8'), ensure_ascii=False)
 PY
-  echo "Dobrý den, tohle je můj vlastní hlas v Překladači." | piper -m "$SLOZKA/hotovo/$VOICE.onnx" -f "$SLOZKA/hotovo/ukazka.wav" > /dev/null 2>&1 || true
-  echo "✓ Hlas uložen: $SLOZKA/hotovo/$VOICE.onnx (ukázka: hotovo/ukazka.wav)"
+  echo "✓ Hlas uložen: $SLOZKA/hotovo/$VOICE.onnx"
+  # ukázka: Python API Piperu (příkaz „piper“ se mezi verzemi měnil); chyba se vypíše, hlas je i bez ukázky hotový
+  rm -f "$SLOZKA/hotovo/ukazka.wav"
+  if python3 - "$SLOZKA/hotovo/$VOICE.onnx" "$SLOZKA/hotovo/ukazka.wav" > "$HOME_T/ukazka.log" 2>&1 <<'PY'
+import sys, wave
+model, out = sys.argv[1], sys.argv[2]
+text = "Dobrý den, tohle je můj vlastní hlas v Překladači."
+try:
+    from piper_tts import PiperVoice  # Piper 1.9+
+except ImportError:
+    from piper import PiperVoice
+voice = PiperVoice.load(model)
+with wave.open(out, "wb") as w:
+    if hasattr(voice, "synthesize_wav"):
+        voice.synthesize_wav(text, w)
+    else:  # starší Piper
+        voice.synthesize(text, w)
+PY
+  then
+    echo "✓ Ukázka: $SLOZKA/hotovo/ukazka.wav"
+  elif echo "Dobrý den, tohle je můj vlastní hlas v Překladači." | python3 -m piper -m "$SLOZKA/hotovo/$VOICE.onnx" \
+      -f "$SLOZKA/hotovo/ukazka.wav" >> "$HOME_T/ukazka.log" 2>&1 && [[ -s "$SLOZKA/hotovo/ukazka.wav" ]]; then
+    echo "✓ Ukázka: $SLOZKA/hotovo/ukazka.wav"
+  else
+    echo "⚠ Ukázku se nepodařilo vytvořit (hlas je ale hotový – poslechněte si ho přímo v Překladači). Důvod:"
+    tail -n 4 "$HOME_T/ukazka.log" | sed 's/^/    /'
+  fi
   echo "  V Překladači klikněte na „📥 Načíst natrénovaný hlas“."
 }
 
