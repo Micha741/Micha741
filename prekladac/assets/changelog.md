@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.331 (26. 12. 2026)**
 - 🔑 OpenRouter – 📋 Modely zdarma…: nabídka ukazuje jen modely na text (dřív se nahoru dostal i hudební model Lyria, který překládat neumí); úplně nahoře je **Free Models Router** (sám vybere model zdarma, který je právě dostupný), pod ním modely, které dobře zvládají češtinu (DeepSeek, Gemma, Llama, Qwen, GLM, Mistral…). Chyba „ZDR violation“ se teď vysvětlí česky: je to nastavení soukromí účtu OpenRouter a program řekne, kde ho změnit.
 - 🎙 Trénink hlasu v počítači: ukázka „ukazka.wav“ se po exportu nevytvořila (příkaz piper se v nových verzích změnil a chyba se skrývala). Ukázka se teď tvoří přímo přes Piper v Pythonu, a když se nepovede, skript vypíše proč – hlas samotný je hotový i tak.
 
