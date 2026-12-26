@@ -1081,6 +1081,7 @@ class GeminiEngine(_LLMEngine):
     name = "Google Gemini"
     workers = 1  # bezplatná úroveň má nízký limit požadavků za minutu
     DEFAULT_MODEL = "gemini-3.8-flash"
+    OTHER_MODELS = 8  # kolik jiných modelů zkusit, když je zvolený přetížený
     MAX_OUTPUT = 65536  # nejdelší odpověď, kterou Gemini dovolí (i s přemýšlením)
 
     def __init__(self, target_lang: str, api_key: str, model: str = "", notes: str = ""):
@@ -1143,12 +1144,15 @@ class GeminiEngine(_LLMEngine):
         raise AssertionError("unreachable")
 
     def _generate_other_model(self, body: dict, err: EngineError) -> dict:
-        try:
-            others = [m for m in gemini_text_models(self.key) if m != self.model][:3]
+        try:  # všechny textové modely, které klíč smí, od nejlepšího (Gemma až nakonec – slabší, ale bývá volná)
+            others = [m for m, _l in gemini_model_choices(self.key) if m != self.model][:self.OTHER_MODELS]
         except EngineError:
             raise err from None
         if isinstance(err, RateLimited) and err.daily:
             others = [m for m in others if "pro" not in m] or others  # „pro“ má zdarma nejmenší denní limit
+        log = getattr(self, "log", None)
+        if log and others:
+            log(f"⏳ Gemini: model {self.model} je přetížený – zkouším jiné dostupné modely ({len(others)})…")
         for model in others:
             url = (f"https://generativelanguage.googleapis.com/v1beta/models/"
                    f"{urllib.parse.quote(model)}:generateContent")

@@ -397,6 +397,8 @@ class BookWriter:
         chapters = project["outline"]["chapters"]
         system = self._chapter_system(project)
         engine = getattr(self.backend, "engine", None)
+        if engine is not None and getattr(engine, "log", None) is None and hasattr(engine, "OTHER_MODELS"):
+            engine.log = self.log  # Gemini: přechod na jiný model (přetížení) je vidět v záznamu
         live = engine is not None and hasattr(engine, "on_partial")  # Ollama: průběh i uvnitř kapitoly
         if engine is not None and hasattr(engine, "on_log") and engine.on_log is None:
             engine.on_log = self.log  # Ollama: kolik modelu běží na grafické kartě

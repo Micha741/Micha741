@@ -525,6 +525,34 @@ def test_gemini_overloaded_tries_other_model(monkeypatch):
         GeminiEngine("cs", "key")._complete_json("s", [{"text": "t"}], {"type": "object"})
 
 
+def test_gemini_overloaded_tries_all_available_models_gemma_last(monkeypatch):
+    """Všechny modely Gemini přetížené kromě Gemmy → kniha se píše dál Gemmou; přechod je v záznamu."""
+    import free_engines
+    from free_engines import EngineError, GeminiEngine
+    busy = EngineError("Gemini: služba je přetížená nebo mimo provoz (HTTP 503).")
+    names = ("gemini-3.8-flash", "gemini-3.8-pro", "gemini-3.1-pro", "gemini-3.8-flash-lite", "gemini-2.5-flash",
+             "gemma-4-31b-it")
+    tried = []
+
+    def fake(url, **k):
+        if url.endswith("pageSize=1000"):
+            return {"models": [{"name": f"models/{n}", "displayName": n, "supportedGenerationMethods": ["generateContent"]}
+                               for n in names]}
+        m = url.split("/models/")[1].split(":")[0]
+        tried.append(m)
+        if not m.startswith("gemma"):
+            raise busy
+        return {"candidates": [{"content": {"parts": [{"text": '{"ok": 1}'}]}}], "usageMetadata": {}}
+
+    monkeypatch.setattr(free_engines, "http_json", fake)
+    e = GeminiEngine("cs", "key")
+    logs = []
+    e.log = logs.append
+    assert e._complete_json("s", [{"text": "t"}], {"type": "object"}) == {"ok": 1}
+    assert e.model == "gemma-4-31b-it" and tried[-1] == "gemma-4-31b-it" and len(set(tried)) == 6
+    assert "zkouším jiné dostupné modely (5)" in logs[0] and "gemma-4-31b-it" in logs[-1]
+
+
 def test_ollama_translation_progress_inside_batch(monkeypatch):
     """Ollama posílá překlad po kouscích – ukazatel průběhu se hýbe i uvnitř jedné dávky (procenta)."""
     import free_engines as fe
