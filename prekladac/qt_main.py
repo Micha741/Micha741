@@ -205,6 +205,14 @@ class WorkPanel(QtWidgets.QWidget):
         self.hw.setToolTip("Využití grafické karty: kolik modelu Ollamy je v grafické kartě (jako „ollama ps“) "
                            "a vytížení a paměť karty NVIDIA. Obnovuje se každých 5 s.")
         self.hw.hide()
+        # stav vpravo vedle proužku: (bez záznamu) poslední zpráva, hotovo % a odhad času – text v proužku je
+        # stylem skrytý a barevné emoji z něj prosvítalo samo (např. jen „⚠“)
+        self.msg = QtWidgets.QLabel()
+        self.msg.setObjectName("Hint")
+        self.msg.setTextFormat(Qt.PlainText)
+        self.msg.setMaximumWidth(560)
+        self.msg.hide()
+        top.addWidget(self.msg)
         top.addWidget(self.hw)
         bl.addLayout(top)
         bl.addWidget(self.logv)
@@ -242,10 +250,18 @@ class WorkPanel(QtWidgets.QWidget):
         self._fmt()
 
     def _fmt(self):
-        fmt = "%p %" + (f" · {self._eta}" if self._eta and self.busy else "")
+        self.bar.setFormat("")  # nic do proužku (barevné emoji by prosvítalo průhledným textem)
+        if not self.busy:
+            self.msg.hide()
+            return
+        pct = int(round(100 * self.bar.value() / max(1, self.bar.maximum())))
+        parts = [f"{pct} %"] + ([self._eta] if self._eta else [])
         if self._last and not self.show_log:
-            fmt = f"{self._last[:120]}   {fmt}"
-        self.bar.setFormat(fmt)
+            parts.insert(0, self._last[:160])
+        full = "  ·  ".join(parts)
+        self.msg.setText(self.msg.fontMetrics().elidedText(full, Qt.ElideMiddle, self.msg.maximumWidth()))
+        self.msg.setToolTip(self._last)
+        self.msg.show()
 
     def _message(self, text: str):
         last = text.strip().splitlines()[-1] if text.strip() else ""
@@ -300,7 +316,7 @@ class WorkPanel(QtWidgets.QWidget):
         if log:
             self.setMaximumHeight(16777215)
         else:
-            self.setMaximumHeight(self.bar.sizeHint().height() + 12)
+            self.setMaximumHeight(max(self.bar.sizeHint().height(), self.msg.sizeHint().height()) + 12)
 
 
 def view_group(win: "MainWindow", key: str, panel: WorkPanel, paper, canvas_layout) -> "RibbonGroup":

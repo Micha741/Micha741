@@ -319,7 +319,7 @@ class BookWriter:
                          + project["facts"].strip() + "\n")
         if done:
             parts.append("CO SE STALO V PŘEDCHOZÍCH KAPITOLÁCH:")
-            parts += [f"{i}. {c['summary']}" for i, c in enumerate(done, 1)]
+            parts += [f"{i}. {c.get('summary') or c.get('title') or ''}" for i, c in enumerate(done, 1)]
             if done[-1].get("text"):
                 tail = " ".join(done[-1]["text"].split()[-TAIL_WORDS:])
                 parts.append(f"\nKONEC PŘEDCHOZÍ KAPITOLY (pro plynulé navázání):\n…{tail}")
@@ -355,7 +355,7 @@ class BookWriter:
             # menší model se nejvíc řídí koncem zadání – to nejdůležitější ještě jednou na konec
             rem = ["\nPŘIPOMENUTÍ (nejdůležitější pro tuto kapitolu):"]
             if done and done[-1].get("summary"):
-                rem.append(f"- Předchozí kapitola skončila takto: {done[-1]['summary']}")
+                rem.append(f"- Předchozí kapitola skončila takto: {done[-1].get('summary') or ''}")
             rem.append(f"- Tato kapitola {idx + 1} („{ch['title']}“) má podle osnovy: "
                        f"{ch.get('summary') or ch['title']}")
             if idx + 1 < len(chapters):
@@ -496,12 +496,12 @@ class BookWriter:
                 res2 = self.backend.complete(system, retry, CHAPTER_SCHEMA, max_tokens=max_tokens, cache=True)
                 text2 = clean_model_text(res2["text"])
                 if len(text2.split()) > words:
-                    res, text = {"text": text2, "summary": res2["summary"]}, text2
+                    res, text = {"text": text2, "summary": res2.get("summary") or ""}, text2
             except ModelError as e:
                 self.log(f"  delší verze se nepovedla ({e}), ponechávám kratší.")
         if not res.get("summary"):
             res["summary"] = self._summary(text, project, idx, engine)
-        return {"text": text, "summary": res["summary"].strip()}
+        return {"text": text, "summary": (res.get("summary") or "").strip()}
 
     def _ask(self, system, prompt, schema, max_tokens, idx, min_words, restart) -> dict:
         """Dotaz na text kapitoly (nebo její části): až CHAPTER_TRIES pokusů. Když se model usekne nebo zacyklí,
@@ -626,7 +626,7 @@ def rewrite_chapter(backend, project: dict, idx: int, mode: str, extra: str = ""
     words = rewrite_words(project, idx, mode)
     parts = []
     if idx > 0 and project["chapters"][idx - 1].get("summary"):
-        parts.append(f"CO SE STALO V PŘEDCHOZÍ KAPITOLE: {project['chapters'][idx - 1]['summary']}")
+        parts.append(f"CO SE STALO V PŘEDCHOZÍ KAPITOLE: {project['chapters'][idx - 1].get('summary') or ''}")
     parts += [f"Přepiš kapitolu {idx + 1}: „{title}“.", f"JAK PŘEPSAT: {instr}",
               f"Délka nové verze: asi {words} slov.",
               "Zachovej jména a povahy postav, svět knihy a návaznost na ostatní kapitoly. Text piš jako souvislou "

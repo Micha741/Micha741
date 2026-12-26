@@ -73,6 +73,10 @@
 # Historie verzí
 
 **Nová verze**
+- 🐞 Napsat knihu: psaní spadlo s „✗ 'summary'“, když model (typicky zdarma přes OpenRouter) vrátil delší verzi kapitoly bez shrnutí. Chybějící shrnutí si teď program vyžádá zvlášť, a když ho model nevrátí ani tak, použije obsah kapitoly z osnovy – psaní pokračuje.
+- 🐞 Proužek průběhu: se skrytým záznamem se na proužku ukazoval jen samotný znak (např. „⚠“) – poslední zpráva byla průhledná a prosvítalo z ní jen barevné emoji. Vpravo vedle proužku je teď čitelně poslední zpráva (celá v bublině po najetí myší), kolik procent je hotovo a odhad zbývajícího času (ten dřív nebyl vidět vůbec).
+
+**1.0.336 (26. 12. 2026)**
 - ✨ Nastavení → Google Gemini: nové tlačítko **📋 Vybrat model…** – ukáže modely Gemini, které váš klíč smí používat (stabilní nejnovější nahoře; Pro, Flash, Flash-Lite s popisem, náhledy a Gemma níž; modely na obrázky a řeč vynechané). Vybraný model se nastaví a uloží. Návod Gemini popisuje rozdíly modelů a placené použití.
 
 **1.0.334 (26. 12. 2026)**

@@ -924,7 +924,11 @@ def test_view_full_width_and_hidden_log(qapp):
     assert b.work.isVisible() and not b.work.logv.isVisible()  # při práci jen proužek
     b.logv.log("Píšu kapitolu 3")
     qapp.processEvents()
-    assert "kapitolu 3" in b.work.bar.format()
+    assert "kapitolu 3" in b.work.msg.text() and b.work.msg.isVisible()
+    assert b.work.bar.format() == ""                           # emoji nesmí prosvítat z proužku
+    b.logv.log("⚠ Model vrátil neúplnou odpověď – opakuji")
+    qapp.processEvents()
+    assert b.work.msg.text().startswith("⚠ Model vrátil") and not b.work.logv.isVisible()
     b.logv.log("✗ Chyba spojení")
     qapp.processEvents()
     assert b.work.logv.isVisible()                             # chyba záznam ukáže
