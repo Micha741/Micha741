@@ -11,7 +11,7 @@ import glossary
 from i18n import tr
 from qt_common import label, run_bg
 
-AI_ENGINES = ("claude", "gemini", "openai", "ollama")
+AI_ENGINES = ("claude", "gemini", "openai", "ollama", "llamacpp")
 
 
 class GlossaryDialog(QtWidgets.QDialog):

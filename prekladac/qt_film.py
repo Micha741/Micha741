@@ -69,7 +69,7 @@ class AiDraw:
         return ""
 
     SERVICES = {"Claude": "claude", "Google Gemini": "gemini", "OpenAI-kompatibilní": "openai",
-                "Ollama (v počítači)": "ollama"}
+                "Ollama (v počítači)": "ollama", "llama.cpp (v počítači)": "llamacpp"}
 
     def _ai_tabs(self, cfg) -> list[tuple[str, QtWidgets.QWidget]]:
         """Karty pásu „Kreslení AI“ a „Prostředí“ (společné pro komiks i film)."""
@@ -1370,7 +1370,7 @@ class AiDraw:
         eng = self._wire(core.make_engine(svc, "čeština", engines.get(svc, {}), ""))
         fn = lambda system, user, schema, max_tokens: eng._complete_json(  # noqa: E731
             system, [{"text": user}], schema, max_tokens=max_tokens, temperature=0.4)
-        return fn if svc == "ollama" else self._with_ollama_fallback(fn)
+        return fn if svc in ("ollama", "llamacpp") else self._with_ollama_fallback(fn)
 
     def _wire(self, eng):
         """⏹ Zastavit přeruší i rozepsanou odpověď Ollamy (a čekání na grafickou kartu nebo na restart Ollamy);

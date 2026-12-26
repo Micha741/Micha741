@@ -1513,6 +1513,72 @@ class OpenAICompatEngine(_LLMEngine):
         return json.loads(content)
 
 
+class LlamaCppEngine(OpenAICompatEngine):
+    """llama.cpp v počítači: program sám stáhne a spustí llama-server s vybraným modelem (llama_local)."""
+
+    workers = 1
+
+    def __init__(self, target_lang: str, notes: str = "", settings: dict | None = None):
+        import llama_local
+
+        llama_local.configure(settings)
+        self.ll = llama_local
+        super().__init__(target_lang, llama_local.url() + "/v1", "", llama_local.model_name(), notes)
+        self.name = "llama.cpp"
+        self.max_chars = OllamaEngine.batch_chars(self.model.lower().replace("-", ""), "")
+        self.max_items = max(8, self.max_chars // 130)
+        self.on_log: Callable[[str], None] | None = None
+        self.cancel_event: threading.Event | None = None
+
+    def _log(self, text: str):
+        if self.on_log:
+            self.on_log(text)
+
+    def _complete_json(self, system, user_parts, schema, max_tokens: int | None = None, temperature=None):
+        import gpu_guard
+
+        try:
+            gpu_guard.acquire("ollama", self.on_log, self.cancel_event)  # kreslení a llama.cpp se do grafiky nevejdou
+        except gpu_guard.Busy as e:
+            raise EngineError(str(e)) from e
+        try:
+            try:
+                self.url = self.ll.ensure_running(self._log, self.cancel_event)
+            except self.ll.LlamaError as e:
+                raise EngineError(str(e)) from e
+            return self._ask(system, user_parts, schema, max_tokens, temperature)
+        finally:
+            gpu_guard.release()
+
+    def _ask(self, system, user_parts, schema, max_tokens, temperature):
+        user = "".join(p.get("text", "") for p in user_parts)
+        body = {"model": self.model, "response_format": {"type": "json_object", "schema": schema},
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                "max_tokens": max_tokens or min(16384, max(1024, len(user) // 2 + 1024))}
+        if temperature is not None:
+            body["temperature"] = temperature
+        try:
+            data = http_json(f"{self.url}/chat/completions", data=body, service=self.name, timeout=1800, retries=2,
+                             backoff=(5, 15))
+        except EngineError as e:
+            if "HTTP 400" not in str(e):
+                raise
+            # schéma, které gramatika serveru neumí → jen „nějaký JSON“ a schéma do pokynů
+            body["response_format"] = {"type": "json_object"}
+            body["messages"][1]["content"] = user + ("\n\nOdpověz pouze platným JSON objektem přesně podle tohoto "
+                                                     "JSON Schema:\n" + json.dumps(schema, ensure_ascii=False))
+            data = http_json(f"{self.url}/chat/completions", data=body, service=self.name, timeout=1800, retries=1)
+        usage = data.get("usage") or {}
+        self._add_usage(usage.get("prompt_tokens"), usage.get("completion_tokens"))
+        choice = (data.get("choices") or [{}])[0]
+        if choice.get("finish_reason") == "length":
+            raise BadResponse(f"{self.name}: odpověď byla useknuta (příliš dlouhá)")
+        content = (choice.get("message") or {}).get("content") or ""
+        content = re.sub(r"<think>.*?</think>", "", content, flags=re.S)  # Qwen 3 „přemýšlí“ nahlas
+        content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content.strip())
+        return json.loads(content)
+
+
 class OfflineEngine(Engine):
     """Překlad v počítači bez internetu (modely Argos Translate) – viz offline_mt.py."""
 
@@ -1572,6 +1638,7 @@ ENGINE_LABELS = {
     "microsoft_doc": "Microsoft – překlad celých dokumentů se zachováním vzhledu (DOCX, PDF, PPTX…)",
     "gemini": "Google Gemini – bezplatná úroveň s limity",
     "ollama": "Ollama – AI v počítači, offline, zdarma",
+    "llamacpp": "llama.cpp – AI v počítači bez Ollamy (program stáhne sám), zdarma",
     "openai": "OpenAI-kompatibilní – OpenAI, DeepSeek, Mistral, OpenRouter, Groq…",
     "libre": "LibreTranslate – vlastní server (pro pokročilé), zdarma",
     "offline": "Offline v počítači (Argos) – zdarma, bez internetu",
@@ -1597,7 +1664,7 @@ class EngineTranslator:
         if isinstance(engine, LibreTranslateEngine):
             engine.on_log = log  # spouštění serveru LibreTranslate je vidět v záznamu
             engine.cancel_event = self.cancel_event
-        if isinstance(engine, OllamaEngine):
+        if isinstance(engine, (OllamaEngine, LlamaCppEngine)):
             engine.on_log = log  # Ollama napíše do záznamu, kolik modelu běží na grafické kartě
             engine.cancel_event = self.cancel_event  # Zastavit přeruší i rozpracovanou dávku
         self.chars = 0

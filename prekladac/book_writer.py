@@ -237,9 +237,9 @@ class EngineBackend:
             raise err from e
 
     def price_note(self, in_tokens: float, out_tokens: float) -> str:
-        from free_engines import GeminiEngine, OllamaEngine
+        from free_engines import GeminiEngine, LlamaCppEngine, OllamaEngine
 
-        if isinstance(self.engine, OllamaEngine):
+        if isinstance(self.engine, (OllamaEngine, LlamaCppEngine)):
             return "Zdarma (běží ve vašem počítači; psaní může trvat hodiny)."
         if isinstance(self.engine, GeminiEngine):
             return "V bezplatné úrovni Gemini zdarma, ale s limity požadavků (psaní může trvat déle)."
@@ -452,9 +452,10 @@ class BookWriter:
 
     def _part_words(self) -> int:
         """Ollama: kapitolu psát po částech – menší model dlouhý text najednou nenapíše (zkrátí ho nebo se zacyklí)."""
-        from free_engines import OllamaEngine
+        from free_engines import LlamaCppEngine, OllamaEngine
 
-        return PART_WORDS if isinstance(getattr(self.backend, "engine", None), OllamaEngine) else 0
+        local = (OllamaEngine, LlamaCppEngine)
+        return PART_WORDS if isinstance(getattr(self.backend, "engine", None), local) else 0
 
     def _write_one(self, project, idx, system, engine, progress, save=None) -> dict:
         """Jedna kapitola: najednou, nebo (Ollama) po částech; useknutou / neplatnou odpověď zkusí znovu."""
@@ -860,7 +861,7 @@ def review_book(reviewer, project: dict, project_path: Path | None, mode: str = 
 
 
 def make_backend(service: str, engines: dict, language: str, log, cancel, model: str = ""):
-    """AI pro psaní (Claude, Gemini, OpenAI-kompatibilní, Ollama) podle nastavení programu."""
+    """AI pro psaní (Claude, Gemini, OpenAI-kompatibilní, Ollama, llama.cpp) podle nastavení programu."""
     import os
 
     import app as core

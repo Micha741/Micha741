@@ -559,6 +559,10 @@ def sd_generate(prompt: str, engine: str, cfg: dict | None = None, log=print, ca
         raise ImageError(str(e)) from e
     try:
         gpu_guard.free_ollama(((cfg or {}).get("engines") or {}).get("ollama", {}).get("url", ""), log)
+        import llama_local
+
+        if llama_local.stop() and log:  # model llama.cpp drží grafickou kartu – při dalším psaní se zase spustí
+            log("   🧹 Uvolňuji grafickou kartu pro kreslení: llama.cpp ukončen (při psaní se sám spustí znovu)")
         if is_flux(model) and (cfg or {}).get("flux_auto", True):
             ok, why = flux_fits(cfg, engine)
             if not ok:  # raději sd-turbo než zaseknutý počítač

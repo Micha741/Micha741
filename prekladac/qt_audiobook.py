@@ -213,7 +213,7 @@ class AudiobookDialog(QtWidgets.QDialog):
 
     # ------------------------------------------------------------ více hlasů
     SERVICES = {"Claude": "claude", "Google Gemini": "gemini", "OpenAI-kompatibilní": "openai",
-                "Ollama (v počítači)": "ollama"}
+                "Ollama (v počítači)": "ollama", "llama.cpp (v počítači)": "llamacpp"}
 
     def _cast_box(self, proj) -> QtWidgets.QGroupBox:
         cfg = self.editor.app_cfg or {}

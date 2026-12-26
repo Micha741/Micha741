@@ -826,6 +826,7 @@ BOOK_SERVICES = {
     "Google Gemini (bezplatná úroveň s limity)": "gemini",
     "OpenAI-kompatibilní (DeepSeek, OpenAI, Mistral, OpenRouter…)": "openai",
     "Ollama (zdarma, v počítači)": "ollama",
+    "llama.cpp (zdarma, v počítači bez Ollamy)": "llamacpp",
 }
 
 
@@ -1350,13 +1351,16 @@ class BookPage(QtWidgets.QWidget):
 
     MODEL_SUGGESTIONS = {"gemini": [GeminiEngine.DEFAULT_MODEL],
                          "ollama": [OllamaEngine.DEFAULT_MODEL, "aya-expanse:8b", "gemma3:4b"],
-                         "openai": ["deepseek-chat", "gpt-4o-mini", "mistral-large-latest"]}
-    MODEL_NAMES = {"claude": "Claude", "gemini": "Gemini", "ollama": "Ollama", "openai": "služby"}
+                         "openai": ["deepseek-chat", "gpt-4o-mini", "mistral-large-latest"],
+                         "llamacpp": ["gemma3-12b", "qwen3-8b", "aya-8b", "gemma3-4b"]}
+    MODEL_NAMES = {"claude": "Claude", "gemini": "Gemini", "ollama": "Ollama", "openai": "služby",
+                   "llamacpp": "llama.cpp"}
 
     def service_model(self, svc: str) -> str:
         sect = self.win.cfg["engines"].get(svc, {})
         return (sect.get("model") or "").strip() or {
-            "gemini": GeminiEngine.DEFAULT_MODEL, "ollama": OllamaEngine.DEFAULT_MODEL}.get(svc, "")
+            "gemini": GeminiEngine.DEFAULT_MODEL, "ollama": OllamaEngine.DEFAULT_MODEL,
+            "llamacpp": "gemma3-12b"}.get(svc, "")
 
     def show_model_row(self, svc: str, model: str):
         """Řádek Model ukazuje model zvolené služby (ne pořád Claude)."""
@@ -2197,6 +2201,14 @@ class SettingsPage(QtWidgets.QWidget):
                     for t, mid in MODELS.items():
                         w.addItem(t, mid)
                     w.setCurrentIndex(max(0, w.findData(val or DEFAULT_MODEL)))
+                elif choices == "llama_models":
+                    import llama_local
+
+                    w = QtWidgets.QComboBox()
+                    for mid, (t, _r, _f, _g, tip) in llama_local.MODELS.items():
+                        w.addItem(t, mid)
+                        w.setItemData(w.count() - 1, tip, Qt.ToolTipRole)
+                    w.setCurrentIndex(max(0, w.findData(val or llama_local.DEFAULT_MODEL)))
                 elif isinstance(choices, (list, tuple)):  # nabídka (hodnota, text)
                     w = QtWidgets.QComboBox()
                     for v, t in choices:
@@ -2248,6 +2260,12 @@ class SettingsPage(QtWidgets.QWidget):
                 mb.setToolTip("Seznam modelů zdarma na OpenRouteru (končí „:free“) – vybraný se nastaví jako Model.")
                 mb.clicked.connect(lambda _c=False, b=mb: self.openrouter_pick_model(b))
                 btns.addWidget(mb)
+            if name == "llamacpp":  # stáhne llama-server a model předem (jinak při prvním použití)
+                self.b_llama = QtWidgets.QPushButton("⬇ Stáhnout llama.cpp a model")
+                self.b_llama.setToolTip("Stáhne llama-server z GitHubu (pro NVIDIA verzi CUDA) a vybraný model "
+                                        "z Hugging Face, pak ho na zkoušku spustí. Přerušené stahování příště naváže.")
+                self.b_llama.clicked.connect(self.install_llama)
+                btns.addWidget(self.b_llama)
             if name == "libre":  # Python v počítači → LibreTranslate do složky programu, spustit
                 self.b_libre = QtWidgets.QPushButton("⬇ Nainstalovat a spustit")
                 self.b_libre.setToolTip("Najde Python v počítači, nainstaluje LibreTranslate do složky programu "
@@ -2264,6 +2282,12 @@ class SettingsPage(QtWidgets.QWidget):
             btns.addWidget(tb)
             btns.addStretch(1)
             g.addLayout(btns, r, 0, 1, 2)
+            if name == "llamacpp":
+                self.llama_log = LogView()
+                self.llama_log.setMaximumHeight(130)
+                self.llama_log.hide()
+                self.llama_log.appended.connect(lambda _t: self.llama_log.show())
+                g.addWidget(self.llama_log, r + 1, 0, 1, 2)
             if name == "libre":
                 self.libre_log = LogView()
                 self.libre_log.setMaximumHeight(130)
@@ -2677,6 +2701,39 @@ class SettingsPage(QtWidgets.QWidget):
         else:
             self.libre_log.log("Jazyky uloženy: " + ll.langs() + " – stáhnou se při dalším spuštění serveru "
                                "(⬇ Nainstalovat a spustit, nebo samy při překladu).")
+
+    def install_llama(self):
+        """⬇ Stáhnout llama.cpp a model: llama-server + vybraný model GGUF, pak zkušební spuštění."""
+        import llama_local
+
+        self.collect()
+        sect = self.win.cfg["engines"].setdefault("llamacpp", {})
+        llama_local.configure(sect)
+        model = llama_local.model_file()
+        if not model.is_file() and not sect.get("gguf"):
+            size = llama_local.MODELS.get(sect.get("model") or llama_local.DEFAULT_MODEL,
+                                          llama_local.MODELS[llama_local.DEFAULT_MODEL])[3]
+            if QtWidgets.QMessageBox.question(
+                    self, "llama.cpp", f"Stáhnout model {model.name} ({size:.1f} GB) a llama.cpp "
+                    f"({llama_local.variant()})?\n\nUloží se do {llama_local.base_dir()}. Stahování může trvat "
+                    "desítky minut; přerušené příště naváže.") != QtWidgets.QMessageBox.Yes:
+                return
+        self.b_llama.setEnabled(False)
+        self.llama_cancel = threading.Event()
+        log = self.llama_log.log
+
+        def job():
+            llama_local.ensure_running(log, self.llama_cancel)
+            return llama_local.status()
+
+        def done(res, err):
+            self.b_llama.setEnabled(True)
+            if err:
+                log(f"✗ {err}")
+                return
+            log(f"✓ {res} – llama.cpp běží. Zvolte ho jako službu (překlad, Napsat knihu, redaktor).")
+
+        run_bg(job, done, owner=self)
 
     def install_libre(self):
         """⬇ Nainstalovat a spustit: Python v počítači → LibreTranslate (jen když ještě není) → spustit server."""
@@ -3758,10 +3815,12 @@ class MainWindow(QtWidgets.QMainWindow):
             ollama_launcher.stop()
         except Exception:  # noqa: BLE001
             pass
-        try:  # stejně LibreTranslate, který spustil program
+        try:  # stejně LibreTranslate a llama.cpp, které spustil program
             import libre_launcher
+            import llama_local
 
             libre_launcher.stop()
+            llama_local.stop()
         except Exception:  # noqa: BLE001
             pass
         try:
