@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- **🧑‍🏫 Redaktor – kontrola jiným modelem** (Napsat knihu → Rozsah a služba): jeden model píše, druhý kontroluje – např. píše Claude nebo Nvidia přes OpenRouter a opravuje Gemini. Redaktor po každé napsané kapitole buď **✏ opraví text** (gramatika, překlepy, opakování, strojové obraty, rozpory s osnovou, postavami a předchozím dějem; děj a délku zachová), nebo **📝 jen napíše připomínky** do záznamu. Původní text kapitoly zůstává uložený a jde vrátit. Když redaktor text výrazně zkrátí nebo selže, kapitola zůstane, jak byla, a psaní pokračuje. Nové tlačítko **🧑‍🏫 Zkontrolovat kapitoly** (karta Kniha) projde i už napsanou knihu (jen dosud nezkontrolované kapitoly, nebo znovu všechny) a znovu uloží výstupní formáty. Kapitoly upravené v okně knihy (s formátováním a obrázky) redaktor nepřepisuje, jen k nim napíše připomínky.
 - **📦 Vydat na Amazon KDP…** (Napsat knihu → karta Výstupní formáty) – okno se čtyřmi kroky pro tištěnou knihu na Amazonu:
   1. **Tiskové PDF** vnitřku: formáty KDP (6 × 9″, 5,5 × 8,5″, 5 × 8″, A5, 7 × 10″…), zrcadlové okraje – u hřbetu širší podle počtu stran (tabulka KDP), čísla stran, titulní strana a tiráž (© rok, autor, ISBN), kapitoly od nové stránky, vložená písma; upozorní na méně než 24 stran.
   2. **Obálka s hřbetem** v jednom PDF: zadní strana s anotací + hřbet + přední strana s obrázkem obálky, spadávka 0,32 cm, šířka hřbetu z počtu stran a papíru (bílý, krémový, barevný), text na hřbetu od 80 stran, volné místo pro čárový kód.

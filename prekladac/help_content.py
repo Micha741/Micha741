@@ -112,6 +112,9 @@ a pak píše kapitolu po kapitole.</li>
 (vlastní obrázek, nebo <b>🎨 Navrhnout obálku AI</b> – AI nakreslí obrázek a program na něj napíše název a autora; s volbou <i>Microsoft Copilot</i> se popis zkopíruje a Copilot otevře v prohlížeči, obrázek pak vrátíte tlačítkem 📋 Vložit ze schránky nebo 📂 Ze souboru…),
 karty Hledání, Metadata (anotace, série, ISBN… se uloží do všech formátů) a Export (EPUB, PDF, Word, Kindle…), tisk.</li>
 <li>Otevřít jde i hotovou knihu (DOCX, EPUB, PDF, MOBI…) – rozdělí se na kapitoly.</li>
+<li><b>🧑‍🏫 Redaktor</b> (karta Rozsah a služba): druhý model zkontroluje každou napsanou kapitolu – opraví text,
+nebo jen napíše připomínky. Např. píše Claude a opravuje Gemini. Tlačítko <b>Zkontrolovat kapitoly</b> na kartě Kniha
+projde i hotovou knihu. Původní text kapitoly zůstává uložený.</li>
 <li><b>📦 Vydat na Amazon KDP…</b> (karta Výstupní formáty) – vše pro tištěnou knihu na Amazonu:
 <b>tiskové PDF</b> vnitřku (formát 6 × 9″ a další, širší okraj u hřbetu podle počtu stran, čísla stran,
 tiráž), <b>obálka s hřbetem</b> (zadní strana + hřbet + přední strana se spadávkou, šířka hřbetu

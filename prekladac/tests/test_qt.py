@@ -4525,3 +4525,54 @@ def test_kdp_dialog_print_cover_listing_reviews(qapp, tmp_path, monkeypatch):
     qt_wait(lambda: "Čtenářům chybělo" in d.review_out.toPlainText())
     d.suggestions_to_desc()
     assert "mapa lesa" in b.desc.toPlainText()
+
+
+def test_book_reviewer_second_model(qapp, tmp_path, monkeypatch):
+    """Redaktor: na kartě Rozsah a služba se vybere druhý model; 🧑‍🏫 Zkontrolovat kapitoly opraví napsané kapitoly."""
+    import time
+
+    import book_writer as bw
+    import qt_main
+    from PySide6 import QtWidgets
+
+    w = qt_main.MainWindow()
+    b = w.book
+    w.cfg["engines"].setdefault("claude", {})["api_key"] = "sk-test"
+    assert b.writer().reviewer is None and not b.review_mode.isEnabled()
+    infos = []
+    monkeypatch.setattr(QtWidgets.QMessageBox, "information", lambda *a, **k: infos.append(a[2]))
+    proj = {"language": "čeština", "outline": {"title": "T", "chapters": [{"title": "A", "summary": "a"}]},
+            "chapters": [{"text": "Odstavec chyba.", "summary": "a"}]}
+    path = tmp_path / ("t" + bw.PROJECT_SUFFIX)
+    bw.save_project(path, proj)
+    b.project, b.path = proj, path
+    b.update_buttons()
+    assert b.b_review.isEnabled()
+    b.do_review()  # bez redaktora → upozornění a přepnutí na kartu Rozsah a služba
+    assert infos and b.ribbon.currentIndex() == b.scope_tab_index
+
+    class Rev:
+        name = "Gemini"
+
+        def complete(self, system, user, schema, max_tokens, cache=False):
+            return {"text": "Odstavec oprava.", "notes": ["chyba → oprava"]}
+
+        def cost_summary(self):
+            return "Gemini: hotovo"
+
+    b.reviewer.setCurrentIndex(b.reviewer.findData("gemini"))
+    assert b.review_mode.isEnabled() and w.cfg["book_reviewer"] == "gemini"
+    monkeypatch.setattr(b, "reviewer_backend", lambda lang: Rev())
+    assert isinstance(b.writer().reviewer, Rev)
+    monkeypatch.setattr(QtWidgets.QMessageBox, "exec", lambda self: 0)
+    monkeypatch.setattr(QtWidgets.QMessageBox, "clickedButton", lambda self: next(
+        x for x in self.buttons() if self.buttonRole(x) == QtWidgets.QMessageBox.AcceptRole))
+    monkeypatch.setattr(bw, "export", lambda *a, **k: [])
+    b.do_review()
+    end = time.time() + 10
+    while b.busy and time.time() < end:
+        qapp.processEvents()
+        time.sleep(0.02)
+    saved = bw.load_project(path)["chapters"][0]
+    assert saved["text"] == "Odstavec oprava." and saved["original"] == "Odstavec chyba."
+    assert saved["review"]["notes"] == ["chyba → oprava"]
