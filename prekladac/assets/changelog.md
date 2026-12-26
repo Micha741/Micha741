@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.336 (26. 12. 2026)**
 - ✨ Nastavení → Google Gemini: nové tlačítko **📋 Vybrat model…** – ukáže modely Gemini, které váš klíč smí používat (stabilní nejnovější nahoře; Pro, Flash, Flash-Lite s popisem, náhledy a Gemma níž; modely na obrázky a řeč vynechané). Vybraný model se nastaví a uloží. Návod Gemini popisuje rozdíly modelů a placené použití.
 
 **1.0.334 (26. 12. 2026)**
