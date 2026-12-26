@@ -197,8 +197,8 @@ def http_request(url: str, *, data=None, headers: dict | None = None, method: st
             if e.code == 404 and ("ZDR" in raw or "data policy" in raw or "guardrail" in raw):
                 raise EngineError(
                     f"{service}: model zablokovalo nastavení soukromí vašeho účtu OpenRouter (ZDR – jen služby, "
-                    "které data neukládají; modely zdarma to nesplňují). Na openrouter.ai/settings/privacy "
-                    "vypněte „Zero Data Retention (ZDR) Endpoints Only“ a povolte modely zdarma, které mohou "
+                    "které data neukládají; modely zdarma to nesplňují). Na openrouter.ai/settings/privacy u ZDR "
+                    "zvolte první možnost „Žádné modely“ (No models) a povolte modely zdarma, které mohou "
                     "vstupy uchovat (Free endpoints / training). Pak znovu Otestovat.") from e
             if e.code == 404:
                 raise EngineError(f"{service}: adresa nebo model nenalezen (HTTP 404). {body}") from e
