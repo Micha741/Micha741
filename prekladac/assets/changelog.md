@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.338 (26. 12. 2026)**
 - 🐞 Napsat knihu: psaní spadlo s „✗ 'summary'“, když model (typicky zdarma přes OpenRouter) vrátil delší verzi kapitoly bez shrnutí. Chybějící shrnutí si teď program vyžádá zvlášť, a když ho model nevrátí ani tak, použije obsah kapitoly z osnovy – psaní pokračuje.
 - 🐞 Proužek průběhu: se skrytým záznamem se na proužku ukazoval jen samotný znak (např. „⚠“) – poslední zpráva byla průhledná a prosvítalo z ní jen barevné emoji. Vpravo vedle proužku je teď čitelně poslední zpráva (celá v bublině po najetí myší), kolik procent je hotovo a odhad zbývajícího času (ten dřív nebyl vidět vůbec).
 
