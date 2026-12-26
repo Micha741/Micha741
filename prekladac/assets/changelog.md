@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.342 (26. 12. 2026)**
 - Napsat knihu: informační řádek pod pásem karet (služba, model, odhad rozsahu a ceny) se ukáže na 5 sekund a pak se skryje, ať nezabírá místo. Znovu se objeví, když upravíte popis nebo osnovu, změníte počet kapitol, délku, službu či model. Když chybí klíč, zůstane vidět.
 
 **1.0.340 (26. 12. 2026)**
