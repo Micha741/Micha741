@@ -126,3 +126,20 @@ def test_zdr_404_explained(monkeypatch):
     monkeypatch.setattr(fe.urllib.request, "urlopen", boom)
     with pytest.raises(EngineError, match="settings/privacy"):
         fe.http_request("https://openrouter.ai/api/v1/chat/completions", data={}, service="OpenRouter", retries=0)
+
+
+def test_allowed_providers_404_explained(monkeypatch):
+    import io
+    import urllib.error
+    import free_engines as fe
+
+    body = (b'{"error":{"message":"No allowed providers are available for the selected model. Providers serving '
+            b'z-ai/glm-5.3-20260816:free: decart, but your account\'s allowed-providers setting permits only: '
+            b'google-vertex, nvidia, openai. To change your allowed providers, visit https://openrouter.ai/x"}}')
+
+    def boom(req, timeout=0, context=None):
+        raise urllib.error.HTTPError(req.full_url, 404, "nf", {}, io.BytesIO(body))
+
+    monkeypatch.setattr(fe.urllib.request, "urlopen", boom)
+    with pytest.raises(EngineError, match="nabízí jen: decart; váš účet povoluje jen: google-vertex, nvidia, openai"):
+        fe.http_request("https://openrouter.ai/api/v1/chat/completions", data={}, service="OpenRouter", retries=0)

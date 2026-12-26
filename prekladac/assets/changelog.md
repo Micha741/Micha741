@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🔑 OpenRouter: chyba „No allowed providers“ se vysvětlí česky – účet má omezené poskytovatele (Allowed providers) a vybraný model nabízí jiný. Hláška ukáže koho model potřebuje a koho účet povoluje a poradí, co změnit.
 
 **1.0.331 (26. 12. 2026)**
 - 🔑 OpenRouter – 📋 Modely zdarma…: nabídka ukazuje jen modely na text (dřív se nahoru dostal i hudební model Lyria, který překládat neumí); úplně nahoře je **Free Models Router** (sám vybere model zdarma, který je právě dostupný), pod ním modely, které dobře zvládají češtinu (DeepSeek, Gemma, Llama, Qwen, GLM, Mistral…). Chyba „ZDR violation“ se teď vysvětlí česky: je to nastavení soukromí účtu OpenRouter a program řekne, kde ho změnit.
