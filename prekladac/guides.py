@@ -9,7 +9,15 @@ Pozor: jde o neoficiální bezplatný přístup bez zveřejněných limitů. Př
 velkého množství textu (celá kniha) může Google přístup na čas omezit (HTTP 429).
 Program proto posílá text po jednom kousku s pauzami, při omezení počká (až
 několik minut) a pak pokračuje – celá kniha se tak překládá pomaleji.
-Na celé knihy je spolehlivější Google Cloud Translation, DeepL Free nebo Gemini.""",
+Na celé knihy je spolehlivější Google Cloud Translation, DeepL Free nebo Gemini.
+
+KDYŽ TO NEJDE
+  „HTTP 429“ / překlad se na dlouho zastaví – Google omezil přístup; program počká a pokračuje.
+    U celé knihy přejděte na Google Cloud Translation (stejná kvalita, bez omezení).
+  „Chyba připojení / certifikátu“ – antivirus nebo firemní síť blokuje Google; zkuste jinou síť
+    nebo vypnout kontrolu HTTPS v antiviru.
+ODKAZY
+  Vyzkoušet v prohlížeči: https://translate.google.com""",
 
     "google_cloud": """Google Cloud Translation – oficiální služba, zdarma 500 000 znaků měsíčně
 
@@ -28,7 +36,19 @@ Cena: prvních 500 000 znaků každý měsíc zdarma, pak zhruba 20 USD za milio
 7. Klíč vložte sem a klikněte na Otestovat. Ukládá se zašifrovaně (Windows DPAPI).
 
 Hlídání útraty: Billing → Budgets & alerts → nastavte rozpočet třeba 1 USD,
-Google vás upozorní e-mailem dřív, než by se něco platilo.""",
+Google vás upozorní e-mailem dřív, než by se něco platilo.
+
+KDYŽ TO NEJDE
+  „HTTP 403 … API has not been used / is disabled“ – Cloud Translation API není v projektu povolené
+    (krok 4), nebo je klíč z jiného projektu. Po povolení počkejte pár minut.
+  „HTTP 403 … billing“ – projekt není propojený s fakturací (krok 3).
+  „HTTP 400 API key not valid“ – klíč je zkopírovaný neúplně nebo s mezerou.
+  „HTTP 403 … API_KEY_SERVICE_BLOCKED“ – u klíče je omezení bez Cloud Translation API (krok 6).
+ODKAZY
+  Konzole: https://console.cloud.google.com
+  Povolit API: https://console.cloud.google.com/apis/library/translate.googleapis.com
+  Klíče: https://console.cloud.google.com/apis/credentials
+  Ceník: https://cloud.google.com/translate/pricing""",
 
     "deepl": """DeepL API Free – zdarma 500 000 znaků měsíčně (zhruba 1 kniha)
 
@@ -39,7 +59,17 @@ Google vás upozorní e-mailem dřív, než by se něco platilo.""",
 4. Zkopírujte klíč – u bezplatného plánu končí na „:fx“.
 5. Vložte ho sem do pole „API klíč“, klikněte na Uložit a pak na Otestovat.
 
-Na konci překladu program vypíše, kolik z měsíčního limitu je využito.""",
+Na konci překladu program vypíše, kolik z měsíčního limitu je využito.
+
+KDYŽ TO NEJDE
+  „HTTP 403“ – špatný nebo neúplně zkopírovaný klíč (klíč plánu Free končí na „:fx“).
+  „HTTP 456 / vyčerpán měsíční limit“ – 500 000 znaků za měsíc je pryč; limit se obnoví v den
+    založení účtu. Zbytek knihy přeložte jiným překladačem.
+  „HTTP 429“ – moc požadavků najednou; program počká a zkusí znovu.
+ODKAZY
+  Registrace: https://www.deepl.com/pro-api
+  Klíče: https://www.deepl.com/your-account/keys
+  Využití limitu: https://www.deepl.com/your-account/usage""",
 
     "microsoft": """Microsoft Azure Translator – zdarma 2 miliony znaků měsíčně (úroveň F0)
 
@@ -58,7 +88,18 @@ Na konci překladu program vypíše, kolik z měsíčního limitu je využito.""
      – jen pokud chcete překládat celé dokumenty se zachováním vzhledu.
 6. Uložit → Otestovat.
 
-Chyba 401 = špatný klíč nebo oblast. Nová služba se může aktivovat až několik minut.""",
+Chyba 401 = špatný klíč nebo oblast. Nová služba se může aktivovat až několik minut.
+
+KDYŽ TO NEJDE
+  „HTTP 401“ – klíč nepatří ke službě Translator (např. je to klíč služby Speech), nebo nesedí oblast.
+    Oblast pište jako v portálu malými písmeny bez mezer (westeurope); u Global nechte prázdné.
+  „HTTP 403 … quota“ – vyčerpané 2 miliony znaků měsíčně úrovně F0; obnoví se příští měsíc.
+  „HTTP 429“ – F0 má limit znaků za minutu; program počká a pokračuje.
+  Překlad dokumentu hlásí chybu – potřebuje placenou úroveň S1 a vyplněnou adresu „Překlad dokumentu“.
+ODKAZY
+  Účet: https://azure.microsoft.com/free
+  Portál: https://portal.azure.com
+  Ceník: https://azure.microsoft.com/pricing/details/cognitive-services/translator/""",
 
     "gemini": """Google Gemini – bezplatná úroveň s limity
 
@@ -69,7 +110,17 @@ Chyba 401 = špatný klíč nebo oblast. Nová služba se může aktivovat až n
 
 Bezplatná úroveň má limit požadavků za minutu – program při překročení počká a zkusí to znovu.
 Text z bezplatné úrovně může Google použít ke zlepšování služeb (na citlivé dokumenty ji nepoužívejte).
-Pokud program hlásí „model nenalezen (404)“, zadejte do pole Model aktuální název z AI Studia.""",
+Pokud program hlásí „model nenalezen (404)“, zadejte do pole Model aktuální název z AI Studia.
+
+KDYŽ TO NEJDE
+  „HTTP 429 / RESOURCE_EXHAUSTED“ – překročený limit bezplatné úrovně (za minutu nebo za den);
+    program počká. Denní limit se obnoví o půlnoci tichomořského času (u nás ráno).
+  „User location is not supported“ (HTTP 400) – bezplatné Gemini API ve vaší zemi nejde; zapněte
+    v AI Studiu fakturaci, nebo použijte jiný překladač.
+  „API key not valid“ (HTTP 400/403) – klíč zkopírovaný neúplně, nebo smazaný v AI Studiu.
+ODKAZY
+  Klíč: https://aistudio.google.com/apikey
+  Limity: https://ai.google.dev/gemini-api/docs/rate-limits""",
 
     "claude": """Claude API (Anthropic) – placené podle spotřeby, nejlepší kvalita
 
@@ -81,7 +132,17 @@ Pokud program hlásí „model nenalezen (404)“, zadejte do pole Model aktuál
 4. Vložte ho sem do pole „API klíč“, vyberte model, Uložit → Otestovat.
 
 Orientační cena za knihu ~300 stran: Opus 5.5 cca 5–10 USD, Sonnet 5.5 cca 2–5 USD, Haiku 5.5 pod 0,50 USD.
-Program před překladem vypíše odhad a na konci skutečnou cenu.""",
+Program před překladem vypíše odhad a na konci skutečnou cenu.
+
+KDYŽ TO NEJDE
+  „HTTP 401“ – klíč je špatně zkopírovaný nebo smazaný (API Keys).
+  „credit balance is too low“ – dobijte kredit (Billing).
+  „HTTP 429“ – limit požadavků vaší úrovně účtu; program počká. Úroveň roste s útratou.
+  „HTTP 529 / overloaded“ – služba je dočasně přetížená; program to zkusí znovu.
+ODKAZY
+  Konzole: https://platform.claude.com
+  Ceník: https://www.anthropic.com/pricing
+  Stav služby: https://status.anthropic.com""",
 
     "ollama": """Ollama – AI model ve vašem počítači (zdarma, offline)
 
@@ -112,7 +173,13 @@ NEJDŘÍV: zvládne to váš počítač?
     (napište cestu v Nastavení), nebo je spouštění Ollamy programem vypnuté a Ollama neběží.
   „model nenalezen (HTTP 404)“ – model není stažený nebo je v Nastavení napsaný jinak než v „ollama list“.
   Ollama na jiném počítači v síti: tam nastavte proměnnou prostředí OLLAMA_HOST=0.0.0.0, restartujte
-    Ollama, povolte port 11434 ve firewallu a sem napište http://IP-adresa-počítače:11434.""",
+    Ollama, povolte port 11434 ve firewallu a sem napište http://IP-adresa-počítače:11434.
+  Překlad je velmi pomalý – model se nevešel do grafické karty a běží na procesoru (využití karty je
+    vidět pod ukazatelem průběhu). Zvolte menší model (aya-expanse:8b, gemma3:4b).
+  „out of memory“ / Ollama spadne – málo paměti; zavřete jiné programy nebo zvolte menší model.
+ODKAZY
+  Stažení: https://ollama.com/download
+  Modely: https://ollama.com/library""",
 
     "libre": """LibreTranslate – vlastní překladový server (zdarma, offline, pro pokročilé)
 
@@ -236,51 +303,76 @@ VEŘEJNÝ SERVER
   libretranslate.com nabízí stejný server za měsíční poplatek (klíč zadáte sem). Pro občasný
   překlad je výhodnější Google Cloud, DeepL Free nebo Gemini – mají bezplatné limity.
 
+ODKAZY
+  Projekt: https://github.com/LibreTranslate/LibreTranslate
+  Veřejný server: https://libretranslate.com
+  Python: https://www.python.org/downloads/windows/
+
 Licence: LibreTranslate je pod licencí AGPL-3.0; Překladač s ním jen komunikuje přes síť a nic
 z něj neobsahuje.""",
 
-    "openai": """OpenAI-kompatibilní služby – OpenAI, DeepSeek, Mistral, OpenRouter, Groq…
+    "openai": """OpenAI-kompatibilní služby – OpenRouter, DeepSeek, OpenAI, Mistral, Groq…
 
 Všechny tyto služby mají stejné rozhraní; vyplníte jen Adresu API, API klíč a Model:
 
-  Služba       Adresa API                          Příklad modelu         Cena
-  DeepSeek     https://api.deepseek.com/v1         deepseek-chat          velmi levné
-  OpenAI       https://api.openai.com/v1           (aktuální model z webu) placené
-  Mistral      https://api.mistral.ai/v1           mistral-large-latest   placené, má i bezplatnou zkušební úroveň
-  OpenRouter   https://openrouter.ai/api/v1        modely končící „:free“ zdarma s limity
-  Groq         https://api.groq.com/openai/v1      (model z jejich webu)  bezplatná úroveň s limity
+  Služba       Adresa API                          Příklad modelu              Cena
+  OpenRouter   https://openrouter.ai/api/v1        openrouter/free             zdarma s limity (i placené)
+  DeepSeek     https://api.deepseek.com/v1         deepseek-chat               velmi levné
+  OpenAI       https://api.openai.com/v1           (aktuální model z webu)     placené
+  Mistral      https://api.mistral.ai/v1           mistral-large-latest        placené, zkušební úroveň
+  Groq         https://api.groq.com/openai/v1      (model z jejich webu)       bezplatná úroveň s limity
 
-1. Zaregistrujte se u vybrané služby a vytvořte si API klíč (v účtu obvykle „API Keys“).
-   DeepSeek: platform.deepseek.com · OpenAI: platform.openai.com · Mistral: console.mistral.ai ·
-   OpenRouter: openrouter.ai/keys · Groq: console.groq.com/keys
-2. Placené služby se dobíjejí kreditem předem (stejně jako Claude API) – žádný měsíční paušál.
-3. Sem vyplňte Adresu API, API klíč a přesný název modelu (najdete ho v dokumentaci služby).
-   Adresa API musí patřit ke stejné službě jako klíč – klíč OpenRouteru na adrese OpenAI skončí
-   chybou 401. Klíče OpenRouteru („sk-or-…“) a Groq („gsk_…“) program pozná a při prázdné adrese
-   použije správnou sám. U OpenRouteru má model tvar „výrobce/model“, např. deepseek/deepseek-chat.
+OPENROUTER – NEJSNAZŠÍ (jeden účet, stovky modelů, i zdarma)
+  1. Klikněte na 🔑 Přihlásit k OpenRouteru. Otevře se prohlížeč – přihlaste se (nebo zaregistrujte)
+     a klikněte na Authorize (Povolit). Program sám dostane klíč (uloží ho šifrovaně) a vyplní Adresu API.
+  2. Nabídne se 📋 Modely zdarma… – nejjistější je „Free Models Router“ (openrouter/free): sám vybere
+     model zdarma, který právě funguje. Stálejší styl překladu dá jeden konkrétní model s „(free)“,
+     např. Nemotron, DeepSeek, Llama, Qwen nebo GLM.
+  3. ✔ Otestovat.
+  Jednorázové nastavení účtu, bez kterého modely zdarma nejdou:
+     https://openrouter.ai/settings/privacy – u ZDR zvolte první možnost „Žádné modely“ (ne „Všechny
+     modely“ ani „pouze ověřené ZDR“) a povolte koncové body zdarma, které mohou ukládat vstupy / trénovat.
+     Text, který pošlete modelu zdarma, si pak poskytovatel může uchovat – na soukromé knihy raději
+     Ollama v počítači nebo placený model.
 
-OpenRouter – jeden klíč na stovky modelů (DeepSeek, Llama, Gemma, Qwen, Mistral…):
-  NEJSNAZŠÍ: tlačítko 🔑 Přihlásit k OpenRouteru. Otevře se prohlížeč, přihlaste se a klikněte na
-  Authorize (Povolit). Program sám dostane klíč (uloží ho šifrovaně), vyplní Adresu API a nabídne
-  modely zdarma. Model můžete kdykoli změnit tlačítkem 📋 Modely zdarma…
-  Hláška „This workspace requires at least one tag“ = na stránce dole v poli Tags vyberte/napište
-  štítek (např. prekladac), klikněte Add a pak Authorize. Ukáže-li prohlížeč potom „localhost odmítl
-  připojení“, zkopírujte adresu z jeho řádku (http://localhost:3000/?code=…) a v programu použijte
-  📋 Vložit adresu z prohlížeče… (nabídne se v hlášce).
-  „Porušení ZDR“ / „No endpoints found“ = účet OpenRouteru povoluje jen služby, které data neukládají;
-  modely zdarma to nesplňují → openrouter.ai → Settings → Privacy → u ZDR zvolte „Žádné modely“
-  (ne „Všechny modely“ ani „pouze ověřené ZDR“) a povolte modely zdarma, které mohou
-  vstupy ukládat nebo na nich trénovat (text knihy pak poskytovatel modelu může uchovat).
-  Ručně:
-  a) openrouter.ai → přihlásit → Keys → Create Key → klíč „sk-or-v1-…“ zkopírujte sem do API klíče.
-  b) openrouter.ai/models → vlevo filtr „Prompt pricing“ nastavte na FREE → vyberte model
-     (pro češtinu zkuste nejdřív DeepSeek, Gemma nebo Llama) → ikonou vedle názvu zkopírujte jeho ID.
-     Modely zdarma končí na „:free“ – jen ty fungují bez kreditu (mají denní limit požadavků).
-  c) ID vložte do pole Model, Adresu API nechte prázdnou (program ji podle klíče doplní sám).
-  Chyba 402 = vybraný model je placený a na účtu není kredit → použijte „:free“ model nebo dobijte.
-  DeepSeek má i vlastní API (platform.deepseek.com, adresa https://api.deepseek.com/v1) – placené,
-  ale velmi levné; přes OpenRouter ho máte s jedním klíčem i v bezplatné variantě, pokud je nabízena.
-4. Uložit → Otestovat.
+OPENROUTER – CO ZNAMENAJÍ CHYBY
+  Při přihlášení „This workspace requires at least one tag on new API keys“
+    → dole na stránce v poli Tags napište štítek (např. prekladac), Add, pak Authorize.
+  Prohlížeč po povolení ukáže „localhost odmítl připojení“
+    → zkopírujte adresu z řádku prohlížeče (http://localhost:3000/?code=…) a v hlášce programu
+      klikněte na 📋 Vložit adresu z prohlížeče… Kód platí jen pro poslední zahájené přihlášení.
+  „ZDR violation“ / „Provider ZDR not verified“ / „guardrail restrictions and data policy“ (HTTP 404)
+    → nastavení soukromí účtu (výše): u ZDR „Žádné modely“.
+  „No allowed providers are available for the selected model“ (HTTP 404)
+    → účet má seznam povolených poskytovatelů a model nabízí jiný. Zvolte model od povoleného
+      (hláška je vypíše, např. nvidia → Nemotron), nebo omezení zrušte v nastavení účtu:
+      https://openrouter.ai/settings/preferences (Allowed providers).
+  „Provider returned error“ (HTTP 404), např. od Nvidia
+    → poskytovatel model zrovna nemá spuštěný – chyba na jeho straně. Zkuste později, jiný model,
+      nebo Free Models Router.
+  „HTTP 402“ – model je placený a na účtu není kredit → model s „(free)“, nebo dobijte kredit.
+  „HTTP 429“ – denní nebo minutový limit modelů zdarma (bez dobitého kreditu jen desítky požadavků
+    denně, po dobití aspoň 10 USD řádově tisíc – modely zdarma kredit nečerpají). Program počká;
+    při denním limitu pokračujte zítra. Aktuální limity: https://openrouter.ai/docs/api-reference/limits
+  „HTTP 401 … Incorrect API key“ – klíč je neplatný nebo patří jiné službě než Adresa API.
+    Přihlaste se znovu tlačítkem 🔑 – klíč i adresa se vyplní samy.
+  Model nepřekládá (hudba, obrázky) – je určený k něčemu jinému (např. Lyria tvoří hudbu);
+    v nabídce 📋 Modely zdarma… jsou jen modely na text.
+  Odkazy: klíče https://openrouter.ai/settings/keys · modely zdarma https://openrouter.ai/models?max_price=0
+    · soukromí https://openrouter.ai/settings/privacy · využití https://openrouter.ai/activity
+
+OSTATNÍ SLUŽBY (ručně)
+  1. Zaregistrujte se a vytvořte API klíč:
+       DeepSeek https://platform.deepseek.com/api_keys · OpenAI https://platform.openai.com/api-keys
+       Mistral https://console.mistral.ai/api-keys · Groq https://console.groq.com/keys
+  2. Placené služby se dobíjejí kreditem předem – žádný měsíční paušál.
+  3. Vyplňte Adresu API, API klíč a přesný název modelu (z dokumentace služby). Adresa musí patřit
+     ke stejné službě jako klíč. Klíče OpenRouteru („sk-or-…“) a Groq („gsk_…“) program pozná a při
+     prázdné adrese použije správnou sám. Do pole Klíč dejte jen klíč – ne ukázku z webu
+     („export OPENAI_API_KEY=…“, „Bearer …“, „<OPENROUTER_API_KEY>“).
+  4. Uložit → ✔ Otestovat.
+  Chyby: 401 = špatný klíč nebo jiná služba než adresa · 402 / „insufficient balance“ = dobít kredit ·
+  404 = špatný název modelu · 429 = limit, program počká.
 
 Hodí se pro překlad i pro „Napsat knihu“. Kvalita češtiny se liší podle modelu – vyzkoušejte
 nejdřív krátký text nebo knihu o 3 kratších kapitolách.""",
@@ -299,7 +391,16 @@ Přirozené české hlasy Vlasta (žena) a Antonín (muž), slovenské Viktória
    do polí v Nastavení. Pozor: je to jiný klíč než u Translatoru (jiná služba).
 6. Uložit → Otestovat. Ve čtečce pak v kartě Čtení → Nahlas vyberte hlas „Vlasta“ nebo „Antonín“.
 
-Celá kniha mívá 300 000 – 600 000 znaků; nad měsíční limit F0 služba čtení odmítne (nic se neúčtuje).""",
+Celá kniha mívá 300 000 – 600 000 znaků; nad měsíční limit F0 služba čtení odmítne (nic se neúčtuje).
+
+KDYŽ TO NEJDE
+  „HTTP 401“ – klíč je od služby Translator místo Speech, nebo nesedí oblast (např. westeurope).
+  „HTTP 429“ – limit F0 (požadavky nebo znaky za měsíc); čtení se na chvíli zastaví.
+  Hlas nečte, i když test prošel – zkontrolujte internet; bez něj čte hlas v počítači (Jirka).
+ODKAZY
+  Portál: https://portal.azure.com
+  Ceník: https://azure.microsoft.com/pricing/details/cognitive-services/speech-services/
+  Ukázky hlasů: https://speech.microsoft.com/portal/voicegallery""",
     "webdav": """Synology / WebDAV – knihy a čtení v počítači i v telefonu přes vlastní NAS
 
 Místo Google Disku použijete svůj Synology NAS (nebo Nextcloud, ownCloud či jiný WebDAV server). Na serveru
@@ -339,6 +440,12 @@ Data neopustí váš NAS.
 - HTTP 403 – uživatel nemá právo zápisu do sdílené složky.
 - HTTP 404 / 409 – v adrese chybí nebo je špatně název sdílené složky.
 - „Server není dostupný“ – NAS je vypnutý, jiný port, nebo jste mimo domácí síť s místní adresou.
+- Chyba certifikátu u adresy https://192.168… – zaškrtněte „Důvěřovat vlastnímu certifikátu NAS“ (jen doma),
+  nebo použijte certifikát Let's Encrypt.
+
+Odkazy
+- Synology WebDAV Server: https://kb.synology.com/cs-cz/DSM/help/WebDAVServer/webdav_server
+- Synology DDNS: https://kb.synology.com/cs-cz/DSM/help/DSM/AdminCenter/connection_ddns
 """,
     "vlastni_hlas": """Vlastní hlas – čtení nahlas a audioknihy bez internetu, zdarma
 
@@ -383,6 +490,36 @@ Z vašich nahrávek se natrénuje hlas Piper (stejný typ jako Jirka, ale s vaš
 
 Kvalita: s 600+ kvalitními nahrávkami bývá vlastní hlas znatelně přirozenější než Jirka; dokonalost cloudových
 hlasů (Chirp 3 HD) ale offline hlas Piper nedosáhne. Nahrávejte jen svůj hlas, nebo hlas člověka, který s tím souhlasí.
+
+5. Trénink ručně v okně WSL (Debian / Ubuntu)
+   Skript stáhnete do domovské složky Linuxu:
+     curl -fL -o ~/trenovat_hlas.sh https://raw.githubusercontent.com/Micha741/Micha741/main/prekladac/assets/trenink/trenovat_hlas.sh
+   Trénink (složka se ZIPem ze studia, např. C:\\HlasTrenink → /mnt/c/HlasTrenink):
+     bash ~/trenovat_hlas.sh /mnt/c/HlasTrenink
+   Ukázka z průběhu ve druhém okně WSL (trénink běží dál):
+     bash ~/trenovat_hlas.sh /mnt/c/HlasTrenink --export
+   Hlas a ukazka.wav se uloží do podsložky hotovo. Další volby: --znovu (od Jirky), --zaloha, --davka 4.
+   Když trénink běží, nestahujte skript znovu pod stejným jménem – uložte ho pod jiným (např. ~/ukazka_hlas.sh).
+
+Časté potíže při tréninku
+- „Epoch 564: 57% … 69/120 … 1.51it/s“ – trénink běží: číslo epochy, kroky v epoše, rychlost. Opakování řádku
+  je jen ukazatel průběhu. Upozornění „…treespec.is_leaf()… instead“ nevadí.
+- „No such file or directory“ – skript je v domovské složce Linuxu: pište bash ~/trenovat_hlas.sh (s ~/).
+- Ctrl+C v okně WSL trénink ukončí (nekopíruje). Kopírovat: označit myší a Ctrl+Shift+C nebo pravé tlačítko.
+  Přerušený trénink pokračuje dalším spuštěním od poslední uložené epochy.
+- „CUDA out of memory“ – skript sám zmenší dávku až na 2. Pomůže zavřít programy, které používají grafiku
+  (hry, video v prohlížeči, Ollama), nebo --davka 2. Nahrávky delší než 25 s skript vynechá a vypíše.
+- „cuMemSetAccess … Failed to create GPU mapping“ – starý skript; stáhněte nový.
+- „Processed N utterance(s)“ je výrazně méně než nahraných vět – starý export ZIP se slitými větami (rovné
+  uvozovky); exportujte ZIP znovu v aktuální verzi Překladače.
+- „AttributeError … torch.jit“ nebo IndexError v Piperu – starý skript; nový sám použije Piper 1.8.0 a opraví ho.
+- Chybí ukazka.wav – skript vypíše důvod; hlas (.onnx) je hotový i bez ní a jde načíst do Překladače.
+
+Odkazy
+- Piper: https://github.com/OHF-Voice/piper1-gpl
+- WSL: https://learn.microsoft.com/windows/wsl/install
+- Ovladač NVIDIA: https://www.nvidia.com/Download/index.aspx
+- Google Colab: https://colab.research.google.com
 """,
     "gdrive": """Google Disk – knihy a čtení v počítači i v telefonu (zdarma)
 
@@ -434,9 +571,15 @@ Jak to funguje
 - „Google nezná ID klienta“ – klient musí být typu „TV a zařízení s omezeným vstupem“, ID a klíč bez mezer.
 - „Není zapnuté Google Drive API“ – krok 2, pak pár minut počkejte.
 - „Přihlášení vypršelo“ – aplikace není publikovaná (krok 3), přihlaste se znovu.
+- „Aplikace není ověřená“ – je to vaše vlastní aplikace: Rozšířené → Přejít na Překladač.
 - „Přístup zablokován … neprošla procesem ověření Googlem“ (Chyba 403: access_denied) – aplikace je ještě
   v režimu Testování: https://console.cloud.google.com/auth/audience → „Publikovat aplikaci“ → Potvrdit
   (nebo dole „Testovací uživatelé“ → Přidat uživatele → váš e-mail Google). Pak se přihlaste znovu.
+
+Odkazy
+- Konzole: https://console.cloud.google.com
+- Přihlášení kódem: https://www.google.com/device
+- Váš Google Disk: https://drive.google.com
 """,
     "google_tts": """Hlasy Google Cloud pro čtení nahlas a audioknihy (Chirp 3 HD a Wavenet)
 
@@ -455,5 +598,15 @@ Nový klíč:
 2. Povolte „Cloud Text-to-Speech API“ (odkaz výše).
 3. „API a služby“ → „Přihlašovací údaje“ → „Vytvořit přihlašovací údaje“ → „Klíč API“.
 4. Klíč vložte sem → Uložit → Otestovat. Ve čtečce vyberte hlas „Google Kore HD“ (nebo jiný HD),
-   v okně knihy → Kniha → Audiokniha zvolte Kore, Aoede, Charon nebo Puck (tlačítko ▶ Ukázka hlasu).""",
+   v okně knihy → Kniha → Audiokniha zvolte Kore, Aoede, Charon nebo Puck (tlačítko ▶ Ukázka hlasu).
+
+KDYŽ TO NEJDE
+  „HTTP 403 … Text-to-Speech API has not been used / is disabled“ – API není v projektu povolené (krok 1);
+    po povolení počkejte pár minut.
+  „HTTP 403 … API_KEY_SERVICE_BLOCKED“ – klíč má omezení bez „Cloud Text-to-Speech API“.
+  „HTTP 400 … voice“ – hlas pro tento jazyk není; vyberte jiný.
+ODKAZY
+  Povolit API: https://console.cloud.google.com/apis/library/texttospeech.googleapis.com
+  Ceník: https://cloud.google.com/text-to-speech/pricing
+  Hlasy: https://cloud.google.com/text-to-speech/docs/voices""",
 }
