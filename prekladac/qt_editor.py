@@ -141,6 +141,70 @@ class BookTextEdit(QtWidgets.QTextEdit):
         super().insertFromMimeData(source)
 
 
+def _frag_font(f: QtGui.QTextCharFormat) -> tuple[str, float]:
+    """Písmo úseku textu: (rodina, velikost v bodech); "" a 0 = výchozí písmo knihy."""
+    fams = f.fontFamilies() if f.hasProperty(QtGui.QTextFormat.FontFamilies) else None
+    fam = (fams[0] if fams else "") or (f.fontFamily() if f.hasProperty(QtGui.QTextFormat.FontFamily) else "")
+    size = f.fontPointSize() if f.hasProperty(QtGui.QTextFormat.FontPointSize) else 0.0
+    return fam, round(size, 1)
+
+
+def _body_fragments(doc: QtGui.QTextDocument, headings: bool = False):
+    """Úseky textu (QTextFragment) v odstavcích – bez nadpisů (headings=True: jen nadpisy)."""
+    b = doc.begin()
+    while b.isValid():
+        if (b.blockFormat().headingLevel() > 0) == headings:
+            it = b.begin()
+            while not it.atEnd():
+                fr = it.fragment()
+                if fr.isValid() and fr.text().strip() and not fr.charFormat().isImageFormat():
+                    yield fr
+                it += 1
+        b = b.next()
+
+
+def chapter_fonts(html: str) -> dict[tuple[str, float], int]:
+    """Kolik znaků textu kapitoly (bez nadpisů) je kterým písmem."""
+    doc = QtGui.QTextDocument()
+    doc.setHtml(html)
+    out: dict[tuple[str, float], int] = {}
+    for fr in _body_fragments(doc):
+        k = _frag_font(fr.charFormat())
+        out[k] = out.get(k, 0) + len(fr.text())
+    return out
+
+
+def font_label(font: tuple[str, float], default: tuple[str, float]) -> str:
+    fam, size = font[0] or default[0], font[1] or default[1]
+    return f"{fam} {size:g} b."
+
+
+def unify_fonts_html(html: str, ref: tuple[str, float]) -> str:
+    """Písmo a velikost textu kapitoly podle vzoru; tučné, kurzíva, podtržení, barvy i obrázky zůstanou.
+    Nadpisům se srovná jen rodina písma (velikost nadpisu zůstane)."""
+    doc = QtGui.QTextDocument()
+    doc.setHtml(html)
+    fam, size = ref
+    for heading in (False, True):
+        for fr in list(_body_fragments(doc, heading)):
+            f = QtGui.QTextCharFormat(fr.charFormat())
+            if fam:
+                f.setFontFamilies([fam])
+            else:
+                f.clearProperty(QtGui.QTextFormat.FontFamilies)
+                f.clearProperty(QtGui.QTextFormat.FontFamily)
+            if not heading:
+                if size:
+                    f.setFontPointSize(size)
+                else:
+                    f.clearProperty(QtGui.QTextFormat.FontPointSize)
+            c = QtGui.QTextCursor(doc)
+            c.setPosition(fr.position())
+            c.setPosition(fr.position() + fr.length(), QtGui.QTextCursor.KeepAnchor)
+            c.setCharFormat(f)
+    return doc.toHtml()
+
+
 def document_to_plain(doc: QtGui.QTextDocument) -> str:
     """Text dokumentu: odstavce oddělené prázdným řádkem (pro AI, statistiky a hledání v celé knize)."""
     blocks = []
@@ -1612,6 +1676,9 @@ class BookEditor(QtWidgets.QMainWindow):
         self.toc = QtWidgets.QCheckBox("Obsah s odkazy na kapitoly")
         self.toc.setChecked(bool(self.fmt.get("toc", True)))
         look.grid.addWidget(self.toc, 1, 0, 1, 2)
+        b_uf = self._tb(emoji_icon("🔤"), "Zkontrolovat písmo – všude stejné jako v 1. kapitole (rozdíly ukáže a "
+                        "jedním tlačítkem sjednotí; tučné a kurzíva zůstanou, vrátit jde ↩️)", self.check_fonts)
+        look.grid.addWidget(b_uf, 0, 2)
         for w_ in (self.book_font, self.book_size, self.toc):
             sig = getattr(w_, "currentFontChanged", None) or getattr(w_, "valueChanged", None) or w_.toggled
             sig.connect(self._changed)
@@ -2278,6 +2345,65 @@ class BookEditor(QtWidgets.QMainWindow):
             groups = [[i] for i in range(lo)] + [list(range(lo, hi + 1))] + [[i] for i in range(hi + 1, n)]
         total = self.regroup_chapters(groups, renumber.isChecked())
         self.statusBar().showMessage(tr("Hotovo: {} kapitol (vrátit jde tlačítkem ↩️).").format(total), 6000)
+
+    def font_report(self) -> tuple[tuple[str, float] | None, list[tuple[int, list[tuple[str, float]]]]]:
+        """Vzor písma (nejčastější v 1. kapitole) a kapitoly, kde je text jiným písmem: [(index, písma)]."""
+        self.store_current()
+        chs = self.project["chapters"]
+        fonts = [chapter_fonts(ch.get("html") or plain_to_html(ch.get("text", ""))) for ch in chs]
+        ref = max(fonts[0], key=fonts[0].get) if fonts and fonts[0] else None
+        if ref is None:
+            return None, []
+        bad = []
+        for i, f in enumerate(fonts):
+            other = sorted((k for k, n in f.items() if k != ref and n >= 3), key=lambda k: -f[k])
+            if other:
+                bad.append((i, other))
+        return ref, bad
+
+    def check_fonts(self):
+        """🔤 Písmo všude stejné jako v 1. kapitole: ukáže rozdíly a nabídne sjednocení."""
+        if not self.project["chapters"]:
+            return
+        if self.reading():
+            self.set_mode(False)
+        ref, bad = self.font_report()
+        default = (self.book_font.currentFont().family(), float(self.book_size.value()))
+        title = tr("Kontrola písma")
+        if ref is None:
+            QtWidgets.QMessageBox.information(self, title, tr("První kapitola je prázdná – není podle čeho srovnat."))
+            return
+        if not bad:
+            QtWidgets.QMessageBox.information(self, title, tr("Písmo je ve všech kapitolách stejné jako v 1. "
+                                                              "kapitole: {}.").format(font_label(ref, default)))
+            return
+        names = [c["title"] for c in self.outline["chapters"]]
+        lines = [f"{i + 1}. {names[i] if i < len(names) else ''} – " + ", ".join(font_label(k, default) for k in fs[:3])
+                 for i, fs in bad[:12]]
+        if len(bad) > 12:
+            lines.append(tr("… a další ({})").format(len(bad) - 12))
+        box = QtWidgets.QMessageBox(self)
+        box.setWindowTitle(title)
+        box.setIcon(QtWidgets.QMessageBox.Icon.Question)
+        box.setText(tr("Podle 1. kapitoly má být text písmem {}. Jiné písmo je v kapitolách:").format(
+            font_label(ref, default)))
+        box.setInformativeText("\n".join(lines) + "\n\n" + tr("Sjednotit? Tučné, kurzíva, barvy a nadpisy zůstanou "
+                                                               "(nadpisům se srovná jen druh písma)."))
+        ok = box.addButton(tr("Sjednotit podle 1. kapitoly"), QtWidgets.QMessageBox.AcceptRole)
+        box.addButton(tr("Zavřít"), QtWidgets.QMessageBox.RejectRole)
+        box.exec()
+        if box.clickedButton() is not ok:
+            return
+        self.push_history(tr("sjednocení písma"))
+        for i, _fs in bad:
+            ch = self.project["chapters"][i]
+            ch["html"] = unify_fonts_html(ch.get("html") or plain_to_html(ch.get("text", "")), ref)
+        cur, self.cur = self.cur, -1
+        self._select_no_flush(cur)
+        self.dirty = True
+        self._changed()
+        self.statusBar().showMessage(tr("Písmo sjednoceno v {} kapitolách (vrátit jde tlačítkem ↩️).").format(
+            len(bad)), 8000)
 
     def move_chapter(self, d: int):
         j = self.cur + d

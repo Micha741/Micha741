@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+- Okno knihy → **🔤 Zkontrolovat písmo** (u Výchozího písma knihy): program porovná písmo a velikost textu všech kapitol s 1. kapitolou, ukáže, kde se liší, a jedním tlačítkem je sjednotí. Tučné, kurzíva, barvy a obrázky zůstanou, nadpisům se srovná jen druh písma; vrátit jde tlačítkem ↩️.
+- **🧭 Souvislost a děj** má tlačítko **💾 Uložit do knihy**: rozpory, časová osa a mapa postav se uloží s knihou a při dalším otevření tam budou.
 
 **1.0.346 (26. 12. 2026)**
 - Kreslení přes Gemini (obálka, obrázky do knihy): když jeden kreslicí model vyčerpá **denní limit** zdarma, program sám zkusí jiný kreslicí model Gemini (každý má vlastní limit). Když dojdou všechny, poradí náhradu zdarma i pro slabší počítač a okno obálky nabídne rovnou přepnout na **Microsoft Copilot** (v prohlížeči) nebo **Stable Diffusion – jen procesor**.
