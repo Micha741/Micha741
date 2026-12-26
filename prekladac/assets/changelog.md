@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- ✨ Nastavení → Google Gemini: nové tlačítko **📋 Vybrat model…** – ukáže modely Gemini, které váš klíč smí používat (stabilní nejnovější nahoře; Pro, Flash, Flash-Lite s popisem, náhledy a Gemma níž; modely na obrázky a řeč vynechané). Vybraný model se nastaví a uloží. Návod Gemini popisuje rozdíly modelů a placené použití.
 
 **1.0.334 (26. 12. 2026)**
 - 📘 Návody ke všem službám aktualizované: každý má odkazy na stránky služby (klíče, ceník, limity) a část **Když to nejde** s vysvětlením častých chyb (401, 403, 429, vyčerpaný limit…). Návod OpenRouteru je přepsaný podle nového přihlášení (Free Models Router, nastavení soukromí ZDR, povolení poskytovatelé, štítky klíčů), návod Vlastní hlas má ruční trénink ve WSL a řešení potíží při tréninku.

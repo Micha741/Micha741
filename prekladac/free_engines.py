@@ -1019,6 +1019,36 @@ def gemini_text_models(key: str) -> list[str]:
     return sorted(out, key=lambda n: ("flash" not in n, "preview" in n or "exp" in n, "lite" in n, n))
 
 
+def gemini_model_choices(key: str, models: list[dict] | None = None) -> list[tuple[str, str]]:
+    """📋 Vybrat model… u Gemini: (id, popis) textových modelů, které klíč smí používat – nejnovější verze
+    nahoře, v ní Pro → Flash → Flash-Lite; náhledy (preview) až za stabilními, Gemma na konci. models = testy."""
+    if models is None:
+        models = (http_json("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",
+                            headers={"x-goog-api-key": key}, service="Gemini", retries=1) or {}).get("models") or []
+    skip = ("image", "tts", "audio", "live", "embedding", "imagen", "veo", "aqa", "learnlm", "robotics",
+            "computer-use", "lyria", "nano-banana")
+    out = []
+    for m in models:
+        mid = str(m.get("name", "")).split("/", 1)[-1]
+        if (not mid.startswith(("gemini", "gemma")) or any(x in mid for x in skip)
+                or "generateContent" not in (m.get("supportedGenerationMethods") or [])):
+            continue
+        v = re.search(r"-(\d+(?:\.\d+)?)", mid)
+        ver = float(v.group(1)) if v else 0.0
+        tier = 0 if "-pro" in mid else 2 if "lite" in mid else 1
+        preview = "preview" in mid or "exp" in mid
+        gemma = mid.startswith("gemma")
+        kind = ("Pro – nejlepší kvalita, pomalejší, bez fakturace často jen malý limit" if tier == 0 else
+                "Flash-Lite – nejrychlejší a nejlevnější" if tier == 2 else
+                "Flash – rychlý, dobrý překlad, bezplatná úroveň")
+        if gemma:
+            kind = "Gemma – otevřený model, zdarma, slabší než Gemini"
+        label = f"{m.get('displayName') or mid} – {kind}" + (" · náhled (preview)" if preview else "")
+        out.append(((gemma, preview, -ver, tier, mid), mid, label))
+    out.sort()
+    return [(mid, label) for _k, mid, label in out]
+
+
 class GeminiEngine(_LLMEngine):
     name = "Google Gemini"
     workers = 1  # bezplatná úroveň má nízký limit požadavků za minutu

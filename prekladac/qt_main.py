@@ -2104,6 +2104,16 @@ class SettingsPage(QtWidgets.QWidget):
             w.editingFinished.connect(apply)
             if key in inputs.URL_KEYS:
                 w.setToolTip("http:// nebo https:// se doplní samo (v domácí síti http, jinak https).")
+        if (name, key) == ("gemini", "model"):
+            b = QtWidgets.QPushButton("📋 Vybrat model…")
+            b.setToolTip("Modely Gemini, které váš klíč smí používat – vybraný se nastaví a uloží. Placené "
+                         "(Pro) fungují naplno jen se zapnutou fakturací v AI Studiu.")
+            b.clicked.connect(lambda _c=False, btn=b: self.gemini_pick_model(btn))
+            row = QtWidgets.QHBoxLayout()
+            row.addWidget(b)
+            row.addStretch(1)
+            g.addLayout(row, r, 1)
+            r += 1
         if (name, key) == ("ollama", "model"):
             b = QtWidgets.QPushButton("📥 Stáhnout model…")
             b.setToolTip("Doporučené modely (např. aya-expanse:8b) – stáhne je přímo do Ollamy, bez příkazového řádku")
@@ -2203,6 +2213,42 @@ class SettingsPage(QtWidgets.QWidget):
         else:
             QtWidgets.QMessageBox.information(self, "OpenRouter", "Přihlášeno ✓ – klíč je uložený (šifrovaně) "
                                               "a adresa API vyplněná. Model zůstal: " + f["model"].text())
+
+    def gemini_pick_model(self, btn=None, models: list | None = None):
+        """📋 Vybrat model… u Gemini: nabídka modelů pro zadaný klíč; vybraný se nastaví a uloží."""
+        from free_engines import gemini_model_choices
+
+        f = self.fields["gemini"]
+        if models is None:
+            key = f["api_key"].text().strip()
+            if not key:
+                QtWidgets.QMessageBox.information(self, "Gemini", "Nejdřív vložte API klíč (🌐 Získat klíč / web → "
+                                                  "aistudio.google.com → Get API key).")
+                return None
+            try:
+                models = gemini_model_choices(key)
+            except Exception as e:  # noqa: BLE001
+                QtWidgets.QMessageBox.warning(self, "Gemini", f"Seznam modelů se nepodařilo načíst: {e}")
+                return None
+        if not models:
+            QtWidgets.QMessageBox.information(self, "Gemini", "Google pro tento klíč nenabízí žádný textový model.")
+            return None
+        menu = QtWidgets.QMenu(self)
+        menu.setToolTipsVisible(True)
+        menu.addSection("Modely Gemini (nejnovější nahoře) – zdarma s limity bývají Flash a Flash-Lite")
+        cur = f["model"].text().strip()
+        for mid, text in models[:40]:
+            a = menu.addAction(("✓ " if mid == cur else "") + text)
+            a.setData(mid)
+            a.setToolTip(mid)
+        anchor = btn or f["model"]
+        act = self._exec_menu(menu, anchor.mapToGlobal(anchor.rect().bottomLeft()))
+        if act is None or not act.data():
+            return None
+        f["model"].setText(act.data())
+        self.collect()
+        self.win.save_cfg()
+        return act.data()
 
     def openrouter_pick_model(self, btn=None, models: list | None = None):
         """📋 Modely zdarma…: nabídka modelů zdarma z OpenRouteru; vybraný se nastaví a uloží."""
