@@ -465,3 +465,21 @@ def test_claude_prompt_without_ollama_extras():
     w = bw.BookWriter(PartsBackend(), "čeština", log=lambda m: None)
     proj = {"description": "x", "words": 900, "outline": OUTLINE, "chapters": []}
     assert "PŘIPOMENUTÍ" not in w._chapter_prompt(proj, 0) and "4–6 vět" in w._chapter_system(proj)
+
+
+class NoSummaryBackend(LengthBackend):
+    """Model zdarma (OpenRouter) vrátí jen text bez „summary“ – i při delší verzi kapitoly."""
+
+    def complete(self, system, user, schema, max_tokens, cache=False):
+        self.prompts.append(user)
+        if "Jsi redaktor" in system:
+            return {}  # ani shrnutí zvlášť nevrátí
+        n = 900 if "POZOR" in user else 100
+        return {"text": " ".join(f"slovo{i}" for i in range(n))}
+
+
+def test_chapter_without_summary_does_not_crash(tmp_path):
+    """Dřív „✗ 'summary'“: delší verze kapitoly bez shrnutí shodila psaní."""
+    proj = {"description": "x", "words": 1000, "outline": OUTLINE, "chapters": []}
+    bw.BookWriter(NoSummaryBackend(), "čeština", log=lambda *_: None).write(proj, tmp_path / "k.kniha.json")
+    assert len(proj["chapters"]) == 3 and all(c["summary"] for c in proj["chapters"])  # shrnutí z osnovy
