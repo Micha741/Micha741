@@ -251,10 +251,36 @@ class EngineBackend:
 
 
 class BookWriter:
-    def __init__(self, backend, language: str = "čeština", log: Callable[[str], None] = print):
+    def __init__(self, backend, language: str = "čeština", log: Callable[[str], None] = print,
+                 reviewer=None, review_mode: str = "fix"):
         self.backend = backend
         self.language = language
         self.log = log
+        self.reviewer = reviewer  # druhý model (redaktor): po každé kapitole ji zkontroluje / opraví
+        self.review_mode = review_mode
+
+    def _review(self, project: dict, idx: int) -> None:
+        """Redaktor (jiný model) zkontroluje právě napsanou kapitolu; chyba kontroly psaní nezastaví."""
+        if self.reviewer is None or project["chapters"][idx].get("pending"):
+            return
+        self.log(f"  🧑‍🏫 redaktor {self.reviewer.name} kontroluje kapitolu {idx + 1}…")
+        try:
+            res = apply_review(project, idx, review_chapter(self.reviewer, project, idx, self.review_mode,
+                                                            self.language), self.reviewer.name)
+        except Cancelled:
+            raise
+        except (BookError, ModelError) as e:
+            self.log(f"  ⚠ kontrola kapitoly {idx + 1} se nepovedla ({e}) – kapitola zůstává, jak ji napsal "
+                     f"{self.backend.name}.")
+            return
+        if "suggestions" in res:
+            self.log(f"  💡 redaktor navrhl {len(res['suggestions'])} oprav – přijmete je v okně knihy "
+                     "(🧑‍🏫 Návrhy redaktora)")
+            return
+        notes = res.get("notes") or []
+        what = "opravil" if res.get("text") else "našel"
+        self.log(f"  ✓ redaktor {what}: " + ("; ".join(notes[:3]) + (" …" if len(notes) > 3 else "")
+                                             if notes else "bez připomínek"))
 
     # ------------------------------------------------------------ odhad
     def estimate(self, chapters: int, words: int) -> str:
@@ -395,6 +421,7 @@ class BookWriter:
             project.pop("draft", None)
             project["chapters"].append(ch)
             if not ch.get("pending"):
+                self._review(project, idx)
                 self._update_facts(project, idx, engine)
             save_project(project_path, project)
             if not ch.get("pending"):
@@ -412,6 +439,7 @@ class BookWriter:
                 failed.append(idx + 1)
                 continue
             project.pop("draft", None)
+            self._review(project, idx)
             self._update_facts(project, idx, engine)
             save_project(project_path, project)
             self.log(f"  ✓ hotovo ({len(project['chapters'][idx]['text'].split()):,} slov)".replace(",", " "))
@@ -641,6 +669,194 @@ def rewrite_chapter(backend, project: dict, idx: int, mode: str, extra: str = ""
     if not new:
         raise BookError("Model vrátil prázdný text.")
     return {"text": new, "summary": (res.get("summary") or "").strip()}
+
+
+# ------------------------------------------------------------------ redaktor: kontrola jiným modelem
+REVIEW_MODES = {
+    "suggest": ("💡 Navrhnout opravy ke schválení", "text nemění – navrhne jednotlivé opravy, v okně knihy je uvidíte "
+                "barevně v textu a každou přijmete nebo odmítnete"),
+    "fix": ("✏ Opravit text sám", "opraví gramatiku, překlepy, opakování a rozpory; děj a délku zachová"),
+    "notes": ("📝 Jen připomínky", "text nemění, jen vypíše, co by šlo zlepšit"),
+}
+REVIEW_FIX_SCHEMA = {
+    "type": "object",
+    "properties": {"text": {"type": "string"}, "notes": {"type": "array", "items": {"type": "string"}}},
+    "required": ["text", "notes"], "additionalProperties": False}
+SUGGESTION_KINDS = {
+    "překlep": "🔤 překlep", "gramatika": "📐 gramatika", "opakování": "🔁 opakování", "souvislost": "🧵 souvislost",
+    "čas a data": "🕒 čas a data", "paradox": "⚠ paradox", "styl": "🖋 vhodnější výraz",
+}
+REVIEW_SUGGEST_SCHEMA = {
+    "type": "object",
+    "properties": {"suggestions": {"type": "array", "items": {
+        "type": "object",
+        "properties": {"kind": {"type": "string", "enum": list(SUGGESTION_KINDS)}, "quote": {"type": "string"},
+                       "replacement": {"type": "string"}, "reason": {"type": "string"}},
+        "required": ["kind", "quote", "replacement", "reason"], "additionalProperties": False}}},
+    "required": ["suggestions"], "additionalProperties": False}
+SUGGESTIONS_MAX = 40
+
+
+def _norm_ws(text: str) -> str:
+    return " ".join(str(text).split())
+
+
+def find_quote(text: str, quote: str) -> int:
+    """Pozice citace v textu (mezery se porovnávají volně), −1 = nenalezeno."""
+    q = _norm_ws(quote)
+    if not q:
+        return -1
+    i = text.find(quote)
+    if i >= 0:
+        return i
+    flat = _norm_ws(text)
+    return 0 if q in flat else -1
+
+
+REVIEW_NOTES_SCHEMA = {
+    "type": "object", "properties": {"notes": {"type": "array", "items": {"type": "string"}}},
+    "required": ["notes"], "additionalProperties": False}
+
+
+def review_chapter(backend, project: dict, idx: int, mode: str = "fix", language: str = "") -> dict:
+    """Druhý model jako redaktor: zkontroluje kapitolu podle osnovy, postav a předchozího děje.
+    fix → {text, notes} (opravený text), notes → {notes}. Projekt nemění (viz apply_review)."""
+    if mode not in REVIEW_MODES:
+        raise BookError(f"Neznámý způsob kontroly: {mode}")
+    ch = project["chapters"][idx]
+    text = (ch.get("text") or "").strip()
+    if not text:
+        raise BookError("Kapitola je prázdná.")
+    if mode == "fix" and ch.get("html"):
+        mode = "suggest"  # kapitola upravená v okně knihy (formátování, obrázky) se nepřepisuje – jen návrhy
+    language = language or project.get("language") or "čeština"
+    o = project.get("outline") or {}
+    plan = (o.get("chapters") or [])[idx] if idx < len(o.get("chapters") or []) else {}
+    ctx = [f"KNIHA: {o.get('title', '')}"]
+    if project.get("style"):
+        ctx.append(f"ŽÁNR A STYL: {project['style']}")
+    chars = "; ".join(f"{c.get('name', '')} – {c.get('description', '')}" for c in o.get("characters") or [])
+    if chars:
+        ctx.append(f"POSTAVY: {chars}")
+    if project.get("facts"):
+        ctx.append(f"POSTAVY A FAKTA Z DŘÍVĚJŠÍCH KAPITOL: {project['facts']}")
+    if idx > 0 and project["chapters"][idx - 1].get("summary"):
+        ctx.append(f"PŘEDCHOZÍ KAPITOLA: {project['chapters'][idx - 1].get('summary') or ''}")
+    ctx.append(f"KAPITOLA {idx + 1} PODLE OSNOVY: {plan.get('title', '')} — {plan.get('summary') or ''}")
+    system = (f"Jsi pečlivý a zkušený redaktor knih v jazyce: {language}. Kapitolu napsal jiný autor (model AI); "
+              "tvým úkolem je ji zkontrolovat.")
+    if mode == "fix":
+        task = ("Oprav kapitolu: gramatiku, pravopis, překlepy, opakování slov, nepřirozené a strojové obraty, "
+                "nelogičnosti a rozpory s osnovou, postavami a předchozím dějem. Děj, jména, styl autora a délku "
+                "zachovej – nic nezkracuj a nepřidávej nové scény. Text piš jako souvislou prózu v odstavcích "
+                "oddělených prázdným řádkem, bez nadpisu. Do notes napiš nejvýš 8 nejdůležitějších oprav "
+                "(každou jednou krátkou větou).")
+        schema, words = REVIEW_FIX_SCHEMA, len(text.split())
+        max_tokens = min(64000, int(words * TOKENS_PER_WORD * 3) + 8000)
+    elif mode == "suggest":
+        task = ("Text nepřepisuj ani nenavrhuj celý znovu. Najdi jednotlivá místa k opravě: překlepy, gramatiku, "
+                "opakování slov a vět, rozpory a nesouvislosti s osnovou, postavami a předchozím dějem (jména, "
+                "vzhled, kdo co ví), nesedící čas a data, paradoxy (postava je na dvou místech, mrtvý mluví…) a "
+                "nevhodné nebo strojové obraty, které jde nahradit vhodnějším výrazem. U každého návrhu: kind, "
+                "quote = PŘESNÁ kopie dotčeného úseku z textu (znak po znaku, co nejkratší – slovo, část věty nebo "
+                "věta, nejvýš 2 věty), replacement = čím ho nahradit (u rozporu bez jasné opravy může zůstat "
+                f"původní text), reason = krátké vysvětlení. Nejvýš {SUGGESTIONS_MAX} návrhů, nejdůležitější první; "
+                "když je kapitola v pořádku, vrať prázdný seznam. Styl autora neměň, jen to, co je opravdu lepší.")
+        schema, max_tokens = REVIEW_SUGGEST_SCHEMA, 12000
+    else:
+        task = ("Text nepřepisuj. Do notes vypiš nejvýš 10 konkrétních připomínek (chyby, rozpory s osnovou nebo "
+                "postavami, opakování, slabá místa, co zlepšit) – u každé krátce, kde v textu je. "
+                "Když je kapitola v pořádku, vrať prázdný seznam.")
+        schema, max_tokens = REVIEW_NOTES_SCHEMA, 4000
+    user = "\n".join(ctx) + f"\n\nÚKOL: {task}\n\nTEXT KAPITOLY:\n{text}"
+    res = backend.complete(system, user, schema, max_tokens=max_tokens)
+    if mode == "suggest":
+        out, seen = [], set()
+        for sg in res.get("suggestions") or []:
+            quote = str(sg.get("quote") or "").strip()
+            repl = str(sg.get("replacement") or "").strip()
+            key = (_norm_ws(quote), _norm_ws(repl))
+            if not quote or len(quote) > 400 or key in seen or find_quote(text, quote) < 0:
+                continue  # citace, která v textu není, by nešla ukázat ani použít
+            seen.add(key)
+            kind = sg.get("kind") if sg.get("kind") in SUGGESTION_KINDS else "styl"
+            out.append({"kind": kind, "quote": quote, "replacement": repl,
+                        "reason": _norm_ws(sg.get("reason") or ""), "status": "open"})
+        return {"suggestions": out[:SUGGESTIONS_MAX], "notes": []}
+    notes = [" ".join(str(n).split()) for n in (res.get("notes") or []) if str(n).strip()][:10]
+    if mode == "notes":
+        return {"notes": notes}
+    new = clean_model_text(res.get("text") or "")
+    if len(new.split()) < len(text.split()) * 0.8:
+        raise BookError(f"redaktor vrátil výrazně kratší text ({len(new.split())} z {len(text.split())} slov)")
+    return {"text": new, "notes": notes}
+
+
+def apply_review(project: dict, idx: int, res: dict, by: str) -> dict:
+    """Výsledek kontroly do kapitoly: opravený text (původní zůstane v „original“ – jde vrátit), připomínky."""
+    ch = project["chapters"][idx]
+    if res.get("text"):
+        ch.setdefault("original", ch.get("text") or "")
+        ch["text"] = res["text"]
+    mode = "fix" if res.get("text") else "suggest" if "suggestions" in res else "notes"
+    ch["review"] = {"by": by, "mode": mode, "notes": list(res.get("notes") or [])}
+    if mode == "suggest":
+        ch["review"]["suggestions"] = [dict(s, status=s.get("status", "open")) for s in res["suggestions"]]
+    return res
+
+
+def open_suggestions(project: dict) -> int:
+    """Počet návrhů redaktora, o kterých autor ještě nerozhodl."""
+    return sum(1 for ch in project.get("chapters") or [] for s in (ch.get("review") or {}).get("suggestions") or []
+               if s.get("status") == "open")
+
+
+def accept_suggestion(text: str, sg: dict) -> str:
+    """Prostý text kapitoly s přijatým návrhem (první výskyt citace)."""
+    i = text.find(sg["quote"])
+    if i < 0:
+        raise BookError("Citovaný text už v kapitole není (mezitím se změnil).")
+    return text[:i] + sg["replacement"] + text[i + len(sg["quote"]):]
+
+
+def undo_review(project: dict, idx: int) -> bool:
+    """Vrátí text kapitoly před opravou redaktorem."""
+    ch = project["chapters"][idx]
+    if "original" not in ch:
+        return False
+    ch["text"] = ch.pop("original")
+    ch.pop("review", None)
+    return True
+
+
+def review_book(reviewer, project: dict, project_path: Path | None, mode: str = "fix",
+                log: Callable[[str], None] = print, progress: Callable[[float], None] = lambda f: None,
+                cancel: threading.Event | None = None, again: bool = False) -> dict:
+    """Redaktor projde už napsané kapitoly (bez dřívější kontroly, s again=True všechny); po každé uloží."""
+    todo = [i for i, ch in enumerate(project["chapters"])
+            if (ch.get("text") or "").strip() and not ch.get("pending") and (again or not ch.get("review"))]
+    stats = {"fixed": 0, "notes": 0, "suggested": 0, "failed": 0, "chapters": len(todo)}
+    for n, idx in enumerate(todo):
+        if cancel is not None and cancel.is_set():
+            raise Cancelled()
+        log(f"🧑‍🏫 {reviewer.name} kontroluje kapitolu {idx + 1} ({n + 1}/{len(todo)})…")
+        try:
+            res = apply_review(project, idx, review_chapter(reviewer, project, idx, mode), reviewer.name)
+        except (BookError, ModelError) as e:
+            log(f"  ⚠ kapitola {idx + 1}: {e}")
+            stats["failed"] += 1
+            continue
+        if "suggestions" in res:
+            stats["suggested"] += len(res["suggestions"])
+            log(f"  💡 {len(res['suggestions'])} návrhů oprav")
+        else:
+            stats["fixed" if res.get("text") else "notes"] += 1
+        for note in res.get("notes") or []:
+            log(f"  • {note}")
+        if project_path is not None:
+            save_project(project_path, project)
+        progress((n + 1) / max(1, len(todo)))
+    return stats
 
 
 def make_backend(service: str, engines: dict, language: str, log, cancel, model: str = ""):

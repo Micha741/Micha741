@@ -864,6 +864,22 @@ class BookPage(QtWidgets.QWidget):
         for text, key in BOOK_SERVICES.items():
             self.service.addItem(text, key)
         self.service.setCurrentIndex(max(0, self.service.findData(cfg.get("book_service", "claude"))))
+        # redaktor: druhý model zkontroluje / opraví každou napsanou kapitolu
+        self.reviewer = QtWidgets.QComboBox()
+        self.reviewer.addItem("— bez kontroly —", "")
+        for text, key in BOOK_SERVICES.items():
+            self.reviewer.addItem(text.split(" (")[0], key)
+        self.reviewer.setCurrentIndex(max(0, self.reviewer.findData(cfg.get("book_reviewer", ""))))
+        self.reviewer.setToolTip("Jiný model (redaktor) po každé kapitole text zkontroluje – např. píše Claude "
+                                 "a opravuje Gemini. Model redaktora se bere z ⚙ Nastavení dané služby.")
+        self.review_mode = QtWidgets.QComboBox()
+        for key, (text, tip) in bw.REVIEW_MODES.items():
+            self.review_mode.addItem(text, key)
+            self.review_mode.setItemData(self.review_mode.count() - 1, tip, Qt.ToolTipRole)
+        self.review_mode.setCurrentIndex(max(0, self.review_mode.findData(cfg.get("book_review_mode", "suggest"))))
+        self.reviewer.currentIndexChanged.connect(self._reviewer_changed)
+        self.review_mode.currentIndexChanged.connect(self._reviewer_changed)
+        self.review_mode.setEnabled(bool(self.reviewer.currentData()))
         self.model = QtWidgets.QComboBox()
         for text, mid in MODELS.items():
             self.model.addItem(text, mid)
@@ -915,6 +931,8 @@ class BookPage(QtWidgets.QWidget):
                            "BigPrimary")
         self.b_stop = big("⏹️", "Zastavit", "Zastaví psaní (rozepsaná kniha zůstane uložená)")
         self.b_edit = big("✏️", "Upravit\nknihu", "Otevře okno knihy s úpravami ve stylu Wordu")
+        self.b_review = big("🧑‍🏫", "Zkontrolovat\nkapitoly", "Redaktor (jiný model z „Rozsah a služba“) projde "
+                                                         "už napsané kapitoly a opraví je nebo napíše připomínky")
         self.b_sequel = big("📚", "Další\ndíl", "Připraví zadání pro pokračování: původní zadání, děj, postavy a co se "
                                                "stalo v kapitolách. Zadání pak upravíte a navrhnete osnovu nového dílu.")
         self.b_load = big("📂", "Otevřít\nrozepsanou", "Pokračovat v rozepsané knize (*.kniha.json)")
@@ -962,10 +980,16 @@ class BookPage(QtWidgets.QWidget):
         dl.addWidget(pick)
         scope_tab = ribbon_row(
             group("Kniha", [("Jazyk knihy:", self.blang), ("Kapitol:", self.nchap), ("Slov na kapitolu:", self.nwords)]),
-            group("Umělá inteligence", [("Služba:", self.service), (self.model_label, self.model_stack)]))
+            group("Umělá inteligence", [("Služba:", self.service), (self.model_label, self.model_stack)]),
+            group("Redaktor – kontrola jiným modelem", [("Kontroluje:", self.reviewer), ("Co dělá:", self.review_mode)]))
+        self.b_kdp = big("📦", "Vydat na\nAmazon KDP…", "Tiskové PDF, obálka s hřbetem, popis a klíčová slova "
+                                                       "pro Amazon, rozbor recenzí podobných knih")
+        self.b_kdp.clicked.connect(self.open_kdp)
+        kdp_grp = RibbonGroup("Tištěná kniha")
+        kdp_grp.grid.addWidget(self.b_kdp, 0, 0)
         out_tab = ribbon_row(
             group("Uložit hotovou knihu do formátů", [("", fmt_w)]),
-            group("Výstupní složka", [("", dir_w)]))
+            group("Výstupní složka", [("", dir_w)]), kdp_grp)
         # karta Soubor (jako ve Wordu): nová, otevřít, uložit, uložit jako, naposledy otevřené
         self.b_new = big("📄", "Nová\nkniha", "Začít novou knihu (Ctrl+N)")
         self.b_save = big("💾", "Uložit", "Uložit knihu – popis, žánr, rozsah i osnovu (Ctrl+S)")
@@ -982,7 +1006,7 @@ class BookPage(QtWidgets.QWidget):
         file_tab = ribbon_row(filegrp, self.recent_grp)
         # karta Kniha: navrhnout osnovu, napsat, zastavit, upravit
         steps = RibbonGroup("Kniha")
-        for i, b in enumerate((self.b_outline, self.b_write, self.b_stop, self.b_edit, self.b_sequel)):
+        for i, b in enumerate((self.b_outline, self.b_write, self.b_stop, self.b_edit, self.b_review, self.b_sequel)):
             steps.grid.addWidget(b, 0, i)
         cur = RibbonGroup("Otevřená kniha")
         cur.grid.addWidget(self.path_info, 0, 0)
@@ -993,7 +1017,7 @@ class BookPage(QtWidgets.QWidget):
         ribbon.addTab(file_tab, "Soubor")
         self.book_tab_index = ribbon.addTab(book_tab, emoji_icon("📘"), "Kniha")
         ribbon.addTab(style_tab, "Žánr a styl")
-        ribbon.addTab(scope_tab, "Rozsah a služba")
+        self.scope_tab_index = ribbon.addTab(scope_tab, "Rozsah a služba")
         self.out_tab_index = ribbon.addTab(out_tab, emoji_icon("💾"), "Výstupní formáty")
         ribbon.setCurrentIndex(self.book_tab_index)
         self.ribbon = ribbon
@@ -1099,6 +1123,7 @@ class BookPage(QtWidgets.QWidget):
         self.b_stop.clicked.connect(self.stop_now)
         self.b_edit.clicked.connect(self.open_editor)
         self.b_sequel.clicked.connect(self.start_sequel)
+        self.b_review.clicked.connect(self.do_review)
         self.b_load.clicked.connect(self.do_load)
         self.b_new.clicked.connect(self.new_book)
         self.b_save.clicked.connect(lambda: self.save_book(False))
@@ -1146,7 +1171,109 @@ class BookPage(QtWidgets.QWidget):
         else:
             eng = core.make_engine(svc, language, cfg["engines"].get(svc, {}), "")
             backend = bw.EngineBackend(eng, self.cancel)
-        return bw.BookWriter(backend, language, self.logv.log)
+        return bw.BookWriter(backend, language, self.logv.log, reviewer=self.reviewer_backend(language),
+                             review_mode=self.review_mode.currentData())
+
+    def reviewer_backend(self, language: str):
+        """Redaktor: druhý model (služba z „Kontroluje“, model z Nastavení dané služby), nebo None."""
+        rsvc = self.reviewer.currentData()
+        if not rsvc:
+            return None
+        try:
+            return bw.make_backend(rsvc, self.win.cfg["engines"], language, self.logv.log, self.cancel)
+        except Exception as e:  # noqa: BLE001 – chybí klíč apod.
+            raise EngineError(f"Redaktor ({self.reviewer.currentText()}): {e}") from e
+
+    def _reviewer_changed(self, *_):
+        self.review_mode.setEnabled(bool(self.reviewer.currentData()))
+        self.win.cfg["book_reviewer"] = self.reviewer.currentData()
+        self.win.cfg["book_review_mode"] = self.review_mode.currentData()
+        self.win.save_cfg()
+
+    def review_note(self, wr) -> str:
+        if wr.reviewer is None:
+            return ""
+        what = {"fix": "opraví text", "suggest": "navrhne opravy (přijmete je v okně knihy)"}.get(
+            wr.review_mode, "napíše připomínky")
+        return (f"Redaktor {wr.reviewer.name} každou kapitolu zkontroluje a {what} – u placených služeb to "
+                "znamená zhruba stejný počet tokenů navíc u redaktora.\n\n")
+
+    def do_review(self):
+        """🧑‍🏫 Zkontrolovat kapitoly: redaktor projde napsané kapitoly (opraví je nebo napíše připomínky)."""
+        proj, path = self.project, self.path
+        if not proj or not proj.get("chapters") or not path:
+            return
+        if self.path and self.open_editor_for(self.path):
+            QtWidgets.QMessageBox.warning(self, "Zkontrolovat kapitoly", "Kniha je otevřená v editoru. Nejdřív "
+                                          "editor uložte a zavřete – jinak by se úpravy navzájem přepsaly.")
+            return
+        if not self.reviewer.currentData():
+            QtWidgets.QMessageBox.information(
+                self, "Zkontrolovat kapitoly", "Vyberte redaktora na kartě „Rozsah a služba“ → „Redaktor – kontrola "
+                                               "jiným modelem“ (např. píše Claude, kontroluje Gemini).")
+            self.ribbon.setCurrentIndex(self.scope_tab_index)
+            return
+        language = proj.get("language") or self.blang.currentText().strip() or "čeština"
+        try:
+            reviewer = self.reviewer_backend(language)
+        except Exception as e:  # noqa: BLE001
+            QtWidgets.QMessageBox.critical(self, "Zkontrolovat kapitoly", str(e))
+            return
+        mode = self.review_mode.currentData()
+        done_before = sum(1 for ch in proj["chapters"] if ch.get("review"))
+        again = False
+        box = QtWidgets.QMessageBox(self)
+        box.setWindowTitle("Zkontrolovat kapitoly")
+        box.setIcon(QtWidgets.QMessageBox.Icon.Question)
+        what = {"fix": "opraví text (původní verze zůstane uložená)",
+                "suggest": "navrhne jednotlivé opravy – text se nezmění, v okně knihy (🧑‍🏫 Návrhy redaktora) "
+                           "je uvidíte barevně a každou přijmete nebo odmítnete"}.get(mode, "napíše připomínky")
+        box.setText(f"Redaktor {reviewer.name} projde napsané kapitoly a {what}.")
+        go = box.addButton("Zkontrolovat" + (" zbývající" if done_before else ""), QtWidgets.QMessageBox.AcceptRole)
+        all_b = box.addButton("Znovu všechny", QtWidgets.QMessageBox.ActionRole) if done_before else None
+        box.addButton("Zrušit", QtWidgets.QMessageBox.RejectRole)
+        if done_before:
+            box.setInformativeText(f"Už zkontrolováno: {done_before} z {len(proj['chapters'])} kapitol.")
+        box.exec()
+        if box.clickedButton() is all_b and all_b is not None:
+            again = True
+        elif box.clickedButton() is not go:
+            return
+        formats = [f for f, c in self.fmts.items() if c.isChecked()] or ["docx"]
+        ebook_convert = self.win.cfg["paths"].get("ebook_convert") or None
+        self.cancel.clear()
+        self.set_busy(True)
+        self.bar.setValue(0)
+
+        def job():
+            try:
+                stats = bw.review_book(reviewer, proj, path, mode, self.logv.log,
+                                       lambda f: bridge().later(lambda: self.bar.setValue(int(f * 1000))),
+                                       self.cancel, again)
+            except Cancelled:
+                return "stopped", []
+            files = bw.export(proj, path.parent, formats, self.logv.log, ebook_convert) \
+                if stats["fixed"] and len(proj["chapters"]) == len(proj["outline"]["chapters"]) else []
+            return stats, files
+
+        def done(res, err):
+            self.set_busy(False)
+            self.logv.log(reviewer.cost_summary())
+            if err:
+                self.logv.log(f"✗ {err}")
+                return
+            stats, files = res
+            if stats == "stopped":
+                self.logv.log("Zastaveno. Zkontrolované kapitoly jsou uložené.")
+                return
+            self.logv.log(f"✓ Redaktor hotov: opraveno {stats['fixed']}, s připomínkami {stats['notes']}"
+                          + (f", nepovedlo se {stats['failed']}" if stats["failed"] else "") + " kapitol"
+                          + (f"; {stats['suggested']} návrhů oprav – otevřete knihu (✏ Upravit knihu → "
+                             "🧑‍🏫 Návrhy redaktora) a rozhodněte o nich." if stats["suggested"] else "."))
+            for f in files:
+                self.logv.log(f"✓ Uloženo: {f}")
+
+        run_bg(job, done)
 
     def _outline_menu(self, menu: QtWidgets.QMenu, cursor: QtGui.QTextCursor):
         """Pravé tlačítko na řádku kapitoly v osnově: délka jen této kapitoly."""
@@ -1185,6 +1312,16 @@ class BookPage(QtWidgets.QWidget):
             self.win.save_cfg()
 
     INFO_SECONDS = 5
+
+    def open_kdp(self):
+        """📦 Vydat na Amazon KDP… – okno s tiskovým PDF, obálkou, popisem a rozborem recenzí."""
+        if not self.project or not (self.project.get("outline") or {}).get("chapters"):
+            QtWidgets.QMessageBox.information(self, "Vydat na Amazon KDP",
+                                              "Nejdřív otevřete nebo napište knihu (karta Soubor nebo Kniha).")
+            return
+        from qt_kdp import KdpDialog
+
+        KdpDialog(self).exec()
 
     def flash_info(self, *_):
         """Ukáže informační řádek (služba, odhad rozsahu a ceny) a za INFO_SECONDS ho zase skryje."""
@@ -1287,6 +1424,7 @@ class BookPage(QtWidgets.QWidget):
         for b in (self.b_new, self.b_save, self.b_saveas):
             b.setEnabled(not self.busy)
         self.b_edit.setEnabled(not self.busy and has_text)
+        self.b_review.setEnabled(not self.busy and has_text)
         self.b_sequel.setEnabled(not self.busy and bool(self.project and (self.project.get("outline") or {}).get("title")))
 
     def set_busy(self, on: bool):
@@ -1444,6 +1582,7 @@ class BookPage(QtWidgets.QWidget):
         self.win.save_cfg()
         if QtWidgets.QMessageBox.question(
                 self, "Napsat knihu", f"Napsat {bw.chapters_left(proj)} kapitol?\n\n{estimate}\n\n"
+                                      f"{self.review_note(wr)}"
                                       f"Rozepsaná kniha se průběžně ukládá do:\n{path}") != QtWidgets.QMessageBox.Yes:
             return
         self.cancel.clear()
@@ -1461,6 +1600,8 @@ class BookPage(QtWidgets.QWidget):
         def done(files, err):
             self.set_busy(False)
             self.logv.log(wr.backend.cost_summary())
+            if wr.reviewer is not None:
+                self.logv.log("Redaktor – " + wr.reviewer.cost_summary())
             if err:
                 self.logv.log(f"✗ {err}")
                 return

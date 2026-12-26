@@ -218,6 +218,33 @@ def test_gemini_image_overloaded_tries_other_model(monkeypatch):
     assert data and cfg["gemini_image_model"] == "gemini-9-pro-image" and "přetížené" in logs[0]
 
 
+def test_gemini_image_daily_limit_tries_other_models_then_advises(monkeypatch):
+    """Denní limit jednoho kreslicího modelu → jiný model Gemini (má vlastní limit); když dojdou všechny,
+    chyba s radou na Copilot a Stable Diffusion (daily=True – okno obálky nabídne přepnutí)."""
+    import free_engines
+
+    exhausted = {"gemini-9-flash-preview-image", "gemini-9-flash-image"}
+
+    def fake(url, **kw):
+        if url.endswith("/models?pageSize=1000"):
+            return {"models": [{"name": f"models/{n}", "supportedGenerationMethods": ["generateContent"]}
+                               for n in ("gemini-9-flash-image", "gemini-9-pro-image", "gemini-9-flash-preview-image")]}
+        if any(f"/{m}:" in url for m in exhausted):
+            raise free_engines.RateLimited("Gemini: vyčerpaný denní limit bezplatných požadavků", daily=True)
+        return {"candidates": [{"content": {"parts": [{"inlineData": {
+            "mimeType": "image/png", "data": base64.b64encode(png()).decode()}}]}}]}
+
+    monkeypatch.setattr(free_engines, "http_json", fake)
+    logs = []
+    cfg = {"engines": {"gemini": {"api_key": "k"}}, "gemini_image_model": "gemini-9-flash-preview-image"}
+    data, _ext = iai.draw("kočka", "gemini", cfg, log=logs.append)
+    assert data and cfg["gemini_image_model"] == "gemini-9-pro-image" and "denní limit" in logs[0]
+    exhausted.add("gemini-9-pro-image")
+    with pytest.raises(iai.ImageError) as e:
+        iai.draw("kočka", "gemini", cfg, log=logs.append)
+    assert e.value.daily and "Microsoft Copilot" in str(e.value) and "Stable Diffusion" in str(e.value)
+
+
 def test_sd_generate_long_output_does_not_hang(tmp_path, monkeypatch):
     """sd-cli vypisuje při načítání modelu hodně textu – program ho musí číst průběžně, jinak se kreslení zasekne
     (plná roura: sd-cli čeká na zápis, 0 % procesoru). Falešný sd-cli je Python – běží i ve Windows."""

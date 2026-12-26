@@ -4465,3 +4465,201 @@ def test_book_info_bar_hides_and_returns_on_edit(qapp):
     b.svc_status.setText("⚠ chybí klíč – otevřete ⚙ Nastavení")
     b._hide_info()
     assert not b.info.isHidden()
+
+
+def test_kdp_dialog_print_cover_listing_reviews(qapp, tmp_path, monkeypatch):
+    """📦 Vydat na Amazon KDP: tiskové PDF → počet stran → obálka; AI popis a rozbor recenzí se uloží ke knize."""
+    import book_writer as bw
+    import qt_kdp
+    import qt_main
+    from PySide6 import QtWidgets
+
+    w = qt_main.MainWindow()
+    b = w.book
+    monkeypatch.setattr(QtWidgets.QMessageBox, "information", lambda *a, **k: None)
+    b.open_kdp()  # bez knihy jen upozornění
+    para = "<p>" + "Slunce zapadalo nad lesem a Jirka šel pomalu domů. " * 12 + "</p>"
+    proj = {"outline": {"title": "Hlad a tma", "synopsis": "Jirka hledá cestu.",
+                        "chapters": [{"title": f"K{i}", "summary": "s"} for i in range(8)]},
+            "author": "Michal", "language": "čeština",
+            "chapters": [{"title": f"K{i}", "text": "", "html": para * 25} for i in range(8)]}
+    path = tmp_path / "kniha.kniha.json"
+    bw.save_project(path, proj)
+    b.project, b.path = proj, path
+    b.bdir.setText(str(tmp_path))
+    d = qt_kdp.KdpDialog(b)
+    assert "Nejdřív uložte tiskové PDF" in d.cover_size.text()
+    names = iter([str(tmp_path / "tisk"), str(tmp_path / "obalka.pdf")])
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *a, **k: (next(names), ""))
+    f = d.save_interior()
+    assert f.endswith("tisk.pdf") and d.pages > 24 and "stran" in d.print_info.text()
+    assert "hřbet" in d.cover_size.text()
+    assert d.save_cover().endswith("obalka.pdf") and "Uloženo" in d.cover_info.text()
+    saved = bw.load_project(path)["kdp"]
+    assert saved["pages"] == d.pages and saved["trim"] == "6x9"
+
+    class FakeWriter:
+        class backend:  # noqa: N801
+            @staticmethod
+            def complete(system, user, schema, max_tokens, cache=False):
+                if "praised" in schema["properties"]:
+                    return {"praised": ["napětí"], "missing": ["mapa"], "complaints": [], "suggestions": ["mapa lesa"]}
+                return {"subtitle": "Noc v lese", "description": "<p>Háček.</p>",
+                        "keywords": [f"slovo {i}" for i in range(7)], "categories": ["Kniha › Beletrie"]}
+
+    def qt_wait(cond, secs=10):
+        import time
+        end = time.time() + secs
+        while not cond() and time.time() < end:
+            qapp.processEvents()
+            time.sleep(0.02)
+        assert cond()
+
+    monkeypatch.setattr(b, "writer", lambda: FakeWriter())
+    d.make_listing()
+    qt_wait(lambda: d.subtitle.text() == "Noc v lese")
+    assert d.kws[6].text() == "slovo 6" and "Háček." in d.back.toPlainText()
+    assert bw.load_project(path)["kdp"]["keywords"][0] == "slovo 0"
+    d.reviews.setPlainText("Kniha byla napínavá, ale chyběla mi mapa lesa a postavy byly ploché. " * 3)
+    d.analyze()
+    qt_wait(lambda: "Čtenářům chybělo" in d.review_out.toPlainText())
+    d.suggestions_to_desc()
+    assert "mapa lesa" in b.desc.toPlainText()
+
+
+def test_book_reviewer_second_model(qapp, tmp_path, monkeypatch):
+    """Redaktor: na kartě Rozsah a služba se vybere druhý model; 🧑‍🏫 Zkontrolovat kapitoly opraví napsané kapitoly."""
+    import time
+
+    import book_writer as bw
+    import qt_main
+    from PySide6 import QtWidgets
+
+    w = qt_main.MainWindow()
+    b = w.book
+    w.cfg["engines"].setdefault("claude", {})["api_key"] = "sk-test"
+    assert b.writer().reviewer is None and not b.review_mode.isEnabled()
+    infos = []
+    monkeypatch.setattr(QtWidgets.QMessageBox, "information", lambda *a, **k: infos.append(a[2]))
+    proj = {"language": "čeština", "outline": {"title": "T", "chapters": [{"title": "A", "summary": "a"}]},
+            "chapters": [{"text": "Odstavec chyba.", "summary": "a"}]}
+    path = tmp_path / ("t" + bw.PROJECT_SUFFIX)
+    bw.save_project(path, proj)
+    b.project, b.path = proj, path
+    b.update_buttons()
+    assert b.b_review.isEnabled()
+    b.do_review()  # bez redaktora → upozornění a přepnutí na kartu Rozsah a služba
+    assert infos and b.ribbon.currentIndex() == b.scope_tab_index
+
+    class Rev:
+        name = "Gemini"
+
+        def complete(self, system, user, schema, max_tokens, cache=False):
+            return {"text": "Odstavec oprava.", "notes": ["chyba → oprava"]}
+
+        def cost_summary(self):
+            return "Gemini: hotovo"
+
+    assert b.review_mode.currentData() == "suggest"  # výchozí: jen návrhy, rozhoduje autor
+    b.reviewer.setCurrentIndex(b.reviewer.findData("gemini"))
+    assert b.review_mode.isEnabled() and w.cfg["book_reviewer"] == "gemini"
+    b.review_mode.setCurrentIndex(b.review_mode.findData("fix"))
+    monkeypatch.setattr(b, "reviewer_backend", lambda lang: Rev())
+    assert isinstance(b.writer().reviewer, Rev)
+    monkeypatch.setattr(QtWidgets.QMessageBox, "exec", lambda self: 0)
+    monkeypatch.setattr(QtWidgets.QMessageBox, "clickedButton", lambda self: next(
+        x for x in self.buttons() if self.buttonRole(x) == QtWidgets.QMessageBox.AcceptRole))
+    monkeypatch.setattr(bw, "export", lambda *a, **k: [])
+    b.do_review()
+    end = time.time() + 10
+    while b.busy and time.time() < end:
+        qapp.processEvents()
+        time.sleep(0.02)
+    saved = bw.load_project(path)["chapters"][0]
+    assert saved["text"] == "Odstavec oprava." and saved["original"] == "Odstavec chyba."
+    assert saved["review"]["notes"] == ["chyba → oprava"]
+
+
+def test_review_suggestions_in_editor(qapp, tmp_path, monkeypatch):
+    """🧑‍🏫 Návrhy redaktora: návrhy podtržené v textu (vrstva, text se nemění), přijmout / odmítnout, Ctrl+Z."""
+    from qt_editor import BookEditor
+    from qt_review import ReviewDialog
+
+    class Rev:
+        name = "Gemini"
+
+        def complete(self, system, user, schema, max_tokens, cache=False):
+            assert schema is bw.REVIEW_SUGGEST_SCHEMA
+            return {"suggestions": [
+                {"kind": "překlep", "quote": "pes štěkal", "replacement": "pes štěkal", "reason": "x"},
+                {"kind": "překlep", "quote": "kočka mňoukal", "replacement": "kočka mňoukala", "reason": "rod"},
+                {"kind": "opakování", "quote": "velmi velmi", "replacement": "velmi", "reason": "dvakrát"},
+                {"kind": "paradox", "quote": "Jan spal", "replacement": "Jan bděl", "reason": "v kap. 1 odjel"}]}
+
+        def cost_summary(self):
+            return ""
+
+    monkeypatch.setattr(bw, "make_backend", lambda *a, **k: Rev())
+    proj = {"language": "čeština", "outline": {"title": "T", "chapters": [{"title": "A", "summary": "a"}]},
+            "chapters": [{"text": "Ráno pes štěkal a kočka mňoukal.\n\nBylo to velmi velmi divné. Jan spal.",
+                          "summary": "a"}]}
+    p = tmp_path / "r.kniha.json"
+    bw.save_project(p, proj)
+    ed = BookEditor(proj, p, None, text_assist={}, save_options=lambda: None, app_cfg={"engines": {}})
+    ed.show()
+    dlg = ReviewDialog(ed)
+    dlg.show()
+    assert dlg.list.count() == 0 and "žádné návrhy" in dlg.status.text()
+    dlg.run(False)
+    for _ in range(300):
+        qapp.processEvents()
+        if not dlg.busy:
+            break
+        QtCore.QThread.msleep(10)
+    qapp.processEvents()
+    assert dlg.list.count() == 4 and "4 návrhů čeká" in dlg.status.text()
+    assert len(ed.text.extraSelections()) == 4                                   # vrstva nad textem
+    assert "mňoukal." in ed.text.toPlainText()                                    # text se sám nezměnil
+    dlg.list.setCurrentRow(1)
+    assert ed.text.textCursor().position() == ed.text.toPlainText().index("kočka")
+    assert dlg.accept_current()
+    assert "kočka mňoukala." in ed.text.toPlainText() and ed.dirty
+    assert ed.project["chapters"][0]["review"]["suggestions"][1]["status"] == "accepted"
+    assert len(ed.text.extraSelections()) == 3
+    ed.text.undo()                                                                 # Ctrl+Z vrátí přijatou opravu
+    assert "kočka mňoukal." in ed.text.toPlainText()
+    dlg.list.setCurrentRow(3)
+    dlg.reject_current()
+    assert ed.project["chapters"][0]["review"]["suggestions"][3]["status"] == "rejected"
+    dlg.accept_all()
+    assert "velmi divné" in ed.text.toPlainText() and "velmi velmi" not in ed.text.toPlainText()
+    assert "Jan spal" in ed.text.toPlainText() and bw.open_suggestions(ed.project) == 0
+    dlg.close()
+    assert ed.text.extraSelections() == []
+    ed.dirty = False
+    ed.close()
+
+
+def test_cover_daily_limit_offers_copilot(qapp, monkeypatch):
+    """Obálka: Gemini vyčerpal denní limit → okno nabídne Microsoft Copilot nebo Stable Diffusion (procesor)."""
+    import image_ai as iai
+    import qt_cover
+
+    cfg = {"engines": {"gemini": {"api_key": "k"}}, "cover_engine": "gemini"}
+    dlg = qt_cover.CoverAIDialog({"outline": {"title": "T", "chapters": []}}, cfg)
+    dlg.engine.setCurrentIndex(dlg.engine.findData("gemini"))
+    monkeypatch.setattr(qt_cover, "confirm_downloads", lambda *a: True)
+    monkeypatch.setattr(iai, "draw_cover", lambda *a, **k: (_ for _ in ()).throw(
+        iai.ImageError("Gemini: vyčerpaný denní limit\n\n" + iai.DAILY_ADVICE, daily=True)))
+    monkeypatch.setattr(QtWidgets.QMessageBox, "exec", lambda self: 0)
+    monkeypatch.setattr(QtWidgets.QMessageBox, "clickedButton", lambda self: next(
+        x for x in self.buttons() if self.buttonRole(x) == QtWidgets.QMessageBox.AcceptRole))
+    dlg.prompt.setPlainText("hrad v mlze")
+    dlg.draw()
+    for _ in range(300):
+        qapp.processEvents()
+        if not dlg.busy:
+            break
+        QtCore.QThread.msleep(10)
+    qapp.processEvents()
+    assert dlg.engine.currentData() == qt_cover.COPILOT and "Copilot" in dlg.log.toPlainText()

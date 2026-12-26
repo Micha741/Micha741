@@ -73,6 +73,17 @@
 # Historie verzí
 
 **Nová verze**
+- Kreslení přes Gemini (obálka, obrázky do knihy): když jeden kreslicí model vyčerpá **denní limit** zdarma, program sám zkusí jiný kreslicí model Gemini (každý má vlastní limit). Když dojdou všechny, poradí náhradu zdarma i pro slabší počítač a okno obálky nabídne rovnou přepnout na **Microsoft Copilot** (v prohlížeči) nebo **Stable Diffusion – jen procesor**.
+- **🧑‍🏫 Návrhy redaktora ke schválení** – redaktor (jiný model) už nemusí kapitolu přepisovat: v novém výchozím režimu **💡 Navrhnout opravy ke schválení** jen najde jednotlivá místa (překlepy, gramatika, opakování, souvislosti s osnovou a postavami, čas a data, paradoxy, vhodnější výraz) a navrhne opravu s vysvětlením. Text se sám nezmění: v okně knihy (Kniha → **🧑‍🏫 Návrhy redaktora…**) jsou návrhy v textu oranžově podtržené ve vrstvě nad textem, vybraný červeně; každý **✓ přijmete** (Ctrl+Z vrátí) nebo **✗ odmítnete**, případně „Přijmout vše v kapitole“. Kontrolu jde spustit i přímo tam – pro kapitolu nebo celou knihu, s volbou modelu. Návrhy, které citují text, jenž v kapitole není, se zahodí. Rozhodnutí se ukládají s knihou; při otevření knihy program připomene, kolik návrhů čeká.
+- **🧑‍🏫 Redaktor – kontrola jiným modelem** (Napsat knihu → Rozsah a služba): jeden model píše, druhý kontroluje – např. píše Claude nebo Nvidia přes OpenRouter a opravuje Gemini. Redaktor po každé napsané kapitole buď **✏ opraví text** (gramatika, překlepy, opakování, strojové obraty, rozpory s osnovou, postavami a předchozím dějem; děj a délku zachová), nebo **📝 jen napíše připomínky** do záznamu. Původní text kapitoly zůstává uložený a jde vrátit. Když redaktor text výrazně zkrátí nebo selže, kapitola zůstane, jak byla, a psaní pokračuje. Nové tlačítko **🧑‍🏫 Zkontrolovat kapitoly** (karta Kniha) projde i už napsanou knihu (jen dosud nezkontrolované kapitoly, nebo znovu všechny) a znovu uloží výstupní formáty. Kapitoly upravené v okně knihy (s formátováním a obrázky) redaktor nepřepisuje, jen k nim napíše připomínky.
+- **📦 Vydat na Amazon KDP…** (Napsat knihu → karta Výstupní formáty) – okno se čtyřmi kroky pro tištěnou knihu na Amazonu:
+  1. **Tiskové PDF** vnitřku: formáty KDP (6 × 9″, 5,5 × 8,5″, 5 × 8″, A5, 7 × 10″…), zrcadlové okraje – u hřbetu širší podle počtu stran (tabulka KDP), čísla stran, titulní strana a tiráž (© rok, autor, ISBN), kapitoly od nové stránky, vložená písma; upozorní na méně než 24 stran.
+  2. **Obálka s hřbetem** v jednom PDF: zadní strana s anotací + hřbet + přední strana s obrázkem obálky, spadávka 0,32 cm, šířka hřbetu z počtu stran a papíru (bílý, krémový, barevný), text na hřbetu od 80 stran, volné místo pro čárový kód.
+  3. **Popis pro Amazon**: AI z osnovy navrhne podtitul, popis (jen značky, které KDP dovolí, max. 4000 znaků), 7 klíčových slov (do 50 znaků, bez zakázaných slov jako „bestseller“ či „zdarma“) a 3 kategorie; kontrola délek a kopírování do schránky.
+  4. **Rozbor recenzí** podobných knih: vložíte recenze z Amazonu, AI shrne, co čtenáři chválí, co jim chybělo a co je zlobilo, a navrhne, co přidat do vaší knihy; návrhy jdou připsat do Popisu knihy.
+  Vše se ukládá ke knize. AI dostává jen osnovu a shrnutí, ne celý text knihy.
+
+**1.0.342 (26. 12. 2026)**
 - Napsat knihu: informační řádek pod pásem karet (služba, model, odhad rozsahu a ceny) se ukáže na 5 sekund a pak se skryje, ať nezabírá místo. Znovu se objeví, když upravíte popis nebo osnovu, změníte počet kapitol, délku, službu či model. Když chybí klíč, zůstane vidět.
 
 **1.0.340 (26. 12. 2026)**

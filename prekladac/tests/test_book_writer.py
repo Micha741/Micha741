@@ -483,3 +483,94 @@ def test_chapter_without_summary_does_not_crash(tmp_path):
     proj = {"description": "x", "words": 1000, "outline": OUTLINE, "chapters": []}
     bw.BookWriter(NoSummaryBackend(), "čeština", log=lambda *_: None).write(proj, tmp_path / "k.kniha.json")
     assert len(proj["chapters"]) == 3 and all(c["summary"] for c in proj["chapters"])  # shrnutí z osnovy
+
+
+class FakeReviewer:
+    """Redaktor (druhý model): opraví „chyba“ na „oprava“, nebo vrátí jen připomínky."""
+    name = "Gemini"
+
+    def __init__(self, short=False):
+        self.calls, self.short = [], short
+
+    def complete(self, system, user, schema, max_tokens, cache=False):
+        self.calls.append((system, user, schema))
+        text = user.split("TEXT KAPITOLY:\n", 1)[1]
+        if schema is bw.REVIEW_NOTES_SCHEMA:
+            return {"notes": ["opakuje se slovo slovo1"]}
+        if schema is bw.REVIEW_SUGGEST_SCHEMA:
+            return {"suggestions": [
+                {"kind": "překlep", "quote": text.split()[0], "replacement": "Oprava", "reason": "překlep"},
+                {"kind": "neznámý", "quote": "text, který v kapitole není", "replacement": "x", "reason": "r"},
+                {"kind": "překlep", "quote": text.split()[0], "replacement": "Oprava", "reason": "dvakrát"}]}
+        new = "Krátce." if self.short else text.replace("Odstavec", "Opravený odstavec")
+        return {"text": new, "notes": ["opraven pravopis", "  "]}
+
+    def cost_summary(self):
+        return "Gemini: hotovo"
+
+
+def test_reviewer_fixes_each_written_chapter(monkeypatch, tmp_path):
+    fake = FakeClaude()
+    w = make_writer(monkeypatch, fake)
+    rev = FakeReviewer()
+    w.reviewer, w.review_mode = rev, "fix"
+    project = {"language": "čeština", "style": "dobrodružná", "words": 1500, "outline": OUTLINE, "chapters": []}
+    path = tmp_path / ("kniha" + bw.PROJECT_SUFFIX)
+    w.write(project, path)
+    saved = bw.load_project(path)
+    assert len(rev.calls) == 3
+    ch = saved["chapters"][1]
+    assert ch["text"].startswith("Opravený odstavec jedna kapitoly 2.") and ch["original"].startswith("Odstavec jedna")
+    assert ch["review"] == {"by": "Gemini", "mode": "fix", "notes": ["opraven pravopis"]}
+    system, user, _ = rev.calls[1]
+    assert "jiný autor" in system and "Tomáš" in user and "Na půdě najde mapu." in user and "Shrnutí 1." in user
+    assert bw.undo_review(saved, 1) and saved["chapters"][1]["text"].startswith("Odstavec jedna")
+    assert "review" not in saved["chapters"][1] and not bw.undo_review(saved, 1)
+
+
+def test_reviewer_failure_or_shortening_keeps_chapter(monkeypatch, tmp_path):
+    w = make_writer(monkeypatch, FakeClaude())
+    w.reviewer = FakeReviewer(short=True)
+    logs = []
+    w.log = logs.append
+    project = {"language": "čeština", "words": 1500, "outline": OUTLINE, "chapters": []}
+    w.write(project, tmp_path / ("k" + bw.PROJECT_SUFFIX))
+    assert all(ch["text"].startswith("Odstavec") and "original" not in ch for ch in project["chapters"])
+    assert any("kratší text" in x for x in logs)
+
+
+def test_review_book_notes_and_only_unreviewed(tmp_path):
+    project = {"language": "čeština", "outline": OUTLINE,
+               "chapters": [{"text": "Odstavec A slovo1 slovo1.", "summary": "a"},
+                            {"text": "Odstavec B.", "summary": "b", "review": {"by": "x", "mode": "notes", "notes": []}},
+                            {"text": "<p>C</p>", "html": "<p>C</p>", "summary": "c"}]}
+    rev = FakeReviewer()
+    path = tmp_path / ("k" + bw.PROJECT_SUFFIX)
+    stats = bw.review_book(rev, project, path, "fix", log=lambda *_: None)
+    # kapitola 2 už zkontrolovaná se přeskočí; kapitola s formátováním z editoru jen návrhy
+    assert stats == {"fixed": 1, "notes": 0, "suggested": 1, "failed": 0, "chapters": 2}
+    assert project["chapters"][2]["review"]["mode"] == "suggest" and project["chapters"][2]["text"] == "<p>C</p>"
+    assert bw.load_project(path)["chapters"][0]["text"].startswith("Opravený odstavec")
+    stats = bw.review_book(rev, project, None, "notes", log=lambda *_: None, again=True)
+    assert stats["notes"] == 3 and project["chapters"][0]["review"]["notes"] == ["opakuje se slovo slovo1"]
+
+
+def test_reviewer_suggestions_do_not_change_text(monkeypatch, tmp_path):
+    """Režim návrhů: text zůstane, návrhy s citací z textu se uloží ke schválení (vymyšlené citace se zahodí)."""
+    w = make_writer(monkeypatch, FakeClaude())
+    w.reviewer, w.review_mode = FakeReviewer(), "suggest"
+    project = {"language": "čeština", "words": 1500, "outline": OUTLINE, "chapters": []}
+    w.write(project, tmp_path / ("k" + bw.PROJECT_SUFFIX))
+    ch = project["chapters"][0]
+    assert ch["text"].startswith("Odstavec jedna") and "original" not in ch
+    assert ch["review"]["mode"] == "suggest"
+    assert ch["review"]["suggestions"] == [{"kind": "překlep", "quote": "Odstavec", "replacement": "Oprava",
+                                            "reason": "překlep", "status": "open"}]
+    assert bw.open_suggestions(project) == 3
+    assert bw.accept_suggestion("Odstavec a Odstavec", ch["review"]["suggestions"][0]) == "Oprava a Odstavec"
+    with pytest.raises(bw.BookError):
+        bw.accept_suggestion("jiný text", ch["review"]["suggestions"][0])
+    # kapitola upravená v okně knihy: místo přepsání jen návrhy
+    p2 = {"language": "čeština", "outline": OUTLINE, "chapters": [{"text": "Odstavec X.", "html": "<p>Odstavec X.</p>"}]}
+    stats = bw.review_book(FakeReviewer(), p2, None, "fix", log=lambda *_: None)
+    assert stats["suggested"] == 1 and p2["chapters"][0]["text"] == "Odstavec X."
