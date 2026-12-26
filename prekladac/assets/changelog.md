@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.348 (26. 12. 2026)**
 - Okno knihy → **🔤 Zkontrolovat písmo** (u Výchozího písma knihy): program porovná písmo a velikost textu všech kapitol s 1. kapitolou, ukáže, kde se liší, a jedním tlačítkem je sjednotí. Tučné, kurzíva, barvy a obrázky zůstanou, nadpisům se srovná jen druh písma; vrátit jde tlačítkem ↩️.
 - **🧭 Souvislost a děj** má tlačítko **💾 Uložit do knihy**: rozpory, časová osa a mapa postav se uloží s knihou a při dalším otevření tam budou.
 
