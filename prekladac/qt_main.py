@@ -2257,7 +2257,7 @@ class SettingsPage(QtWidgets.QWidget):
             return None
         menu = QtWidgets.QMenu(self)
         menu.setToolTipsVisible(True)
-        menu.addSection("Modely Gemini (nejnovější nahoře) – zdarma s limity bývají Flash a Flash-Lite")
+        menu.addSection("Od nejlepšího pro překlad (odhad podle generace a typu) – zdarma s limity bývají Flash a Flash-Lite")
         cur = f["model"].text().strip()
         for mid, text in models[:40]:
             a = menu.addAction(("✓ " if mid == cur else "") + text)
