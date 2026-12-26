@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.329 (26. 12. 2026)**
 - 🔑 Přihlášení k OpenRouteru: po kliknutí na Authorize mohl prohlížeč ukázat „localhost odmítl připojení“ – program teď čeká na návrat i přes IPv6 (prohlížeče ve Windows zkoušejí localhost nejdřív tak) a čeká 15 minut místo 5 (na stránce OpenRouteru se někdy musí doplnit štítek klíče). Kdyby se prohlížeč přesto nedovolal, nabídne program **📋 Vložit adresu z prohlížeče…** – stačí zkopírovat adresu „http://localhost:3000/?code=…“. Během čekání jde přihlášení tlačítkem zrušit.
 
 **1.0.327 (25. 12. 2026)**
