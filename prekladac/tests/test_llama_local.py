@@ -136,3 +136,30 @@ def test_app_service_and_engine():
     assert ok and "stáhne se" in text
     eng = app.make_engine("llamacpp", "čeština", {"model": "aya-8b"}, "")
     assert isinstance(eng, fe.LlamaCppEngine) and eng.model == "aya-expanse-8b-Q4_K_M" and eng.workers == 1
+
+
+def test_llama_frees_ollama_and_ollama_stops_llama(monkeypatch):
+    """Ollama píše a llama.cpp kontroluje (nebo naopak): oba modely se do karty s 8 GB nevejdou – střídají se."""
+    import gpu_guard
+
+    freed = []
+    monkeypatch.setattr(gpu_guard, "free_ollama", lambda url="", log=None, timeout=5: freed.append(url) or [])
+    monkeypatch.setattr(ll, "ensure_running", lambda log=None, cancel=None: "http://127.0.0.1:1/v1")
+    eng = fe.LlamaCppEngine("čeština", "", {})
+    monkeypatch.setattr(eng, "_ask", lambda *a: {"ok": 1})
+    assert eng._complete_json("s", [{"text": "x"}], {"type": "object"}) == {"ok": 1} and freed == [""]
+
+
+def test_ollama_stops_llama_before_answer(monkeypatch):
+    import gpu_guard  # noqa: F401
+
+    stopped = []
+    monkeypatch.setattr(ll, "stop", lambda: stopped.append(1) or True)
+    monkeypatch.setattr(fe, "_start_ollama", lambda *a, **k: None)
+    eng = fe.OllamaEngine("čeština")
+    eng._ok = True
+    logs = []
+    eng.on_log = logs.append
+    monkeypatch.setattr(eng, "_chat_stream", lambda body, expect: {"message": {"content": '{"a": 1}'}})
+    assert eng._complete_once("s", [{"text": "x"}], {"type": "object"}) == {"a": 1}
+    assert stopped and "llama.cpp ukončen" in logs[0]

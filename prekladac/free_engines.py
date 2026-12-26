@@ -1337,6 +1337,12 @@ class OllamaEngine(_LLMEngine):
             except gpu_guard.Busy as e:
                 raise EngineError(str(e)) from e
             try:
+                import llama_local
+
+                if llama_local.stop():  # např. llama.cpp jako redaktor – oba modely se do grafiky nevejdou
+                    log = self.on_log or getattr(self, "gpu_log", None)
+                    if log:
+                        log("   🧹 Uvolňuji grafickou kartu pro Ollamu: llama.cpp ukončen (spustí se, až bude potřeba)")
                 data = self._chat_stream(body, self.expect_chars or max(400, len(body["messages"][1]["content"])))
             finally:
                 gpu_guard.release()
@@ -1542,6 +1548,7 @@ class LlamaCppEngine(OpenAICompatEngine):
         except gpu_guard.Busy as e:
             raise EngineError(str(e)) from e
         try:
+            gpu_guard.free_ollama("", self.on_log)  # např. Ollama píše knihu a llama.cpp kontroluje – střídat se
             try:
                 self.url = self.ll.ensure_running(self._log, self.cancel_event)
             except self.ll.LlamaError as e:
