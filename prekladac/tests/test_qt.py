@@ -2753,6 +2753,8 @@ def test_story_check_dialog(qapp, tmp_path, monkeypatch):
     assert dlg.issues.rowCount() == 5 and dlg.timeline.rowCount() == 3 and dlg.people.rowCount() == 2
     assert dlg.timeline.item(0, 2).text() == "pondělí ráno" and dlg.people.item(0, 1).text() == "●"
     assert ed.project["story_map"]["threads"] and ed.dirty                           # uloží se s knihou
+    dlg.store_in_book()                                                              # 💾 Uložit do knihy
+    assert not ed.dirty and bw.load_project(p)["story_map"]["threads"] and "Uloženo" in dlg.status.text()
     dlg.go(dlg.issues, 0, 3)                                                         # skok na „hnědýma očima“
     assert ed.cur == 1 and ed.text.textCursor().selectedText() == "hnědýma očima"
     out = tmp_path / "prehled.html"
@@ -4663,3 +4665,31 @@ def test_cover_daily_limit_offers_copilot(qapp, monkeypatch):
         QtCore.QThread.msleep(10)
     qapp.processEvents()
     assert dlg.engine.currentData() == qt_cover.COPILOT and "Copilot" in dlg.log.toPlainText()
+
+
+def test_check_fonts_unifies_by_first_chapter(qapp, tmp_path, monkeypatch):
+    """🔤 Kontrola písma: vzor je 1. kapitola; jiné písmo jinde ukáže a sjednotí (tučné zůstane, ↩️ vrátí)."""
+    from qt_editor import BookEditor, chapter_fonts
+
+    proj = {"language": "čeština", "outline": {"title": "T", "chapters": [{"title": "A"}, {"title": "B"}, {"title": "C"}]},
+            "chapters": [
+                {"text": "a", "html": '<p><span style="font-family:Georgia; font-size:12pt">Prvni kapitola text.</span></p>'},
+                {"text": "b", "html": '<p><span style="font-family:Georgia; font-size:12pt">Druha stejne.</span></p>'},
+                {"text": "c", "html": '<h2>Nadpis</h2><p><span style="font-family:Arial; font-size:15pt">Treti </span>'
+                                      '<span style="font-family:Arial; font-size:15pt; font-weight:700">tucne</span></p>'}]}
+    p = tmp_path / "f.kniha.json"
+    bw.save_project(p, proj)
+    ed = BookEditor(proj, p, None, text_assist={}, save_options=lambda: None, app_cfg={"engines": {}})
+    ref, bad = ed.font_report()
+    assert ref == ("Georgia", 12.0) and [i for i, _ in bad] == [2]
+    monkeypatch.setattr(QtWidgets.QMessageBox, "exec", lambda self: 0)
+    monkeypatch.setattr(QtWidgets.QMessageBox, "clickedButton", lambda self: next(
+        (x for x in self.buttons() if self.buttonRole(x) == QtWidgets.QMessageBox.AcceptRole), None))
+    ed.check_fonts()
+    html = ed.project["chapters"][2]["html"]
+    assert set(chapter_fonts(html)) == {("Georgia", 12.0)} and "font-weight:700" in html and ed.dirty
+    assert ed.font_report()[1] == []
+    ed.undo_last()
+    assert ("Arial", 15.0) in chapter_fonts(ed.project["chapters"][2]["html"])
+    ed.dirty = False
+    ed.close()

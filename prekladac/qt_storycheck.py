@@ -93,6 +93,10 @@ class StoryCheckDialog(QtWidgets.QDialog):
         self.b_save.setToolTip(tr("Časová osa, postavy po kapitolách a rozpory jako stránka HTML (otevře se v prohlížeči, "
                                   "jde vytisknout)"))
         self.b_save.clicked.connect(self.save_report)
+        self.b_store = QtWidgets.QPushButton(tr("💾 Uložit do knihy"))
+        self.b_store.setToolTip(tr("Rozpory, časovou osu a mapu postav uloží s knihou – při dalším otevření tu budou"))
+        self.b_store.clicked.connect(self.store_in_book)
+        bb.addWidget(self.b_store)
         bb.addWidget(self.b_save)
         bb.addStretch(1)
         close = QtWidgets.QPushButton(tr("Zavřít"))
@@ -148,6 +152,7 @@ class StoryCheckDialog(QtWidgets.QDialog):
         else:
             self.status.setText(tr("Celá kniha je zkontrolovaná: {} možných rozporů.").format(len(issues)))
         self.b_save.setEnabled(bool(done))
+        self.b_store.setEnabled(bool(done))
 
     def go(self, table: QtWidgets.QTableWidget, r: int, c: int):
         it = table.item(r, c)
@@ -200,6 +205,15 @@ class StoryCheckDialog(QtWidgets.QDialog):
         self.bar.setVisible(on)
         if on:
             self.bar.setValue(0)
+
+    def store_in_book(self):
+        """Uloží knihu i s výsledkem kontroly (story_map je součástí projektu)."""
+        try:
+            self.editor.save()
+        except OSError as e:
+            QtWidgets.QMessageBox.warning(self, tr("Uložit do knihy"), str(e))
+            return
+        self.status.setText(self.status.text().split("  ✓")[0] + "  ✓ " + tr("Uloženo do knihy."))
 
     def save_report(self):
         path = getattr(self.editor, "path", None)
