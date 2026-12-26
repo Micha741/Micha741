@@ -4385,9 +4385,32 @@ def test_openrouter_login_and_pick_free_model(qapp, monkeypatch):
     import time
     for _ in range(200):
         qapp.processEvents()
-        if page.b_or_login.isEnabled():
+        if page.b_or_login.text().startswith("🔑") and w.cfg["engines"]["openai"].get("model"):
             break
         time.sleep(0.01)
     sect = w.cfg["engines"]["openai"]
     assert sect["api_key"] == "sk-or-v1-abc" and sect["url"] == ora.API_URL
     assert sect["model"] == "google/gemma-4-31b-it:free" and f["model"].text() == sect["model"]
+
+
+def test_openrouter_paste_code_from_browser(qapp, monkeypatch):
+    """Prohlížeč ukázal „localhost odmítl připojení“: vložená adresa s ?code=… dokončí přihlášení."""
+    import openrouter_auth as ora
+    import qt_main
+
+    w = qt_main.MainWindow()
+    page = w.settings
+    page.fields["openai"]["model"].setText("x/model:free")
+    monkeypatch.setattr(ora, "_pending_verifier", "VER")
+    got = {}
+    monkeypatch.setattr(ora, "exchange_code", lambda code, ver: got.update(code=code, ver=ver) or "sk-or-v1-z")
+    monkeypatch.setattr(QtWidgets.QMessageBox, "information", lambda *a, **k: None)
+    page.openrouter_paste_code("http://localhost:3000/?code=060ef8c0-c541-4d55-8185-6e33cb90226c")
+    import time
+    for _ in range(200):
+        qapp.processEvents()
+        if w.cfg["engines"]["openai"].get("api_key") == "sk-or-v1-z":
+            break
+        time.sleep(0.01)
+    assert got == {"code": "060ef8c0-c541-4d55-8185-6e33cb90226c", "ver": "VER"}
+    assert w.cfg["engines"]["openai"]["url"] == ora.API_URL

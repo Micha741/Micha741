@@ -2139,31 +2139,70 @@ class SettingsPage(QtWidgets.QWidget):
         return menu.exec(pos)
 
     def openrouter_login(self, open_browser=None):
-        """🔑 Přihlásit k OpenRouteru: prohlížeč → povolit → klíč se uloží šifrovaně, adresa API se vyplní."""
+        """🔑 Přihlásit k OpenRouteru: prohlížeč → povolit → klíč se uloží šifrovaně, adresa API se vyplní.
+        Během čekání tlačítko přihlášení zruší."""
         import openrouter_auth as ora
 
-        f = self.fields["openai"]
-        self.b_or_login.setEnabled(False)
-        self.b_or_login.setText("… čekám na přihlášení v prohlížeči")
-        self._or_cancel = threading.Event()
+        if getattr(self, "_or_cancel", None) is not None and not self._or_cancel.is_set():
+            self._or_cancel.set()  # ■ Zrušit přihlášení
+            return
+        self.b_or_login.setText("■ Zrušit přihlášení (čekám na prohlížeč)")
+        self._or_cancel = cancel = threading.Event()
 
         def done(key, err):
-            self.b_or_login.setEnabled(True)
+            cancel.set()
             self.b_or_login.setText("🔑 Přihlásit k OpenRouteru")
+            if err:
+                if "zrušeno" in str(err):
+                    return
+                box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Warning, "OpenRouter", str(err), parent=self)
+                box.setInformativeText("Ukázal prohlížeč po povolení „localhost odmítl připojení“? Zkopírujte celou "
+                                       "adresu z jeho adresního řádku (http://localhost:3000/?code=…) a vložte ji sem.")
+                paste = box.addButton("📋 Vložit adresu z prohlížeče…", QtWidgets.QMessageBox.ActionRole)
+                box.addButton(QtWidgets.QMessageBox.Close)
+                self._exec_box(box)
+                if box.clickedButton() is paste:
+                    self.openrouter_paste_code()
+                return
+            self._openrouter_key_ready(key)
+
+        run_bg(lambda: ora.login(open_browser or webbrowser.open, cancel), done, owner=self)
+
+    @staticmethod
+    def _exec_box(box):
+        return box.exec()
+
+    def openrouter_paste_code(self, text: str | None = None):
+        """Ruční dokončení přihlášení: adresa „http://localhost:3000/?code=…“ z prohlížeče → klíč."""
+        import openrouter_auth as ora
+
+        if text is None:
+            text, ok = QtWidgets.QInputDialog.getText(
+                self, "OpenRouter", "Adresa z prohlížeče po povolení (http://localhost:3000/?code=…):")
+            if not ok:
+                return
+
+        def done(key, err):
             if err:
                 QtWidgets.QMessageBox.warning(self, "OpenRouter", str(err))
                 return
-            f["url"].setText(ora.API_URL)
-            f["api_key"].setText(key)
-            self.collect()
-            self.win.save_cfg()
-            if not f["model"].text().strip():
-                self.openrouter_pick_model(self.b_or_login)
-            else:
-                QtWidgets.QMessageBox.information(self, "OpenRouter", "Přihlášeno ✓ – klíč je uložený (šifrovaně) "
-                                                  "a adresa API vyplněná. Model zůstal: " + f["model"].text())
+            self._openrouter_key_ready(key)
 
-        run_bg(lambda: ora.login(open_browser or webbrowser.open, self._or_cancel), done, owner=self)
+        run_bg(lambda: ora.finish_manually(text), done, owner=self)
+
+    def _openrouter_key_ready(self, key: str):
+        import openrouter_auth as ora
+
+        f = self.fields["openai"]
+        f["url"].setText(ora.API_URL)
+        f["api_key"].setText(key)
+        self.collect()
+        self.win.save_cfg()
+        if not f["model"].text().strip():
+            self.openrouter_pick_model(self.b_or_login)
+        else:
+            QtWidgets.QMessageBox.information(self, "OpenRouter", "Přihlášeno ✓ – klíč je uložený (šifrovaně) "
+                                              "a adresa API vyplněná. Model zůstal: " + f["model"].text())
 
     def openrouter_pick_model(self, btn=None, models: list | None = None):
         """📋 Modely zdarma…: nabídka modelů zdarma z OpenRouteru; vybraný se nastaví a uloží."""

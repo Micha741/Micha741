@@ -82,3 +82,27 @@ def test_free_models_filters_and_sorts():
     got = ora.free_models(data)
     assert [m for m, _ in got] == ["google/gemma-4-31b-it:free", "y/zero", "x/small:free"]
     assert "262 tis. kontextu" in got[0][1]
+
+
+def test_callback_over_ipv6_localhost():
+    """Prohlížeč ve Windows zkouší localhost jako ::1 – i tak musí návrat dojít."""
+    cb = ora.start_callback_server()
+    if len(cb.servers) < 2:
+        cb.close()
+        pytest.skip("bez IPv6 v tomto prostředí")
+    threading.Thread(target=lambda: _hit(f"http://[::1]:{cb.port}/?code=XYZ"), daemon=True).start()
+    assert ora.wait_for_code(cb, timeout=5) == "XYZ"
+
+
+def test_code_from_pasted_address_and_manual_finish(monkeypatch):
+    assert ora.code_from_text(" http://localhost:3000/?code=060ef8c0-c541 ") == "060ef8c0-c541"
+    assert ora.code_from_text("060ef8c0-c541-4d55") == "060ef8c0-c541-4d55"
+    assert ora.code_from_text("http://localhost:3000/") == ""
+    monkeypatch.setattr(ora, "_pending_verifier", None)
+    with pytest.raises(EngineError, match="nejdřív"):
+        ora.finish_manually("http://localhost:3000/?code=abcdefgh")
+    with pytest.raises(EngineError, match="není kód"):
+        ora.finish_manually("nic")
+    monkeypatch.setattr(ora, "_pending_verifier", "V")
+    monkeypatch.setattr(ora, "exchange_code", lambda c, v: f"{c}/{v}")
+    assert ora.finish_manually("http://localhost:3000/?code=abcdefgh") == "abcdefgh/V"

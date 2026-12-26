@@ -263,6 +263,10 @@ OpenRouter – jeden klíč na stovky modelů (DeepSeek, Llama, Gemma, Qwen, Mis
   NEJSNAZŠÍ: tlačítko 🔑 Přihlásit k OpenRouteru. Otevře se prohlížeč, přihlaste se a klikněte na
   Authorize (Povolit). Program sám dostane klíč (uloží ho šifrovaně), vyplní Adresu API a nabídne
   modely zdarma. Model můžete kdykoli změnit tlačítkem 📋 Modely zdarma…
+  Hláška „This workspace requires at least one tag“ = na stránce dole v poli Tags vyberte/napište
+  štítek (např. prekladac), klikněte Add a pak Authorize. Ukáže-li prohlížeč potom „localhost odmítl
+  připojení“, zkopírujte adresu z jeho řádku (http://localhost:3000/?code=…) a v programu použijte
+  📋 Vložit adresu z prohlížeče… (nabídne se v hlášce).
   „Porušení ZDR“ / „No endpoints found“ = účet OpenRouteru povoluje jen služby, které data neukládají;
   modely zdarma to nesplňují → openrouter.ai → Settings → Privacy → povolte modely zdarma, které mohou
   vstupy ukládat nebo na nich trénovat (text knihy pak poskytovatel modelu může uchovat).
