@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.354 (26. 12. 2026)**
 - Gemini přetížená: program teď zkusí všechny modely, které váš klíč smí (až 8, od nejlepšího – Pro, Flash, Flash-Lite, starší verze a nakonec Gemma, která bývá volná i při přetížení), a u prvního, který odpoví, zůstane. Při psaní knihy je přechod na jiný model vidět v záznamu.
 - Napsat knihu: když je služba přetížená (Gemini HTTP 503 a podobně), psaní se nezastaví – program počká (2, 5, 10 a 15 minut) a píše dál od další kapitoly; napsané kapitoly jsou mezitím uložené. Když se psaní přesto zastaví, hned nabídne **▶ Pokračovat v psaní**, **📖 Otevřít v editoru** nebo **💾 Uložit napsané** (DOCX/EPUB jen s hotovými kapitolami).
 
