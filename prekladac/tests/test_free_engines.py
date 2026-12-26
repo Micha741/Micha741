@@ -926,23 +926,22 @@ def test_openai_compat_cleans_pasted_key_and_rejects_placeholder():
 
 
 def test_gemini_model_choices_order_and_filter():
+    """Od nejlepšího: generace + typ (Pro ≈ +½ generace, Lite −½), aliasy latest pod nejlepším svého typu,
+    kódová jména a Gemma na konec; přepis řeči, obrázky a varianty pro nástroje vynechané."""
     from free_engines import gemini_model_choices
 
-    gen = ["generateContent"]
-    data = [
-        {"name": "models/gemini-3.8-flash", "displayName": "Gemini 3.8 Flash", "supportedGenerationMethods": gen},
-        {"name": "models/gemini-3.8-pro", "displayName": "Gemini 3.8 Pro", "supportedGenerationMethods": gen},
-        {"name": "models/gemini-3.8-flash-lite", "supportedGenerationMethods": gen},
-        {"name": "models/gemini-4-pro-preview", "supportedGenerationMethods": gen},
-        {"name": "models/gemini-2.5-flash", "supportedGenerationMethods": gen},
-        {"name": "models/gemini-3.8-flash-image", "supportedGenerationMethods": gen},
-        {"name": "models/gemini-3.8-flash-tts", "supportedGenerationMethods": gen},
-        {"name": "models/text-embedding-004", "supportedGenerationMethods": ["embedContent"]},
-        {"name": "models/gemma-4-31b-it", "supportedGenerationMethods": gen},
-        {"name": "models/gemini-embedding-001", "supportedGenerationMethods": ["embedContent"]},
-    ]
+    ids = ["gemini-4-argon", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.5-flash", "gemini-3.5-transcribe",
+           "gemini-3.5-flash-lite", "gemini-2.5-pro", "gemini-2.5-flash", "gemini-omni-1.2-flash",
+           "gemini-pro-latest", "gemini-flash-latest", "gemini-3.1-pro-preview", "gemini-3.1-pro-preview-customtools",
+           "gemini-3-flash-preview", "gemini-3.8-flash-image", "gemini-3.8-flash-tts", "gemma-4-26b-a4b-it",
+           "gemma-4-31b-it"]
+    data = [{"name": "models/" + i, "supportedGenerationMethods": ["generateContent"]} for i in ids]
+    data.append({"name": "models/gemini-embedding-001", "supportedGenerationMethods": ["embedContent"]})
     got = [m for m, _ in gemini_model_choices("k", data)]
-    assert got == ["gemini-3.8-pro", "gemini-3.8-flash", "gemini-3.8-flash-lite", "gemini-2.5-flash",
-                   "gemini-4-pro-preview", "gemma-4-31b-it"]
+    assert got == ["gemini-3.8-flash", "gemini-flash-latest", "gemini-3.7-flash", "gemini-3.1-pro-preview",
+                   "gemini-pro-latest", "gemini-3.5-flash", "gemini-2.5-pro", "gemini-3.5-flash-lite",
+                   "gemini-3-flash-preview", "gemini-2.5-flash", "gemini-4-argon", "gemini-omni-1.2-flash",
+                   "gemma-4-31b-it", "gemma-4-26b-a4b-it"]
     labels = dict(gemini_model_choices("k", data))
-    assert "náhled" in labels["gemini-4-pro-preview"] and "Flash-Lite" in labels["gemini-3.8-flash-lite"]
+    assert "náhled" in labels["gemini-3.1-pro-preview"] and "kódovým jménem" in labels["gemini-4-argon"]
+    assert "vždy nejnovější" in labels["gemini-flash-latest"] and "Flash-Lite" in labels["gemini-3.5-flash-lite"]

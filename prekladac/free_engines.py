@@ -1020,31 +1020,59 @@ def gemini_text_models(key: str) -> list[str]:
 
 
 def gemini_model_choices(key: str, models: list[dict] | None = None) -> list[tuple[str, str]]:
-    """📋 Vybrat model… u Gemini: (id, popis) textových modelů, které klíč smí používat – nejnovější verze
-    nahoře, v ní Pro → Flash → Flash-Lite; náhledy (preview) až za stabilními, Gemma na konci. models = testy."""
+    """📋 Vybrat model… u Gemini: (id, popis) textových modelů pro klíč, seřazené od nejlepšího pro překlad.
+
+    Odhad kvality = generace + typ: Pro je zhruba o půl generace lepší než Flash, Flash-Lite o půl horší
+    (3.8 Flash > 3.1 Pro > 2.5 Pro). Stejné skóre → stabilní před náhledem. Aliasy „…-latest“ hned pod nejlepším
+    modelem svého typu. Modely s kódovým jménem (Argon, Omni…) a Gemma na konec. models = testy."""
     if models is None:
         models = (http_json("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",
                             headers={"x-goog-api-key": key}, service="Gemini", retries=1) or {}).get("models") or []
     skip = ("image", "tts", "audio", "live", "embedding", "imagen", "veo", "aqa", "learnlm", "robotics",
-            "computer-use", "lyria", "nano-banana")
-    out = []
+            "computer-use", "lyria", "nano-banana", "transcribe", "custom-tools", "customtools")
+    known = {"pro", "flash", "lite", "latest", "preview", "exp", "experimental", "it", "001", "002"}
+    rows = []
     for m in models:
         mid = str(m.get("name", "")).split("/", 1)[-1]
         if (not mid.startswith(("gemini", "gemma")) or any(x in mid for x in skip)
                 or "generateContent" not in (m.get("supportedGenerationMethods") or [])):
             continue
-        v = re.search(r"-(\d+(?:\.\d+)?)", mid)
+        toks = mid.split("-")[1:]
+        v = re.search(r"-(\d+(?:\.\d+)?)(?:-|$)", mid)
         ver = float(v.group(1)) if v else 0.0
-        tier = 0 if "-pro" in mid else 2 if "lite" in mid else 1
-        preview = "preview" in mid or "exp" in mid
-        gemma = mid.startswith("gemma")
-        kind = ("Pro – nejlepší kvalita, pomalejší, bez fakturace často jen malý limit" if tier == 0 else
-                "Flash-Lite – nejrychlejší a nejlevnější" if tier == 2 else
-                "Flash – rychlý, dobrý překlad, bezplatná úroveň")
-        if gemma:
+        words = [t for t in toks if not re.fullmatch(r"[\d.]+", t) and not re.fullmatch(r"\d{2}-?\d{2}", t)]
+        tier = "pro" if "pro" in words else "lite" if "lite" in words else "flash" if "flash" in words else ""
+        rows.append({"id": mid, "name": m.get("displayName") or mid, "ver": ver, "tier": tier,
+                     "preview": "preview" in words or "exp" in words or "experimental" in words,
+                     "latest": "latest" in words, "gemma": mid.startswith("gemma"),
+                     "codename": not mid.startswith("gemma") and (not tier or any(w not in known for w in words
+                                                                                   if w != tier))})
+    bonus = {"pro": 0.5, "flash": 0.0, "lite": -0.5}
+    best = {}
+    for r in rows:
+        if not (r["latest"] or r["codename"] or r["gemma"]):
+            sc = r["ver"] + bonus[r["tier"]] - (0.05 if r["preview"] else 0)
+            best[r["tier"]] = max(best.get(r["tier"], -9), sc)
+    kinds = {"pro": "Pro – nejlepší kvalita, pomalejší; bez fakturace často jen malý limit",
+             "flash": "Flash – rychlý, dobrý překlad, bezplatná úroveň",
+             "lite": "Flash-Lite – nejrychlejší a nejlevnější, slabší překlad"}
+    out = []
+    for r in rows:
+        if r["gemma"]:
+            size = re.findall(r"-(\d+)b(?:-|$)", r["id"])
+            group, sc = 2, r["ver"] * 1000 + (int(size[0]) if size else 0)  # novější, pak větší
             kind = "Gemma – otevřený model, zdarma, slabší než Gemini"
-        label = f"{m.get('displayName') or mid} – {kind}" + (" · náhled (preview)" if preview else "")
-        out.append(((gemma, preview, -ver, tier, mid), mid, label))
+        elif r["codename"]:
+            group, sc = 1, r["ver"]
+            kind = "experimentální model s kódovým jménem – Google jeho vlastnosti nezveřejnil, může zmizet"
+        elif r["latest"]:
+            group, sc = 0, best.get(r["tier"], 0) - 0.001
+            kind = kinds[r["tier"]] + " · vždy nejnovější (Google ho mění sám)"
+        else:
+            group = 0
+            sc = r["ver"] + bonus[r["tier"]] - (0.05 if r["preview"] else 0)
+            kind = kinds[r["tier"]] + (" · náhled (preview), může se změnit" if r["preview"] else "")
+        out.append(((group, -sc, r["preview"], r["id"]), r["id"], f"{r['name']} – {kind}"))
     out.sort()
     return [(mid, label) for _k, mid, label in out]
 

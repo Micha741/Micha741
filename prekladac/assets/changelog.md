@@ -73,6 +73,10 @@
 # Historie verzí
 
 **Nová verze**
+- Gemini → 📋 Vybrat model…: modely jsou seřazené **od nejlepšího pro překlad** (odhad podle generace a typu – novější Flash bývá lepší než starší Pro). Modely s kódovým jménem (Argon, Neon, Omni…) jsou označené jako experimentální a jsou níž, modely pro přepis řeči a varianty pro nástroje v nabídce nejsou, aliasy „Latest“ jsou hned pod nejlepším modelem svého typu a Gemma je seřazená od největší.
+- Odhad zbývajícího času po navázání (např. psaní knihy od kapitoly 7): počítá se jen z tempa tohoto běhu – dřív ho zkreslovaly kapitoly hotové už předtím.
+
+**1.0.338 (26. 12. 2026)**
 - 🐞 Napsat knihu: psaní spadlo s „✗ 'summary'“, když model (typicky zdarma přes OpenRouter) vrátil delší verzi kapitoly bez shrnutí. Chybějící shrnutí si teď program vyžádá zvlášť, a když ho model nevrátí ani tak, použije obsah kapitoly z osnovy – psaní pokračuje.
 - 🐞 Proužek průběhu: se skrytým záznamem se na proužku ukazoval jen samotný znak (např. „⚠“) – poslední zpráva byla průhledná a prosvítalo z ní jen barevné emoji. Vpravo vedle proužku je teď čitelně poslední zpráva (celá v bublině po najetí myší), kolik procent je hotovo a odhad zbývajícího času (ten dřív nebyl vidět vůbec).
 

@@ -136,3 +136,5 @@ Potíže, které by bylo potřeba vyřešit:
 - Uživatel plánuje přeinstalovat PC na jiný (SSD) disk – pak to nemusí být potřeba.
 
 - **Hudba k audioknize (OpenRouter – Google Lyria 3):** krátká znělka na začátek/konec audioknihy nebo kapitoly a tichý hudební podkres podle popisu nálady (posílá se jen popis, ne text knihy). Lyria tvoří asi 30s klipy; ověřit cenu (preview může být dočasně zdarma) a dostupnost při nastavení soukromí účtu (Lyria běží jen přes Google AI Studio, které se při „bezpečném uchovávání“ vypíná). Návrh uživatele 26. 12. 2026.
+
+- **Krátké videoklipy místo obrázků v Obrázkovém filmu (Google Veo):** scéna by dostala pár sekund pohyblivého videa podle obrázku nebo popisu. Veo je placené (nemá bezplatnou úroveň), za vteřinu videa se platí – nejdřív ověřit cenu a dostupnost; jen popis scény, ne celý text knihy. Návrh uživatele 26. 12. 2026.
