@@ -73,6 +73,9 @@
 # Historie verzí
 
 **Nová verze**
+- Napsat knihu: když je služba přetížená (Gemini HTTP 503 a podobně), psaní se nezastaví – program počká (2, 5, 10 a 15 minut) a píše dál od další kapitoly; napsané kapitoly jsou mezitím uložené. Když se psaní přesto zastaví, hned nabídne **▶ Pokračovat v psaní**, **📖 Otevřít v editoru** nebo **💾 Uložit napsané** (DOCX/EPUB jen s hotovými kapitolami).
+
+**1.0.352 (26. 12. 2026)**
 - Ollama a llama.cpp spolu: jeden může knihu psát a druhý ji kontrolovat jako redaktor (třeba Ollama s Gemma 3 12B píše, llama.cpp s Qwen 3 8B navrhuje opravy), nebo psát popisy obrázků pro komiks a film. Oba modely se do grafické karty s 8 GB nevejdou, proto se střídají: před každou odpovědí jeden uvolní grafickou kartu druhému (z disku NVMe se model načte za pár vteřin).
 
 **1.0.350 (26. 12. 2026)**

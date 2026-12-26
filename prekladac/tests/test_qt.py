@@ -4693,3 +4693,73 @@ def test_check_fonts_unifies_by_first_chapter(qapp, tmp_path, monkeypatch):
     assert ("Arial", 15.0) in chapter_fonts(ed.project["chapters"][2]["html"])
     ed.dirty = False
     ed.close()
+
+
+def test_book_write_waits_on_overload_then_offers_written(qapp, tmp_path, monkeypatch):
+    """Napsat knihu: Gemini přetížená (HTTP 503) → počká a píše dál; když to vzdá, nabídne napsané kapitoly."""
+    import book_writer as bw
+    import qt_main
+
+    win = qt_main.MainWindow()
+    b = win.book
+    outline = {"title": "T", "synopsis": "", "characters": [],
+               "chapters": [{"title": f"K{i}", "summary": ""} for i in range(3)]}
+    b.bdir.setText(str(tmp_path))
+    b.nchap.setValue(3)
+    b.new_project(outline)
+    b.outline.setPlainText(bw.outline_to_text(outline))
+    calls = []
+
+    class W:
+        reviewer = None
+
+        class backend:
+            @staticmethod
+            def cost_summary():
+                return "Google Gemini: 1 vstupních + 1 výstupních tokenů"
+
+        def estimate(self, *a):
+            return "odhad"
+
+        def write(self, proj, path, progress):
+            calls.append(1)
+            if len(proj["chapters"]) < 1:
+                proj["chapters"].append({"text": "Kapitola jedna.", "summary": "a"})
+            if len(calls) < 3 or len(calls) > 3:
+                raise bw.BookError("Gemini: služba je přetížená nebo mimo provoz (HTTP 503).")
+            proj["chapters"] += [{"text": "Dva.", "summary": "b"}, {"text": "Tři.", "summary": "c"}]
+
+    monkeypatch.setattr(b, "writer", lambda *a, **k: W())
+    monkeypatch.setattr(qt_main.BookPage, "OVERLOAD_WAITS", (0, 0))
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: QtWidgets.QMessageBox.Yes
+                        if "Napsat" in str(a[2]) else QtWidgets.QMessageBox.No)
+    monkeypatch.setattr(bw, "export", lambda proj, *a, **k: [str(tmp_path / f"T{len(proj['chapters'])}.docx")])
+
+    def wait():
+        for _ in range(500):
+            qapp.processEvents()
+            if not b.busy:
+                break
+            QtCore.QThread.msleep(10)
+        qapp.processEvents()
+
+    b.do_write()
+    wait()
+    log = b.logv.toPlainText()
+    assert len(calls) == 3 and log.count("zkusím psát dál") == 2 and "T3.docx" in log
+    # znovu: přetížení nepřestane → po čekání okno s napsanými kapitolami → Uložit napsané
+    b.project["chapters"] = b.project["chapters"][:1]
+    calls[:] = [1, 1, 1]
+    shown = []
+
+    def pick(self):
+        shown.append(self.text())
+        return 0
+
+    monkeypatch.setattr(QtWidgets.QMessageBox, "exec", pick)
+    monkeypatch.setattr(QtWidgets.QMessageBox, "clickedButton", lambda self: next(
+        x for x in self.buttons() if "Uložit napsané" in x.text()))
+    b.do_write()
+    wait()
+    assert shown and "1 z 3 kapitol" in shown[0] and "Uloženo (1 z 3 kapitol)" in b.logv.toPlainText()
+    win.close()

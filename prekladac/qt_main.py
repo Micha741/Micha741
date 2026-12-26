@@ -821,6 +821,12 @@ class TranslatePage(QtWidgets.QWidget):
 
 
 # ================================================================== Napsat knihu
+def overloaded(e: Exception) -> bool:
+    """Služba je přetížená nebo dočasně mimo provoz (HTTP 500/502/503/504/529) – pomůže počkat."""
+    t = str(e)
+    return "přetížen" in t or "overloaded" in t.lower() or any(f"HTTP {c}" in t for c in (500, 502, 503, 504, 529))
+
+
 BOOK_SERVICES = {
     "Claude (placené, nejlepší kvalita)": "claude",
     "Google Gemini (bezplatná úroveň s limity)": "gemini",
@@ -1594,11 +1600,27 @@ class BookPage(QtWidgets.QWidget):
         self.bar.setValue(int(len(proj["chapters"]) / n * 1000))
         ebook_convert = self.win.cfg["paths"].get("ebook_convert") or None
 
+        log = self.logv.log
+        cancel = self.cancel
+
         def job():
-            try:
-                wr.write(proj, path, lambda f: bridge().later(lambda: self.bar.setValue(int(f * 1000))))
-            except Cancelled:
-                return "stopped"
+            waits = 0
+            while True:
+                try:
+                    wr.write(proj, path, lambda f: bridge().later(lambda: self.bar.setValue(int(f * 1000))))
+                    break
+                except Cancelled:
+                    return "stopped"
+                except Exception as e:  # noqa: BLE001
+                    # služba přetížená (HTTP 503…) – napsané kapitoly jsou uložené, počkat a psát dál
+                    if not overloaded(e) or waits >= len(self.OVERLOAD_WAITS):
+                        raise
+                    pause = self.OVERLOAD_WAITS[waits]
+                    waits += 1
+                    log(f"⏳ {e}\n   Napsané kapitoly ({len(proj['chapters'])}) jsou uložené – zkusím psát dál "
+                        f"za {pause // 60} min (pokus {waits} z {len(self.OVERLOAD_WAITS)}; Zastavit přeruší).")
+                    if cancel.wait(pause):
+                        return "stopped"
             return bw.export(proj, path.parent, formats, self.logv.log, ebook_convert)
 
         def done(files, err):
@@ -1608,6 +1630,7 @@ class BookPage(QtWidgets.QWidget):
                 self.logv.log("Redaktor – " + wr.reviewer.cost_summary())
             if err:
                 self.logv.log(f"✗ {err}")
+                self.offer_partial(proj, path, formats, ebook_convert, err)
                 return
             if files == "stopped":
                 self.logv.log("Zastaveno. Rozepsaná kniha je uložená – pokračujte tlačítkem „2. Napsat knihu“ "
@@ -1620,6 +1643,39 @@ class BookPage(QtWidgets.QWidget):
                 self.open_editor()
 
         run_bg(job, done)
+
+    OVERLOAD_WAITS = (120, 300, 600, 900)  # s – přetížená služba: počkat a psát dál (celkem asi 30 min)
+
+    def offer_partial(self, proj, path, formats, ebook_convert, err):
+        """Psaní se zastavilo chybou: napsané kapitoly nabídnout hned – pokračovat, otevřít, nebo uložit soubor."""
+        done, total = len(proj["chapters"]), len(proj["outline"]["chapters"])
+        if not done:
+            return
+        box = QtWidgets.QMessageBox(self)
+        box.setWindowTitle("Napsat knihu")
+        box.setIcon(QtWidgets.QMessageBox.Icon.Warning)
+        box.setText(f"Psaní se zastavilo, ale {done} z {total} kapitol je napsaných a uložených.")
+        box.setInformativeText(f"{err}\n\nMůžete pokračovat (napíší se jen chybějící kapitoly), otevřít napsané "
+                               "kapitoly v editoru, nebo je uložit jako soubor (DOCX/EPUB…) už teď.")
+        again = box.addButton("▶ Pokračovat v psaní", QtWidgets.QMessageBox.AcceptRole)
+        edit = box.addButton("📖 Otevřít v editoru", QtWidgets.QMessageBox.ActionRole)
+        save = box.addButton("💾 Uložit napsané", QtWidgets.QMessageBox.ActionRole)
+        box.addButton("Zavřít", QtWidgets.QMessageBox.RejectRole)
+        box.setDefaultButton(again)
+        box.exec()
+        b = box.clickedButton()
+        if b is again:
+            self.do_write()
+        elif b is edit:
+            self.open_editor()
+        elif b is save:
+            try:
+                files = bw.export(proj, path.parent, formats, self.logv.log, ebook_convert)
+            except Exception as e:  # noqa: BLE001
+                self.logv.log(f"✗ {e}")
+                return
+            for f in files:
+                self.logv.log(f"✓ Uloženo ({done} z {total} kapitol): {f}")
 
     def do_load(self):
         import book_import
