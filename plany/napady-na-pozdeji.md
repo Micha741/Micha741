@@ -134,3 +134,5 @@ Potíže, které by bylo potřeba vyřešit:
 - Hlídání zaseknutí: 3 min bez jediného kroku kreslení → zastavit FLUX a nakreslit SD-Turbem (s ⚠ v záznamu).
 - Ukládat výstup sd-cli do souboru (pro hledání chyb).
 - Uživatel plánuje přeinstalovat PC na jiný (SSD) disk – pak to nemusí být potřeba.
+
+- **Hudba k audioknize (OpenRouter – Google Lyria 3):** krátká znělka na začátek/konec audioknihy nebo kapitoly a tichý hudební podkres podle popisu nálady (posílá se jen popis, ne text knihy). Lyria tvoří asi 30s klipy; ověřit cenu (preview může být dočasně zdarma) a dostupnost při nastavení soukromí účtu (Lyria běží jen přes Google AI Studio, které se při „bezpečném uchovávání“ vypíná). Návrh uživatele 26. 12. 2026.

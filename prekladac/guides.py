@@ -268,7 +268,8 @@ OpenRouter – jeden klíč na stovky modelů (DeepSeek, Llama, Gemma, Qwen, Mis
   připojení“, zkopírujte adresu z jeho řádku (http://localhost:3000/?code=…) a v programu použijte
   📋 Vložit adresu z prohlížeče… (nabídne se v hlášce).
   „Porušení ZDR“ / „No endpoints found“ = účet OpenRouteru povoluje jen služby, které data neukládají;
-  modely zdarma to nesplňují → openrouter.ai → Settings → Privacy → povolte modely zdarma, které mohou
+  modely zdarma to nesplňují → openrouter.ai → Settings → Privacy → u ZDR zvolte „Žádné modely“
+  (ne „Všechny modely“ ani „pouze ověřené ZDR“) a povolte modely zdarma, které mohou
   vstupy ukládat nebo na nich trénovat (text knihy pak poskytovatel modelu může uchovat).
   Ručně:
   a) openrouter.ai → přihlásit → Keys → Create Key → klíč „sk-or-v1-…“ zkopírujte sem do API klíče.

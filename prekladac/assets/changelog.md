@@ -73,6 +73,10 @@
 # Historie verzí
 
 **Nová verze**
+- 🔑 OpenRouter – 📋 Modely zdarma…: nabídka ukazuje jen modely na text (dřív se nahoru dostal i hudební model Lyria, který překládat neumí); úplně nahoře je **Free Models Router** (sám vybere model zdarma, který je právě dostupný), pod ním modely, které dobře zvládají češtinu (DeepSeek, Gemma, Llama, Qwen, GLM, Mistral…). Chyba „ZDR violation“ se teď vysvětlí česky: je to nastavení soukromí účtu OpenRouter a program řekne, kde ho změnit.
+- 🎙 Trénink hlasu v počítači: ukázka „ukazka.wav“ se po exportu nevytvořila (příkaz piper se v nových verzích změnil a chyba se skrývala). Ukázka se teď tvoří přímo přes Piper v Pythonu, a když se nepovede, skript vypíše proč – hlas samotný je hotový i tak.
+
+**1.0.329 (26. 12. 2026)**
 - 🔑 Přihlášení k OpenRouteru: po kliknutí na Authorize mohl prohlížeč ukázat „localhost odmítl připojení“ – program teď čeká na návrat i přes IPv6 (prohlížeče ve Windows zkoušejí localhost nejdřív tak) a čeká 15 minut místo 5 (na stránce OpenRouteru se někdy musí doplnit štítek klíče). Kdyby se prohlížeč přesto nedovolal, nabídne program **📋 Vložit adresu z prohlížeče…** – stačí zkopírovat adresu „http://localhost:3000/?code=…“. Během čekání jde přihlášení tlačítkem zrušit.
 
 **1.0.327 (25. 12. 2026)**
