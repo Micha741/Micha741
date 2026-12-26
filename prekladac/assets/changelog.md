@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🔑 Přihlášení k OpenRouteru: po kliknutí na Authorize mohl prohlížeč ukázat „localhost odmítl připojení“ – program teď čeká na návrat i přes IPv6 (prohlížeče ve Windows zkoušejí localhost nejdřív tak) a čeká 15 minut místo 5 (na stránce OpenRouteru se někdy musí doplnit štítek klíče). Kdyby se prohlížeč přesto nedovolal, nabídne program **📋 Vložit adresu z prohlížeče…** – stačí zkopírovat adresu „http://localhost:3000/?code=…“. Během čekání jde přihlášení tlačítkem zrušit.
 
 **1.0.327 (25. 12. 2026)**
 - 🔑 Nastavení → OpenAI-kompatibilní: nové tlačítko **Přihlásit k OpenRouteru**. Po přihlášení v prohlížeči a kliknutí na Povolit dostane program klíč sám (oficiální přihlášení OpenRouteru, heslo program nevidí), uloží ho šifrovaně, vyplní adresu API a nabídne modely zdarma. Tlačítko **📋 Modely zdarma…** ukáže aktuální seznam modelů zdarma (větší nahoře), takže název modelu není potřeba opisovat z webu.

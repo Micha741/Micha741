@@ -10,6 +10,8 @@ import base64
 import hashlib
 import http.server
 import secrets
+import selectors
+import socket
 import threading
 import urllib.parse
 
@@ -20,7 +22,7 @@ KEYS_URL = "https://openrouter.ai/api/v1/auth/keys"
 MODELS_URL = "https://openrouter.ai/api/v1/models"
 API_URL = "https://openrouter.ai/api/v1"
 PORTS = (3000, 3001, 3002)  # OpenRouter povoluje návrat na localhost; 3000 je jeho výchozí příklad
-LOGIN_TIMEOUT = 300
+LOGIN_TIMEOUT = 900  # 15 min – na stránce OpenRouteru se někdy musí ještě něco nastavit (štítek klíče…)
 
 
 def pkce_pair() -> tuple[str, str]:
@@ -65,40 +67,87 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def start_callback_server() -> http.server.HTTPServer:
-    """Server na localhostu pro návrat z OpenRouteru (první volný port z PORTS)."""
+class _V6Server(http.server.HTTPServer):
+    address_family = socket.AF_INET6
+
+
+class CallbackServers:
+    """Návrat z OpenRouteru na http://localhost:PORT – prohlížeč ve Windows zkouší „localhost“ často nejdřív
+    jako IPv6 (::1), proto se poslouchá na obou adresách (jen v tomto počítači, ne v síti)."""
+
+    def __init__(self, servers: list):
+        self.servers = servers
+        self.port = servers[0].server_address[1]
+        self.done = threading.Event()
+        self.result: str | None = None
+        self.error = ""
+        for srv in servers:
+            srv.result, srv.error, srv.done = None, "", self.done
+
+    def collect(self):
+        for srv in self.servers:
+            if srv.result or srv.error:
+                self.result, self.error = srv.result, srv.error
+
+    def close(self):
+        for srv in self.servers:
+            try:
+                srv.server_close()
+            except OSError:
+                pass
+
+
+def start_callback_server() -> CallbackServers:
+    """Server na localhostu pro návrat z OpenRouteru (první volný port z PORTS, IPv4 i IPv6)."""
     last = None
     for port in PORTS:
         try:
-            srv = http.server.HTTPServer(("127.0.0.1", port), _Handler)
+            v4 = http.server.HTTPServer(("127.0.0.1", port), _Handler)
         except OSError as e:
             last = e
             continue
-        srv.result = None  # type: ignore[attr-defined]
-        srv.error = ""  # type: ignore[attr-defined]
-        srv.done = threading.Event()  # type: ignore[attr-defined]
-        srv.timeout = 0.5
-        return srv
+        servers = [v4]
+        try:
+            servers.append(_V6Server(("::1", port), _Handler))
+        except OSError:
+            pass  # počítač bez IPv6 – stačí IPv4
+        return CallbackServers(servers)
     raise EngineError(f"OpenRouter: nepodařilo se otevřít místní port pro přihlášení ({last}). "
                       "Zavřete program, který používá port 3000, nebo vložte klíč ručně.")
 
 
-def wait_for_code(srv, cancel: threading.Event | None = None, timeout: float = LOGIN_TIMEOUT) -> str:
+def wait_for_code(cb: CallbackServers, cancel: threading.Event | None = None,
+                  timeout: float = LOGIN_TIMEOUT) -> str:
     import time
 
     end = time.monotonic() + timeout
+    sel = selectors.DefaultSelector()
+    for srv in cb.servers:
+        sel.register(srv.socket, selectors.EVENT_READ, srv)
     try:
-        while not srv.done.is_set():
+        while not cb.done.is_set():
             if cancel is not None and cancel.is_set():
                 raise EngineError("OpenRouter: přihlášení zrušeno.")
             if time.monotonic() > end:
-                raise EngineError("OpenRouter: přihlášení vypršelo (5 minut) – zkuste to znovu.")
-            srv.handle_request()
+                raise EngineError("OpenRouter: přihlášení vypršelo (15 minut) – zkuste to znovu.")
+            for key, _ev in sel.select(0.5):
+                key.data._handle_request_noblock()
     finally:
-        srv.server_close()
-    if not srv.result:
-        raise EngineError("OpenRouter: přístup nebyl povolen" + (f" ({srv.error})." if srv.error else "."))
-    return srv.result
+        sel.close()
+        cb.close()
+    cb.collect()
+    if not cb.result:
+        raise EngineError("OpenRouter: přístup nebyl povolen" + (f" ({cb.error})." if cb.error else "."))
+    return cb.result
+
+
+def code_from_text(text: str) -> str:
+    """Kód z vložené adresy „http://localhost:3000/?code=…“ (nebo jen samotný kód)."""
+    text = (text or "").strip()
+    q = urllib.parse.parse_qs(urllib.parse.urlsplit(text).query)
+    if q.get("code"):
+        return q["code"][0].strip()
+    return text if text and "/" not in text and " " not in text and len(text) >= 8 else ""
 
 
 def exchange_code(code: str, verifier: str) -> str:
@@ -111,18 +160,35 @@ def exchange_code(code: str, verifier: str) -> str:
     return key
 
 
+_pending_verifier: str | None = None  # pro ruční vložení adresy, když se prohlížeč do programu nedovolá
+
+
 def login(open_browser, cancel: threading.Event | None = None, log=None) -> str:
     """Celé přihlášení: open_browser(url) otevře prohlížeč. Vrátí API klíč."""
+    global _pending_verifier
     verifier, challenge = pkce_pair()
-    srv = start_callback_server()
-    callback = f"http://localhost:{srv.server_address[1]}/"
+    _pending_verifier = verifier
+    cb = start_callback_server()
+    callback = f"http://localhost:{cb.port}/"
     open_browser(auth_url(callback, challenge))
     if log:
         log("🌐 V prohlížeči se přihlaste k OpenRouteru a klikněte na Authorize / Povolit…")
-    code = wait_for_code(srv, cancel)
+    code = wait_for_code(cb, cancel)
     if log:
         log("… přihlášení potvrzeno, získávám klíč")
     return exchange_code(code, verifier)
+
+
+def finish_manually(text: str) -> str:
+    """Prohlížeč ukázal „localhost odmítl připojení“: adresu z něj (s ?code=…) vymění za klíč."""
+    code = code_from_text(text)
+    if not code:
+        raise EngineError("OpenRouter: v textu není kód – zkopírujte celou adresu z prohlížeče "
+                          "(začíná http://localhost:3000/?code=).")
+    if not _pending_verifier:
+        raise EngineError("OpenRouter: nejdřív klikněte na 🔑 Přihlásit k OpenRouteru (kód patří k přihlášení "
+                          "zahájenému v tomto spuštění programu).")
+    return exchange_code(code, _pending_verifier)
 
 
 def _is_free(m: dict) -> bool:
