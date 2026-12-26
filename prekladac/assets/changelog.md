@@ -73,6 +73,11 @@
 # Historie verzí
 
 **Nová verze**
+- 📘 Návody ke všem službám aktualizované: každý má odkazy na stránky služby (klíče, ceník, limity) a část **Když to nejde** s vysvětlením častých chyb (401, 403, 429, vyčerpaný limit…). Návod OpenRouteru je přepsaný podle nového přihlášení (Free Models Router, nastavení soukromí ZDR, povolení poskytovatelé, štítky klíčů), návod Vlastní hlas má ruční trénink ve WSL a řešení potíží při tréninku.
+- 🔑 OpenRouter: chyba 404 „Provider returned error“ (model má poskytovatel dočasně nedostupný, např. NVIDIA) se vysvětlí česky a poradí Free Models Router.
+- 🔑 OpenRouter: chyba „No allowed providers“ se vysvětlí česky – účet má omezené poskytovatele (Allowed providers) a vybraný model nabízí jiný. Hláška ukáže koho model potřebuje a koho účet povoluje a poradí, co změnit.
+
+**1.0.331 (26. 12. 2026)**
 - 🔑 OpenRouter – 📋 Modely zdarma…: nabídka ukazuje jen modely na text (dřív se nahoru dostal i hudební model Lyria, který překládat neumí); úplně nahoře je **Free Models Router** (sám vybere model zdarma, který je právě dostupný), pod ním modely, které dobře zvládají češtinu (DeepSeek, Gemma, Llama, Qwen, GLM, Mistral…). Chyba „ZDR violation“ se teď vysvětlí česky: je to nastavení soukromí účtu OpenRouter a program řekne, kde ho změnit.
 - 🎙 Trénink hlasu v počítači: ukázka „ukazka.wav“ se po exportu nevytvořila (příkaz piper se v nových verzích změnil a chyba se skrývala). Ukázka se teď tvoří přímo přes Piper v Pythonu, a když se nepovede, skript vypíše proč – hlas samotný je hotový i tak.
 

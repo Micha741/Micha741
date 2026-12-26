@@ -171,3 +171,13 @@ def test_every_service_has_a_guide():
 
     assert set(app.SERVICES) <= set(GUIDES)
     assert all(len(GUIDES[s]) > 100 for s in app.SERVICES)
+
+
+def test_every_guide_has_links_and_troubleshooting():
+    """Každý návod má odkazy na službu a část s řešením potíží."""
+    import re
+    from guides import GUIDES
+
+    for name, text in GUIDES.items():
+        assert re.search(r"https?://", text), name
+        assert re.search(r"KDYŽ TO NEJDE|ČASTÉ CHYBY|Časté chyby|Časté potíže|CO ZNAMENAJÍ CHYBY", text), name

@@ -194,6 +194,22 @@ def http_request(url: str, *, data=None, headers: dict | None = None, method: st
                 raise EngineError(f"{service}: neplatný nebo chybějící klíč (HTTP {e.code}). {body}") from e
             if e.code == 456:
                 raise EngineError(f"{service}: vyčerpán měsíční limit znaků.") from e
+            if e.code == 404 and "Provider returned error" in raw:
+                m = re.search(r'"provider_name"\s*:\s*"([^"]+)"', raw)
+                who = m.group(1) if m else "Poskytovatel"
+                raise EngineError(
+                    f"{service}: {who} teď tento model nemá k dispozici (chyba na straně poskytovatele, ne ve vašem "
+                    "nastavení). Zkuste později, jiný model, nebo „Free Models Router“ (openrouter/free) – ten "
+                    "vybere model, který právě funguje.") from e
+            if e.code == 404 and "No allowed providers" in raw:
+                m = re.search(r"Providers serving \S+: (.+?), but your account's allowed-providers setting "
+                              r"permits only: (.+?)\. ", raw)
+                who = f" Model nabízí jen: {m.group(1)}; váš účet povoluje jen: {m.group(2)}." if m else ""
+                raise EngineError(
+                    f"{service}: vybraný model nenabízí žádný poskytovatel, kterého váš účet OpenRouter povoluje."
+                    f"{who} Zvolte model od povoleného poskytovatele (např. NVIDIA Nemotron … (free)), nebo na "
+                    "openrouter.ai/settings/preferences zrušte omezení „Allowed providers“ (Povolení "
+                    "poskytovatelé).") from e
             if e.code == 404 and ("ZDR" in raw or "data policy" in raw or "guardrail" in raw):
                 raise EngineError(
                     f"{service}: model zablokovalo nastavení soukromí vašeho účtu OpenRouter (ZDR – jen služby, "
