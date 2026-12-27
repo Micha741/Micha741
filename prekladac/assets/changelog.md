@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.356 (27. 12. 2026)**
 - Kontrola nové verze: když se vydání na GitHubu právě vyměňuje (nebo zůstalo nezveřejněné), program místo „HTTP 404 Not Found“ poradí zkusit to za pár minut, nebo stáhnout v prohlížeči. Sestavení na GitHubu teď samo ověří, že je vydání zveřejněné (ne jen koncept).
 
 **1.0.354 (26. 12. 2026)**
