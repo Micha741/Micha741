@@ -887,3 +887,20 @@ test('OpenRouter: přihlášení PKCE, výměna kódu za klíč a modely zdarma 
   assert.match(list[0].label, /sám vybere/);
   assert.equal(list[1].label, 'Qwen – 128 tis. kontextu');
 });
+
+test('Gemini: 📋 Vybrat model – stejné pořadí a popisy jako ve Windows', async () => {
+  const tr = await import('../src/core/translate');
+  const gen = (id: string, displayName = id) => ({ name: `models/${id}`, displayName, supportedGenerationMethods: ['generateContent'] });
+  const list = tr.geminiModelChoices([
+    gen('gemma-3-27b-it'), gen('gemma-3-4b-it'), gen('gemini-2.5-pro'), gen('gemini-3.8-flash', 'Gemini 3.8 Flash'), gen('gemini-3.1-pro'),
+    gen('gemini-3.8-flash-lite'), gen('gemini-flash-latest'), gen('gemini-3.9-flash-preview'), gen('gemini-argon-1'), gen('gemini-2.5-flash-image'),
+  ]);
+  assert.deepEqual(list.map((m) => m.id), [
+    'gemini-3.9-flash-preview', 'gemini-flash-latest', 'gemini-3.8-flash', 'gemini-3.1-pro', 'gemini-3.8-flash-lite', 'gemini-2.5-pro',
+    'gemini-argon-1', 'gemma-3-27b-it', 'gemma-3-4b-it',
+  ]);
+  assert.match(list[2].label, /^Gemini 3\.8 Flash – Flash – rychlý/);
+  assert.match(list[0].label, /náhled/);
+  assert.match(list[1].label, /vždy nejnovější/);
+  await assert.rejects(tr.fetchGeminiModels(''), /Získat klíč/);
+});

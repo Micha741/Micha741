@@ -15,6 +15,7 @@ export const ANDROID_HISTORY: Release[] = [
     version: '1.2.1',
     date: '27. 12. 2026',
     items: [
+      '🔄 Aktualizace bez APK: Gemini jako ve Windows – 🌐 Získat klíč (AI Studio) a 📋 Vybrat model… (modely, které váš klíč smí, od nejlepšího pro překlad, s popisem).',
       '🔄 Aktualizace bez APK: 🔑 OpenRouter jako ve Windows: Nastavení → Služby a klíče → 🔑 Přihlásit k OpenRouteru – přihlásíte se v prohlížeči a klíč se doplní sám; 📋 Načíst modely zdarma nabídne modely zdarma (nahoře ten, který sám vybere dostupný).',
       '🎙 Vlastní hlas Piper ve čtečce, bez internetu: 🗣 → ☁ Z Disku / Synology (hlas poslaný z Windows tlačítkem „📱 Poslat hlas do telefonu“) nebo 📁 Ze souborů (.onnx a .onnx.json). Další věta se připravuje, zatímco hraje aktuální.',
       '🔄 Aktualizace bez instalace APK: opravy a novinky se stáhnou samy po spuštění aplikace, nahoře se nabídne Restartovat; ruční kontrola v Nastavení → Info.',

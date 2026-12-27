@@ -19,7 +19,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { addImage, bookStats, cleanMeta, coverKind, CROPS, META_FIELDS, watermarkBook, IMG_SIZES, imageAsCover, insertImages, listImages, pruneImages, removeImageAt, replaceImage, setImageSize, type Book, type BookMeta, type ImgSize } from './src/core/book';
 import { toBase64 } from './src/core/bytes';
 import { OUTPUT_FORMATS, type OutputFormat } from './src/core/formats';
-import { CLAUDE_MODELS, DEFAULT_CLAUDE_MODEL, DEFAULT_GEMINI_MODEL, ENGINES, LANGUAGES, makeTranslator, setOfflineBackend, translateBook, type EngineId } from './src/core/translate';
+import { CLAUDE_MODELS, DEFAULT_CLAUDE_MODEL, DEFAULT_GEMINI_MODEL, ENGINES, fetchGeminiModels, LANGUAGES, makeTranslator, setOfflineBackend, translateBook, type EngineId } from './src/core/translate';
 import Mlkit from './modules/mlkit-translate/src/MlkitTranslateModule';
 import { BUILTIN_SKINS, type Skin } from './src/core/skins';
 import { addToLibrary, downloadBook, installSkinFromPicker, loadInstalledSkins, loadLibrary, loadLibraryBook, loadSettings, makeOutput, openBookUri, pickBook, pickImage, pickImages, removeFromLibrary, removeSkin, reopenPdf, saveOutputToFolder, saveSettings, saveVocab, loadVocab, shareOutput, shareText, transformImage, updateEntry, storageFromSettings, syncLibrary, piperSupported, listPiperVoices, importPiperVoiceFromFiles, listCloudVoices, downloadCloudVoice, removePiperVoice, loadPiperVoice, piperSpeak, piperStop, type PiperVoice, downloadCloudBook, syncEntry, pickPagePhotos, photosToBook, savedPagePhotos, deletePagePhotos, type Output, type Settings } from './src/platform';
@@ -855,6 +855,7 @@ function SettingsScreen({ settings, update, skin }: { settings: Settings; update
             <Box title="Google Gemini">
               <Field label="API klíč (aistudio.google.com)" value={settings.geminiKey} onChange={(v) => update({ geminiKey: v })} secret />
               <Field label="Model" value={settings.geminiModel} placeholder={DEFAULT_GEMINI_MODEL} onChange={(v) => update({ geminiModel: v })} />
+              <GeminiHelp settings={settings} update={update} />
             </Box>
             <Box title="Google Cloud Translation">
               <Field label="API klíč (console.cloud.google.com → Credentials)" value={settings.googleCloudKey} onChange={(v) => update({ googleCloudKey: v })} secret />
@@ -2106,6 +2107,46 @@ function UpdateBox() {
         {isUpdatePending && <Btn small primary label="🔄 Restartovat" onPress={() => Updates.reloadAsync().catch(() => undefined)} />}
       </View>
       {!!msg && <Text style={[st.hint, { marginTop: 4 }]}>{msg}</Text>}
+    </View>
+  );
+}
+
+/** Gemini jako ve Windows: 🌐 Získat klíč (AI Studio) a 📋 Vybrat model… (modely, které klíč smí, od nejlepšího). */
+function GeminiHelp({ settings, update }: { settings: Settings; update: (s: Partial<Settings>) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [models, setModels] = useState<{ id: string; label: string }[] | null>(null);
+  const pick = async () => {
+    setBusy(true);
+    try {
+      setModels(await fetchGeminiModels(settings.geminiKey ?? ''));
+    } catch (e: any) {
+      Alert.alert('Gemini', String(e?.message ?? e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <View style={{ marginTop: 4 }}>
+      <View style={[st.row, { flexWrap: 'wrap', gap: 6 }]}>
+        <Btn small label="🌐 Získat klíč" onPress={() => Linking.openURL('https://aistudio.google.com/apikey').catch(() => undefined)} />
+        <Btn small label="📋 Vybrat model…" onPress={pick} disabled={busy} />
+        {busy ? <ActivityIndicator color={C.accent} /> : null}
+      </View>
+      <Text style={st.hint}>Klíč: přihlaste se účtem Google → Create API key → zkopírujte a vložte výše (zdarma s denním limitem). Google ho jinak než vložením předat neumí.</Text>
+      {models ? (
+        <View style={{ marginTop: 4 }}>
+          <Text style={st.hint}>Od nejlepšího pro překlad – zdarma s limity bývají Flash a Flash-Lite.</Text>
+          {!models.length ? <Text style={st.hint}>Google pro tento klíč nenabízí žádný textový model.</Text> : null}
+          {models.slice(0, 40).map((m) => (
+            <Pressable key={m.id} onPress={() => { update({ geminiModel: m.id }); setModels(null); }} style={st.chapterRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={[st.btnText, m.id === (settings.geminiModel || DEFAULT_GEMINI_MODEL) && { fontWeight: '700', color: C.accent }]}>{m.label}</Text>
+                <Text style={st.hint} numberOfLines={1}>{m.id}</Text>
+              </View>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
     </View>
   );
 }

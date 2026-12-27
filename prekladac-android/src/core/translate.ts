@@ -133,6 +133,68 @@ export function rankGeminiModels(models: { name?: string; supportedGenerationMet
   return rows.map((r) => r.id);
 }
 
+/** 📋 Vybrat model… u Gemini (jako ve Windows): textové modely pro klíč s popisem, od nejlepšího pro překlad.
+ *  Pro je zhruba o půl generace lepší než Flash, Flash-Lite o půl horší; aliasy „…-latest“ pod nejlepším svého typu,
+ *  modely s kódovým jménem a Gemma na konec. */
+export function geminiModelChoices(models: { name?: string; displayName?: string; supportedGenerationMethods?: string[] }[]): { id: string; label: string }[] {
+  const skip = /image|tts|audio|live|embedding|imagen|veo|aqa|learnlm|robotics|computer-use|lyria|nano-banana|transcribe|custom-?tools/;
+  const known = new Set(['pro', 'flash', 'lite', 'latest', 'preview', 'exp', 'experimental', 'it', '001', '002']);
+  type Row = { id: string; name: string; ver: number; tier: 'pro' | 'flash' | 'lite' | ''; preview: boolean; latest: boolean; gemma: boolean; codename: boolean };
+  const rows: Row[] = [];
+  for (const m of models ?? []) {
+    const id = String(m.name ?? '').split('/').pop() ?? '';
+    if (!/^(gemini|gemma)/.test(id) || skip.test(id) || !(m.supportedGenerationMethods ?? []).includes('generateContent')) continue;
+    const toks = id.split('-').slice(1);
+    const ver = parseFloat(/-(\d+(?:\.\d+)?)(?:-|$)/.exec(id)?.[1] ?? '0');
+    const words = toks.filter((t) => !/^[\d.]+$/.test(t) && !/^\d{2}-?\d{2}$/.test(t));
+    const tier = words.includes('pro') ? 'pro' : words.includes('lite') ? 'lite' : words.includes('flash') ? 'flash' : '';
+    const gemma = id.startsWith('gemma');
+    rows.push({
+      id, name: m.displayName || id, ver, tier, gemma,
+      preview: words.some((w) => w === 'preview' || w === 'exp' || w === 'experimental'),
+      latest: words.includes('latest'),
+      codename: !gemma && (!tier || words.some((w) => w !== tier && !known.has(w))),
+    });
+  }
+  const bonus: Record<string, number> = { pro: 0.5, flash: 0, lite: -0.5, '': 0 };
+  const best: Record<string, number> = {};
+  for (const r of rows) if (!(r.latest || r.codename || r.gemma)) best[r.tier] = Math.max(best[r.tier] ?? -9, r.ver + bonus[r.tier] - (r.preview ? 0.05 : 0));
+  const kinds: Record<string, string> = {
+    pro: 'Pro – nejlepší kvalita, pomalejší; bez fakturace často jen malý limit',
+    flash: 'Flash – rychlý, dobrý překlad, bezplatná úroveň',
+    lite: 'Flash-Lite – nejrychlejší a nejlevnější, slabší překlad',
+    '': 'Gemini',
+  };
+  const out: { key: [number, number, number, string]; id: string; label: string }[] = [];
+  for (const r of rows) {
+    let group = 0, sc = 0, kind = '';
+    if (r.gemma) {
+      const size = /-(\d+)b(?:-|$)/.exec(r.id);
+      group = 2; sc = r.ver * 1000 + (size ? Number(size[1]) : 0);
+      kind = 'Gemma – otevřený model, zdarma, slabší než Gemini';
+    } else if (r.codename) {
+      group = 1; sc = r.ver;
+      kind = 'experimentální model s kódovým jménem – Google jeho vlastnosti nezveřejnil, může zmizet';
+    } else if (r.latest) {
+      sc = (best[r.tier] ?? 0) - 0.001;
+      kind = `${kinds[r.tier]} · vždy nejnovější (Google ho mění sám)`;
+    } else {
+      sc = r.ver + bonus[r.tier] - (r.preview ? 0.05 : 0);
+      kind = kinds[r.tier] + (r.preview ? ' · náhled (preview), může se změnit' : '');
+    }
+    out.push({ key: [group, -sc, r.preview ? 1 : 0, r.id], id: r.id, label: `${r.name} – ${kind}` });
+  }
+  out.sort((a, b) => a.key[0] - b.key[0] || a.key[1] - b.key[1] || a.key[2] - b.key[2] || (a.key[3] < b.key[3] ? -1 : a.key[3] > b.key[3] ? 1 : 0));
+  return out.map(({ id, label }) => ({ id, label }));
+}
+
+/** Modely Gemini, které smí zadaný klíč používat (pro 📋 Vybrat model…). */
+export async function fetchGeminiModels(key: string, f: Fetch = fetch): Promise<{ id: string; label: string }[]> {
+  if (!key.trim()) throw new Error('Nejdřív vložte API klíč (🌐 Získat klíč → aistudio.google.com → Create API key).');
+  const j = await httpJson(f, 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', { headers: { 'x-goog-api-key': key.trim() } }, 'Gemini');
+  return geminiModelChoices(j.models ?? []);
+}
+
 /** Kolik jiných modelů Gemini zkusit, když je zvolený přetížený. */
 export const GEMINI_OTHER_MODELS = 8;
 
