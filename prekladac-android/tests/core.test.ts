@@ -818,3 +818,31 @@ test('Aktualizace bez APK: srozumitelné texty', () => {
   assert.match(checkLabel(true), /stahuji/);
   assert.match(checkLabel(false, new Error('Network request failed')), /Bez internetu/);
 });
+
+test('Vlastní hlas Piper: tokens.txt, údaje pro sherpa-onnx a hlasy na Disku', async () => {
+  const pp = await import('../src/core/piper');
+  const cfg = pp.parsePiperConfig(JSON.stringify({
+    audio: { sample_rate: 22050 }, espeak: { voice: 'cs' }, language: { code: 'cs_CZ', name_english: 'Czech' }, num_speakers: 1,
+    phoneme_type: 'espeak', phoneme_id_map: { _: [0], ' ': [3], a: [14], '\n': [99] },
+  }));
+  assert.equal(pp.piperTokens(cfg), '_ 0\n  3\na 14\n');
+  const meta = pp.piperMeta(cfg);
+  assert.deepEqual([meta.comment, meta.voice, meta.language, meta.sample_rate, meta.n_speakers, meta.has_espeak], ['piper', 'cs', 'Czech', '22050', '1', '1']);
+  // protobuf: pole 14 (0x72), délka, uvnitř klíč (0x0a) a hodnota (0x12)
+  assert.deepEqual([...pp.onnxMetadataBytes({ k: 'v' })], [0x72, 6, 0x0a, 1, 0x6b, 0x12, 1, 0x76]);
+  const big = pp.onnxMetadataBytes({ key: 'x'.repeat(200) });
+  assert.deepEqual([...big.slice(0, 3)], [0x72, 0xd0, 0x01]); // délka 208 jako varint
+  assert.throws(() => pp.parsePiperConfig('{"phoneme_id_map":{"a":[1]},"audio":{"sample_rate":22050},"phoneme_type":"pinyin"}'), /espeak/);
+  assert.throws(() => pp.parsePiperConfig('nic'), /poškozený/);
+  assert.throws(() => pp.parsePiperConfig('{"audio":{}}'), /phoneme_id_map/);
+  assert.equal(pp.voiceName('cs_CZ-jirka-medium.onnx'), 'Jirka');
+  assert.equal(pp.voiceName('muj_hlas.onnx'), 'Muj hlas');
+  assert.equal(pp.voiceSlug('Můj hlas'), 'muj-hlas');
+  const list = pp.cloudVoices([
+    { id: '1', name: 'muj.onnx', size: '63000000' }, { id: '2', name: 'muj.onnx.json' }, { id: '3', name: 'sync.json' },
+    { id: '4', name: 'sam.onnx' }, { id: '5', name: 'cs_CZ-jirka-medium.onnx' }, { id: '6', name: 'cs_CZ-jirka-medium.onnx.json' },
+  ]);
+  assert.deepEqual(list.map((v) => [v.name, v.onnx.id, v.json.id]), [['Jirka', '5', '6'], ['Muj', '1', '2']]);
+  assert.ok(pp.isPiperVoice('piper:muj') && !pp.isPiperVoice('cs-cz-x-jfs-local') && !pp.isPiperVoice(undefined));
+  assert.deepEqual(pp.splitSentences('Ahoj. Jak se máš?'), ['Ahoj. Jak se máš?']);
+});

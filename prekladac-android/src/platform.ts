@@ -14,10 +14,12 @@ import { pdfHtml } from './core/pdf';
 import type { EngineSettings } from './core/translate';
 import { readSkinFile, slug, type Skin } from './core/skins';
 import { deserializeBook, fileNameFromUrl, newEntry, serializeBook, type LibraryEntry, type VocabItem } from './core/library';
-import { toBase64 } from './core/bytes';
+import { toBase64, utf8Decode } from './core/bytes';
 import { applySyncToEntry, entryKey, entryToSync, GoogleDrive, WebDav, type Storage, type SyncEntry, type SyncState } from './core/sync';
 import { writeEpub } from './core/epub';
 import { aiOcr, blocksToText, pagesToBook } from './core/ocr';
+import Piper from '../modules/piper-tts/src/PiperTtsModule';
+import { cloudVoices, onnxMetadataBytes, parsePiperConfig, piperMeta, piperTokens, PIPER_PREFIX, voiceName, voiceSlug, type CloudVoice } from './core/piper';
 
 // PDF chráněné heslem: data se podrží, aby šlo po zadání hesla otevřít znovu bez dalšího výběru
 let pendingPdf: { data: Uint8Array; name: string } | null = null;
@@ -554,3 +556,120 @@ export async function photosToBook(uris: string[], s: Settings, say: (m: string)
   deletePagePhotos(saved); // přečteno – fotky už nejsou potřeba
   return { book, via: [...via].join(' + ') };
 }
+
+// ------------------------------------------------------------------ vlastní hlasy Piper (čtení nahlas bez internetu)
+
+export interface PiperVoice { id: string; name: string; dir: string }
+
+/** true = aplikace má modul pro vlastní hlasy (nové APK) a telefon je ARM. */
+export function piperSupported(): boolean {
+  try {
+    return !!Piper && Piper.isAvailable();
+  } catch {
+    return false;
+  }
+}
+
+function voicesDir(): Directory {
+  const d = new Directory(Paths.document, 'hlasy');
+  if (!d.exists) d.create({ intermediates: true });
+  return d;
+}
+
+export function listPiperVoices(): PiperVoice[] {
+  const out: PiperVoice[] = [];
+  for (const it of voicesDir().list()) {
+    if (!(it instanceof Directory)) continue;
+    const info = new File(it, 'hlas.json');
+    if (!info.exists || !new File(it, 'model.onnx').exists) continue;
+    try {
+      const j = JSON.parse(info.textSync());
+      out.push({ id: PIPER_PREFIX + it.name, name: j.name || it.name, dir: it.uri });
+    } catch {
+      /* poškozený */
+    }
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name, 'cs'));
+}
+
+function voiceDirFor(id: string): Directory {
+  return new Directory(voicesDir(), id.slice(PIPER_PREFIX.length));
+}
+
+/** Připraví hlas ve složce: tokens.txt, údaje do model.onnx, hlas.json. */
+async function finishVoice(dir: Directory, name: string, jsonText: string): Promise<PiperVoice> {
+  const cfg = parsePiperConfig(jsonText);
+  if (!Piper) throw new Error('Vlastní hlasy potřebují novou verzi aplikace (APK).');
+  new File(dir, 'tokens.txt').write(piperTokens(cfg));
+  await Piper.prepareVoice(new File(dir, 'model.onnx').uri, toBase64(onnxMetadataBytes(piperMeta(cfg))));
+  new File(dir, 'hlas.json').write(JSON.stringify({ name, sampleRate: cfg.audio?.sample_rate, language: cfg.language?.code ?? '' }));
+  return { id: PIPER_PREFIX + dir.name, name, dir: dir.uri };
+}
+
+function newVoiceDir(name: string): Directory {
+  const base = voiceSlug(name);
+  let d = new Directory(voicesDir(), base);
+  for (let i = 2; d.exists; i++) d = new Directory(voicesDir(), `${base}-${i}`);
+  d.create();
+  return d;
+}
+
+/** Ze souborů v telefonu: vyberte oba soubory hlasu (.onnx a .onnx.json). */
+export async function importPiperVoiceFromFiles(): Promise<PiperVoice | null> {
+  const res = await DocumentPicker.getDocumentAsync({ type: '*/*', multiple: true, copyToCacheDirectory: true });
+  if (res.canceled || !res.assets?.length) return null;
+  const onnx = res.assets.find((a) => /\.onnx$/i.test(a.name));
+  const json = res.assets.find((a) => /\.json$/i.test(a.name));
+  if (!onnx || !json) throw new Error('Vyberte oba soubory hlasu najednou: „jméno.onnx“ i „jméno.onnx.json“ (podržte prst na prvním a klepněte na druhý).');
+  const jsonText = await new File(json.uri).text();
+  parsePiperConfig(jsonText);
+  const name = voiceName(onnx.name);
+  const dir = newVoiceDir(name);
+  try {
+    await new File(onnx.uri).move(new File(dir, 'model.onnx'));
+    return await finishVoice(dir, name, jsonText);
+  } catch (e) {
+    dir.delete();
+    throw e;
+  }
+}
+
+/** Hlasy na Google Disku / Synology (složka Překladač) – nahrané z Windows tlačítkem „Poslat hlas do telefonu“. */
+export async function listCloudVoices(s: Settings): Promise<CloudVoice[]> {
+  const st = storageFromSettings(s);
+  if (!st) throw new Error('Nejdřív nastavte Google Disk nebo Synology (Nastavení → Služby a klíče → Synchronizace).');
+  return cloudVoices(await st.listFiles());
+}
+
+export async function downloadCloudVoice(s: Settings, v: CloudVoice): Promise<PiperVoice> {
+  const st = storageFromSettings(s);
+  if (!st) throw new Error('Nejdřív nastavte Google Disk nebo Synology.');
+  const jsonText = utf8Decode(await st.download(v.json.id));
+  parsePiperConfig(jsonText);
+  const dir = newVoiceDir(v.name);
+  try {
+    const rq = await st.fileRequest(v.onnx.id);
+    await File.downloadFileAsync(rq.url, new File(dir, 'model.onnx'), { headers: rq.headers });
+    return await finishVoice(dir, v.name, jsonText);
+  } catch (e) {
+    dir.delete();
+    throw e;
+  }
+}
+
+export function removePiperVoice(id: string): void {
+  Piper?.unload();
+  const d = voiceDirFor(id);
+  if (d.exists) d.delete();
+}
+
+/** Načte vlastní hlas pro čtení (podruhé už je načtený). */
+export async function loadPiperVoice(id: string): Promise<void> {
+  if (!Piper) throw new Error('Vlastní hlasy potřebují novou verzi aplikace (APK).');
+  const d = voiceDirFor(id);
+  if (!new File(d, 'model.onnx').exists) throw new Error('Vlastní hlas v telefonu chybí – vyberte ho znovu (🗣).');
+  await Piper.load(new File(d, 'model.onnx').uri, new File(d, 'tokens.txt').uri);
+}
+
+export const piperSpeak = (text: string, speed: number, next?: string | null) => (Piper ? Piper.speak(text, speed, next ?? null) : Promise.resolve(false));
+export const piperStop = () => Piper?.stop();

@@ -10,6 +10,7 @@ import { addVocab, MARK_COLORS, vocabText, type Highlight, type LibraryEntry, ty
 import * as Speech from 'expo-speech';
 import * as Updates from 'expo-updates';
 import { checkLabel, runningLabel } from './src/core/updates';
+import { isPiperVoice, splitSentences, type CloudVoice } from './src/core/piper';
 import { ANDROID_HELP, ANDROID_HISTORY } from './src/core/changelog';
 import { GoogleDrive, markId, type SyncEntry } from './src/core/sync';
 import { addToHistory, googleBooksSuggestUrl, googleBooksUrl, opensLabel, openLibraryUrl, parseGoogleBooksFull, parseOpenLibraryFull, parseWikisourceSearch, wikisourceSearchUrl, type StoreBook, gutendexUrl, KIND_LABEL, mergeSuggestions, openLibrarySuggestUrl, parseGoogleBooks, parseGutendex, parseOpenLibrary, SOURCES, suggestionQuery, type FoundBook, type SourceKind, type Suggestion } from './src/core/sources';
@@ -20,7 +21,7 @@ import { OUTPUT_FORMATS, type OutputFormat } from './src/core/formats';
 import { CLAUDE_MODELS, DEFAULT_CLAUDE_MODEL, DEFAULT_GEMINI_MODEL, ENGINES, LANGUAGES, makeTranslator, setOfflineBackend, translateBook, type EngineId } from './src/core/translate';
 import Mlkit from './modules/mlkit-translate/src/MlkitTranslateModule';
 import { BUILTIN_SKINS, type Skin } from './src/core/skins';
-import { addToLibrary, downloadBook, installSkinFromPicker, loadInstalledSkins, loadLibrary, loadLibraryBook, loadSettings, makeOutput, openBookUri, pickBook, pickImage, pickImages, removeFromLibrary, removeSkin, reopenPdf, saveOutputToFolder, saveSettings, saveVocab, loadVocab, shareOutput, shareText, transformImage, updateEntry, storageFromSettings, syncLibrary, downloadCloudBook, syncEntry, pickPagePhotos, photosToBook, savedPagePhotos, deletePagePhotos, type Output, type Settings } from './src/platform';
+import { addToLibrary, downloadBook, installSkinFromPicker, loadInstalledSkins, loadLibrary, loadLibraryBook, loadSettings, makeOutput, openBookUri, pickBook, pickImage, pickImages, removeFromLibrary, removeSkin, reopenPdf, saveOutputToFolder, saveSettings, saveVocab, loadVocab, shareOutput, shareText, transformImage, updateEntry, storageFromSettings, syncLibrary, piperSupported, listPiperVoices, importPiperVoiceFromFiles, listCloudVoices, downloadCloudVoice, removePiperVoice, loadPiperVoice, piperSpeak, piperStop, type PiperVoice, downloadCloudBook, syncEntry, pickPagePhotos, photosToBook, savedPagePhotos, deletePagePhotos, type Output, type Settings } from './src/platform';
 
 import appConfig from './app.json';
 
@@ -1110,8 +1111,28 @@ function OfflineBox({ settings, update }: { settings: Settings; update: (s: Part
   );
 }
 
-function VoicePicker({ visible, lang, value, onPick, onClose }: { visible: boolean; lang: string; value: string; onPick: (id: string) => void; onClose: () => void }) {
+function VoicePicker({ visible, lang, value, onPick, onClose, settings }: { visible: boolean; lang: string; value: string; onPick: (id: string) => void; onClose: () => void; settings: Settings }) {
   const [voices, setVoices] = useState<Speech.Voice[] | null>(null);
+  const [own, setOwn] = useState<PiperVoice[]>([]);
+  const [cloud, setCloud] = useState<CloudVoice[] | null>(null);
+  const [ownBusy, setOwnBusy] = useState('');
+  const canOwn = useMemo(() => piperSupported(), []);
+  useEffect(() => {
+    if (visible && canOwn) setOwn(listPiperVoices());
+  }, [visible, canOwn]);
+  const ownAct = async (what: string, f: () => Promise<PiperVoice | null | void>) => {
+    setOwnBusy(what);
+    try {
+      const v = await f();
+      setOwn(listPiperVoices());
+      if (v) onPick(v.id);
+    } catch (e: any) {
+      Alert.alert('Vlastní hlas', String(e?.message ?? e));
+    } finally {
+      setOwnBusy('');
+    }
+  };
+  const showCloud = () => ownAct('Hledám hlasy na Disku…', async () => setCloud(await listCloudVoices(settings)));
   const [all, setAll] = useState(false);
   useEffect(() => {
     if (visible) Speech.getAvailableVoicesAsync().then(setVoices).catch(() => setVoices([]));
@@ -1134,6 +1155,41 @@ function VoicePicker({ visible, lang, value, onPick, onClose }: { visible: boole
             Nastavení Androidu → Převod textu na řeč (Google) → Nainstalovat hlasová data.
           </Text>
           <ScrollView>
+            <Text style={[st.btnText, { fontWeight: '600', marginTop: 4 }]}>🎙 Vlastní hlasy (Piper, bez internetu)</Text>
+            {!canOwn ? (
+              <Text style={st.hint}>Vlastní hlasy potřebují novou verzi aplikace (APK) a telefon s procesorem ARM.</Text>
+            ) : (
+              <>
+                {own.map((v) => (
+                  <Pressable key={v.id} onPress={() => onPick(v.id)} onLongPress={() => Alert.alert('Odebrat hlas z telefonu?', v.name, [{ text: 'Zrušit', style: 'cancel' }, { text: 'Odebrat', style: 'destructive', onPress: () => { removePiperVoice(v.id); setOwn(listPiperVoices()); if (value === v.id) onPick(''); } }])} style={st.chapterRow}>
+                    <Text style={[st.btnText, { flex: 1 }, v.id === value && { fontWeight: '700', color: C.accent }]}>{v.name}</Text>
+                    <Text style={st.hint}>{v.id === value ? '✓ vybraný' : 'podržte = odebrat'}</Text>
+                  </Pressable>
+                ))}
+                {!own.length ? <Text style={st.hint}>Zatím žádný. Ve Windows: Nastavení → Součásti → Vlastní hlas → 📱 Poslat hlas do telefonu, pak tady ☁ Z Disku. Nebo zkopírujte do telefonu oba soubory hlasu (.onnx a .onnx.json).</Text> : null}
+                {ownBusy ? (
+                  <View style={st.row}><ActivityIndicator color={C.accent} /><Text style={st.hint}>{ownBusy}</Text></View>
+                ) : (
+                  <View style={[st.row, { flexWrap: 'wrap', gap: 6 }]}>
+                    <Btn small label="☁ Z Disku / Synology…" onPress={showCloud} />
+                    <Btn small label="📁 Ze souborů…" onPress={() => ownAct('Připravuji hlas…', importPiperVoiceFromFiles)} />
+                  </View>
+                )}
+                {cloud && !ownBusy ? (
+                  cloud.length ? (
+                    cloud.map((v) => (
+                      <Pressable key={v.onnx.id} onPress={() => { setCloud(null); ownAct(`Stahuji hlas ${v.name} (${v.onnx.size ? `${Math.round(Number(v.onnx.size) / 1e6)} MB` : 'asi 60 MB'})…`, () => downloadCloudVoice(settings, v)); }} style={st.chapterRow}>
+                        <Text style={[st.btnText, { flex: 1 }]}>⬇ {v.name}</Text>
+                        <Text style={st.hint}>{v.onnx.size ? `${Math.round(Number(v.onnx.size) / 1e6)} MB` : ''}</Text>
+                      </Pressable>
+                    ))
+                  ) : (
+                    <Text style={st.hint}>Na Disku zatím žádný hlas není. Ve Windows ho pošlete tlačítkem 📱 Poslat hlas do telefonu (Nastavení → Součásti → Vlastní hlas).</Text>
+                  )
+                ) : null}
+              </>
+            )}
+            <Text style={[st.btnText, { fontWeight: '600', marginTop: 8 }]}>📱 Hlasy Androidu</Text>
             <Pressable onPress={() => onPick('')} style={st.chapterRow}>
               <Text style={[st.btnText, { flex: 1 }, !value && { fontWeight: '700', color: C.accent }]}>Výchozí hlas pro jazyk knihy</Text>
             </Pressable>
@@ -1467,12 +1523,22 @@ function ReaderView({ reading, settings, update, onClose: closeReader, onEntry }
     setPaused(false);
     setSpeaking(false);
     Speech.stop().catch(() => undefined);
+    piperStop();
     web.current?.injectJavaScript('window.readerSpeak&&window.readerSpeak(-1);true;');
   };
   // místo čtení: odstavec a věta (Android neumí hlas pozastavit – pokračuje se od věty, kde se zastavil)
   const speakAt = useRef({ block: 0, part: 0 });
   const pausedRef = useRef(false);
   const [paused, setPaused] = useState(false);
+  /** první věta dalšího odstavce v kapitole (pro přípravu vlastním hlasem předem) */
+  const nextParagraph = (i: number): string | null => {
+    const blocks = book.chapters[chapter]?.blocks ?? [];
+    for (let j = i + 1; j < blocks.length; j++) {
+      const b = blocks[j];
+      if ((b.type === 'p' || b.type === 'h') && (b as { text: string }).text.trim()) return splitSentences((b as { text: string }).text)[0] ?? null;
+    }
+    return null;
+  };
   speakFromRef.current = (from: number, fromPart = 0) => {
     if (!speakingRef.current || pausedRef.current) return;
     const blocks = book.chapters[chapter]?.blocks ?? [];
@@ -1488,20 +1554,20 @@ function ReaderView({ reading, settings, update, onClose: closeReader, onEntry }
     const text = (blocks[i] as { text: string }).text;
     web.current?.injectJavaScript(`window.readerSpeak&&window.readerSpeak(${i});true;`);
     // odstavec po větách (krátké věty dohromady), aby šlo pokračovat od věty
-    const parts: string[] = [];
-    let cur = '';
-    for (const sent of text.match(/[^.!?…]+[.!?…]*\s*/g) ?? [text]) {
-      if ((cur + sent).length > 280 && cur) {
-        parts.push(cur);
-        cur = '';
-      }
-      cur += sent;
-    }
-    if (cur.trim()) parts.push(cur);
+    const parts = splitSentences(text);
     const say = (k: number) => {
       if (!speakingRef.current || pausedRef.current) return;
       if (k >= parts.length) return speakFromRef.current(i + 1);
       speakAt.current = { block: i, part: k };
+      if (isPiperVoice(prefs.ttsVoice)) {
+        // vlastní hlas: další věta (i z dalšího odstavce) se připraví, zatímco tahle hraje
+        const next = parts[k + 1] ?? nextParagraph(i);
+        loadPiperVoice(prefs.ttsVoice!)
+          .then(() => piperSpeak(parts[k], prefs.ttsRate ?? 1, next))
+          .then((done) => { if (done) say(k + 1); })
+          .catch((e: any) => { stopSpeaking(); setNotice(`⚠ ${e?.message ?? e}`); });
+        return;
+      }
       Speech.speak(parts[k], {
         language: ttsLang,
         voice: prefs.ttsVoice || undefined,
@@ -1516,6 +1582,7 @@ function ReaderView({ reading, settings, update, onClose: closeReader, onEntry }
     pausedRef.current = true;
     setPaused(true);
     Speech.stop().catch(() => undefined);
+    piperStop();
   };
   const resumeSpeaking = () => {
     pausedRef.current = false;
@@ -1535,6 +1602,7 @@ function ReaderView({ reading, settings, update, onClose: closeReader, onEntry }
   /** Čtení nahlas od zvoleného odstavce (podržení prstu na odstavci → Číst odsud); během čtení přeskočí na něj. */
   const speakFrom = (i: number) => {
     Speech.stop().catch(() => undefined);
+    piperStop();
     speakingRef.current = true;
     pausedRef.current = false;
     setPaused(false);
@@ -1546,6 +1614,7 @@ function ReaderView({ reading, settings, update, onClose: closeReader, onEntry }
   useEffect(() => () => {
     speakingRef.current = false;
     Speech.stop().catch(() => undefined);
+    piperStop();
   }, []);
 
   return (
@@ -1584,12 +1653,13 @@ function ReaderView({ reading, settings, update, onClose: closeReader, onEntry }
           <Pressable onPress={stopSpeaking} hitSlop={8} accessibilityLabel="Zastavit čtení"><Text style={{ color: theme.fg, fontSize: 17 }}>⏹</Text></Pressable>
         </View>
       ) : null}
-      <VoicePicker visible={voicePick} lang={ttsLang} value={prefs.ttsVoice ?? ''} onClose={() => setVoicePick(false)}
+      <VoicePicker visible={voicePick} lang={ttsLang} value={prefs.ttsVoice ?? ''} onClose={() => setVoicePick(false)} settings={settings}
         onPick={(id) => {
           update({ reader: { ...prefs, ttsVoice: id } });
           if (speakingRef.current && !pausedRef.current) {
             // hned dál novým hlasem od stejné věty
             pausedRef.current = true;
+            piperStop();
             Speech.stop().then(() => { pausedRef.current = false; setTimeout(() => speakFromRef.current(speakAt.current.block, speakAt.current.part), 50); }).catch(() => undefined);
           }
         }} />

@@ -91,14 +91,11 @@ Potíže, které by bylo potřeba vyřešit:
 
 ---
 
-# Plán: vlastní hlas Piper (.onnx) ve čtečce pro Android (domluveno 27. 12. 2026, zatím ne)
+# Hotovo: vlastní hlas Piper (.onnx) ve čtečce pro Android (27. 12. 2026, verze 1.2.1)
 
-- Čtečka: v nabídce hlasů „🎙 Vlastní hlas…“ – načíst `jméno.onnx` + `jméno.onnx.json` (ze souboru nebo z Google Disku
-  / Synology přes synchronizaci) a číst jím bez internetu; stejné hlasy jako ve Windows (Jirka, vlastní natrénovaný).
-- Běh v telefonu: sherpa-onnx (Apache 2.0) jako nativní modul, převod textu na zvuk po větách, přehrávání s předstihem
-  (další věta se připravuje, zatímco hraje aktuální), pozastavit / rychlost jako u systémových hlasů.
-- Vyžaduje nové sestavení APK (nativní modul) – jen až to uživatel odsouhlasí. Pak už další úpravy přijdou
-  aktualizací bez APK (expo-updates, od verze 1.2.1).
+- Modul `prekladac-android/modules/piper-tts` (sherpa-onnx 1.13.8 – poslední s espeak-ng; stáhne se při sestavení),
+  údaje pro sherpa-onnx se připíšou na konec .onnx (`src/core/piper.ts`), Windows posílá hlas tlačítkem
+  „📱 Poslat hlas do telefonu“ (`cloud_sync.send_voice`). Zbývá: ukázka hlasu při výběru, audiokniha v telefonu.
 
 ---
 

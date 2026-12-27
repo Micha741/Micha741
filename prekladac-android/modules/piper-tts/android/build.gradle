@@ -1,0 +1,63 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.pipertts'
+version = '0.1.0'
+
+// sherpa-onnx (Apache 2.0) – převod textu na řeč hlasy Piper v telefonu bez internetu.
+// Verze 1.13.x je poslední s espeak-ng (výslovnost pro Piper); od 2.0 espeak-ng nemá.
+// Knihovna a data výslovnosti se stáhnou z GitHubu při sestavení (do repozitáře se neukládají).
+def sherpaVersion = '1.13.8'
+def sherpaDir = new File(buildDir, "sherpa-onnx-${sherpaVersion}")
+def aarFile = new File(sherpaDir, "sherpa-onnx-${sherpaVersion}.aar")
+def espeakFile = new File(sherpaDir, 'espeak-ng-data.tar.bz2')
+def unpacked = new File(sherpaDir, 'aar')
+def espeakAssets = new File(sherpaDir, 'assets')
+
+def fetch = { String url, File dest ->
+  if (dest.exists() && dest.length() > 0) return
+  dest.parentFile.mkdirs()
+  def tmp = new File(dest.path + '.part')
+  logger.lifecycle("Stahuji ${url}")
+  new URL(url).withInputStream { i -> tmp.withOutputStream { o -> o << i } }
+  tmp.renameTo(dest)
+}
+fetch("https://github.com/k2-fsa/sherpa-onnx/releases/download/v${sherpaVersion}/sherpa-onnx-${sherpaVersion}.aar", aarFile)
+fetch('https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/espeak-ng-data.tar.bz2', espeakFile)
+if (!new File(unpacked, 'classes.jar').exists()) {
+  // jen telefony ARM (téměř všechny) – x86 knihovny by zbytečně zvětšily APK o desítky MB
+  project.copy {
+    from zipTree(aarFile)
+    include 'classes.jar', 'jni/arm64-v8a/**', 'jni/armeabi-v7a/**'
+    into unpacked
+  }
+}
+if (!new File(espeakAssets, 'espeak-ng-data/phontab').exists()) {
+  project.copy {
+    from tarTree(resources.bzip2(espeakFile))
+    into espeakAssets
+  }
+}
+
+android {
+  namespace "expo.modules.pipertts"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+  sourceSets {
+    main {
+      jniLibs.srcDirs += [new File(unpacked, 'jni')]
+      assets.srcDirs += [espeakAssets]
+    }
+  }
+  lintOptions {
+    abortOnError false
+  }
+}
+
+dependencies {
+  implementation files(new File(unpacked, 'classes.jar'))
+}
