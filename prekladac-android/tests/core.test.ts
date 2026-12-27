@@ -5,7 +5,8 @@ import { cp1250Decode, decodeAny, fromBase64, toBase64, utf8Decode, utf8Encode }
 import { readBook, writeBook, bookPlainText } from '../src/core/formats';
 import { compressPalmDoc, decompressPalmDoc, readPdb } from '../src/core/palmdoc';
 import { pdfHtml } from '../src/core/pdf';
-import { makeTranslator, translateBook, type Translator } from '../src/core/translate';
+import { isOverloaded, makeTranslator, rankGeminiModels, translateBook, type Translator } from '../src/core/translate';
+import { checkLabel, runningLabel } from '../src/core/updates';
 import { imageSize } from '../src/core/docx';
 
 // malé „obrázky“ se správnou hlavičkou (rozměry 120×80)
@@ -778,4 +779,42 @@ test('přenos nastavení QR kódem: odkaz z Windows (settings_transfer.py) se p�
   assert.match(tr.describeTransfer(tr.decodeTransfer(c.link)), /Google Disk \(i přihlášení\), Synology/);
   assert.throws(() => tr.decodeTransfer('https://example.com'), /není kód/);
   assert.throws(() => tr.decodeTransfer(tr.TRANSFER_PREFIX + 'AAAA'), /poškozený/);
+});
+
+test('Gemini: přetížený model → zkusí jiné dostupné modely (nejlepší první, Gemma nakonec)', async () => {
+  const gen = (id: string) => ({ name: `models/${id}`, supportedGenerationMethods: ['generateContent'] });
+  assert.deepEqual(
+    rankGeminiModels([gen('gemma-3-27b-it'), gen('gemini-2.5-flash'), gen('gemini-3.8-flash'), gen('gemini-3.1-pro'),
+      gen('gemini-3.8-flash-lite'), gen('gemini-2.5-flash-image'), { name: 'models/text-embedding-004', supportedGenerationMethods: ['embedContent'] }]),
+    ['gemini-3.8-flash', 'gemini-3.1-pro', 'gemini-3.8-flash-lite', 'gemini-2.5-flash', 'gemma-3-27b-it'],
+  );
+  assert.ok(isOverloaded(new Error('Gemini: chyba 503. The model is overloaded.')));
+  assert.ok(!isOverloaded(new Error('Gemini: neplatný nebo chybějící klíč (403).')));
+  const asked: string[] = [];
+  const fake = (async (u: string) => {
+    if (u.includes('/models?')) {
+      return new Response(JSON.stringify({ models: [gen('gemini-3.8-flash'), gen('gemini-3.1-pro'), gen('gemma-3-27b-it')] }), { status: 200 });
+    }
+    const m = /models\/([^:]+):/.exec(u)![1];
+    asked.push(m);
+    if (m !== 'gemma-3-27b-it') return new Response('{"error":{"message":"The model is overloaded."}}', { status: 503 });
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '["Hallo"]' }] } }] }), { status: 200 });
+  }) as unknown as typeof fetch;
+  const tr = makeTranslator('gemini', 'de', { geminiKey: 'K' }, fake);
+  assert.deepEqual(await tr.translate(['ahoj']), ['Hallo']);
+  assert.deepEqual(asked, ['gemini-3.8-flash', 'gemini-3.1-pro', 'gemma-3-27b-it']);
+  asked.length = 0;
+  await tr.translate(['ahoj']); // další část rovnou funkčním modelem
+  assert.deepEqual(asked, ['gemma-3-27b-it']);
+  const bad = (async () => new Response('{"error":{"message":"bad"}}', { status: 403 })) as unknown as typeof fetch;
+  await assert.rejects(makeTranslator('gemini', 'de', { geminiKey: 'K' }, bad).translate(['a']), /klíč/);
+});
+
+test('Aktualizace bez APK: srozumitelné texty', () => {
+  assert.match(runningLabel({ isEnabled: false, isEmbeddedLaunch: true }), /vývojová/);
+  assert.match(runningLabel({ isEnabled: true, isEmbeddedLaunch: true }), /z instalace/);
+  assert.match(runningLabel({ isEnabled: true, isEmbeddedLaunch: false, createdAt: new Date(2026, 11, 27, 9, 5) }), /27\. 12\. 2026 09:05/);
+  assert.match(checkLabel(false), /nejnovější/);
+  assert.match(checkLabel(true), /stahuji/);
+  assert.match(checkLabel(false, new Error('Network request failed')), /Bez internetu/);
 });

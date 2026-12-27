@@ -8,6 +8,8 @@ import { useKeepAwake } from 'expo-keep-awake';
 import { blockText, bookProgress, chapterHtml, DEFAULT_PREFS, parseReaderMessage, searchBook, THEMES, TURNS, type ReaderPrefs, type ReaderTheme, type ReaderTurn, type StartAt } from './src/core/reader';
 import { addVocab, MARK_COLORS, vocabText, type Highlight, type LibraryEntry, type MarkColor, type VocabItem } from './src/core/library';
 import * as Speech from 'expo-speech';
+import * as Updates from 'expo-updates';
+import { checkLabel, runningLabel } from './src/core/updates';
 import { ANDROID_HELP, ANDROID_HISTORY } from './src/core/changelog';
 import { GoogleDrive, markId, type SyncEntry } from './src/core/sync';
 import { addToHistory, googleBooksSuggestUrl, googleBooksUrl, opensLabel, openLibraryUrl, parseGoogleBooksFull, parseOpenLibraryFull, parseWikisourceSearch, wikisourceSearchUrl, type StoreBook, gutendexUrl, KIND_LABEL, mergeSuggestions, openLibrarySuggestUrl, parseGoogleBooks, parseGutendex, parseOpenLibrary, SOURCES, suggestionQuery, type FoundBook, type SourceKind, type Suggestion } from './src/core/sources';
@@ -266,6 +268,7 @@ export default function App() {
     <SafeAreaProvider>
       <SafeAreaView style={st.root} edges={['top', 'bottom']}>
         <StatusBar style={isDark(C.sidebar) ? 'light' : 'dark'} hidden={!!reading && !!settings.reader?.fullscreen} />
+        {!reading && <UpdateBanner />}
         {reading ? (
           <ReaderView
             reading={reading}
@@ -874,6 +877,9 @@ function SettingsScreen({ settings, update, skin }: { settings: Settings; update
               Čte, překládá a převádí knihy: otevře EPUB, PDF, DOCX, TXT, MOBI, PDB a projekty z Překladače na počítači; uloží EPUB, MOBI, PDF, DOCX, PDB, TXT. Převody používají stejná pravidla jako
               verze pro Windows. AZW3 a KFX jako vstup a skeny PDF (OCR) zatím převádějte na počítači.
             </Text>
+          </Box>
+          <Box title="Aktualizace aplikace">
+            <UpdateBox />
           </Box>
           <Box title="Nápověda">
             {ANDROID_HELP.map((h) => (
@@ -1968,6 +1974,52 @@ function SearchScreen({ onBook, settings, update, library }: { onBook: (b: Book)
 }
 
 // ------------------------------------------------------------ drobné prvky
+/** Nová verze se stáhne sama při spuštění (bez APK); tady jde hned restartovat. */
+function UpdateBanner() {
+  const { isUpdatePending } = Updates.useUpdates();
+  if (!isUpdatePending) return null;
+  return (
+    <View style={[st.box, { flexDirection: 'row', alignItems: 'center', margin: 6, marginBottom: 0 }]}>
+      <Text style={[st.btnText, { flex: 1 }]}>Nová verze aplikace je stažená.</Text>
+      <Btn small primary label="🔄 Restartovat" onPress={() => Updates.reloadAsync().catch(() => undefined)} />
+    </View>
+  );
+}
+
+/** Nastavení → Info: co běží, ruční kontrola a stažení aktualizace. */
+function UpdateBox() {
+  const { currentlyRunning, isUpdatePending } = Updates.useUpdates();
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const check = async () => {
+    setBusy(true);
+    setMsg('Zjišťuji…');
+    try {
+      const res = await Updates.checkForUpdateAsync();
+      setMsg(checkLabel(res.isAvailable));
+      if (res.isAvailable) {
+        await Updates.fetchUpdateAsync();
+        setMsg('✓ Nová verze je stažená – klepněte na Restartovat.');
+      }
+    } catch (e) {
+      setMsg(checkLabel(false, e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <View>
+      <Text style={st.hint}>{runningLabel({ isEnabled: Updates.isEnabled, isEmbeddedLaunch: currentlyRunning.isEmbeddedLaunch, createdAt: currentlyRunning.createdAt })}</Text>
+      <Text style={st.hint}>Opravy a novinky (kromě nových součástí telefonu) přicházejí samy po spuštění aplikace – bez instalace APK.</Text>
+      <View style={{ flexDirection: 'row', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
+        <Btn small label="🔍 Zkontrolovat aktualizaci" disabled={busy || !Updates.isEnabled} onPress={check} />
+        {isUpdatePending && <Btn small primary label="🔄 Restartovat" onPress={() => Updates.reloadAsync().catch(() => undefined)} />}
+      </View>
+      {!!msg && <Text style={[st.hint, { marginTop: 4 }]}>{msg}</Text>}
+    </View>
+  );
+}
+
 function Box({ title, children }: { title: string; children: ReactNode }) {
   return (
     <View style={st.box}>

@@ -110,6 +110,32 @@ async function httpJson(f: Fetch, url: string, init: RequestInit, service: strin
   return JSON.parse(text);
 }
 
+/** Přetížená nebo dočasně nedostupná služba (503, 500, 529, „overloaded“) – stojí za to zkusit jiný model. */
+export function isOverloaded(e: unknown): boolean {
+  const m = String((e as any)?.message ?? e);
+  return /chyba (500|502|503|504|529)\b|overload|přetížen|unavailable|high demand/i.test(m);
+}
+
+/** Textové modely Gemini seřazené od nejlepšího pro překlad (jako ve Windows): vyšší generace, Pro > Flash > Lite,
+ *  stabilní před náhledem, Gemma a modely s kódovým jménem na konec. */
+export function rankGeminiModels(models: { name?: string; supportedGenerationMethods?: string[] }[]): string[] {
+  const skip = /image|tts|audio|live|embedding|imagen|veo|aqa|learnlm|robotics|computer-use|lyria|nano-banana|transcribe|custom-?tools/;
+  const rows: { id: string; score: number; late: number; preview: number }[] = [];
+  for (const m of models) {
+    const id = String(m.name ?? '').split('/').pop() ?? '';
+    if (!/^(gemini|gemma)/.test(id) || skip.test(id) || !(m.supportedGenerationMethods ?? []).includes('generateContent')) continue;
+    const ver = parseFloat(/-(\d+(?:\.\d+)?)(?:-|$)/.exec(id)?.[1] ?? '0');
+    const tier = /-pro\b/.test(id) ? 0.5 : /-lite\b/.test(id) ? -0.5 : /-flash\b/.test(id) ? 0 : null;
+    const gemma = id.startsWith('gemma');
+    rows.push({ id, score: ver + (tier ?? 0), late: gemma ? 2 : tier === null ? 1 : 0, preview: /preview|exp/.test(id) ? 1 : 0 });
+  }
+  rows.sort((a, b) => a.late - b.late || b.score - a.score || a.preview - b.preview || a.id.localeCompare(b.id));
+  return rows.map((r) => r.id);
+}
+
+/** Kolik jiných modelů Gemini zkusit, když je zvolený přetížený. */
+export const GEMINI_OTHER_MODELS = 8;
+
 export function makeTranslator(id: EngineId, target: string, s: EngineSettings, f: Fetch = fetch): Translator {
   const L = langOf(target);
   switch (id) {
@@ -216,12 +242,9 @@ export function makeTranslator(id: EngineId, target: string, s: EngineSettings, 
     }
     case 'gemini': {
       if (!s.geminiKey) throw new Error('Chybí API klíč pro Gemini (Nastavení).');
-      const model = s.geminiModel || DEFAULT_GEMINI_MODEL;
-      return {
-        maxChars: 12000,
-        maxItems: 80,
-        async translate(texts, signal) {
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+      let model = s.geminiModel || DEFAULT_GEMINI_MODEL;
+      const ask = async (m: string, texts: string[], signal?: AbortSignal) => {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`;
           const j = await httpJson(f, url, {
             method: 'POST',
             signal,
@@ -235,6 +258,38 @@ export function makeTranslator(id: EngineId, target: string, s: EngineSettings, 
           const text = (j.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? '').join('');
           if (!text) throw new Error('Gemini nevrátil žádný text (možná blokovaný obsah).');
           return parseArray(text);
+      };
+      return {
+        maxChars: 12000,
+        maxItems: 80,
+        async translate(texts, signal) {
+          try {
+            return await ask(model, texts, signal);
+          } catch (e) {
+            if (!isOverloaded(e) || signal?.aborted) throw e;
+            // zvolený model je přetížený – zkusí jiné dostupné modely (nejlepší první, Gemma nakonec)
+            let others: string[] = [];
+            try {
+              const j = await httpJson(f, 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000',
+                { signal, headers: { 'x-goog-api-key': s.geminiKey! } }, 'Gemini');
+              others = rankGeminiModels(j.models ?? []).filter((m) => m !== model).slice(0, GEMINI_OTHER_MODELS);
+            } catch {
+              throw e;
+            }
+            let last: unknown = e;
+            for (const m of others) {
+              if (signal?.aborted) break;
+              try {
+                const out = await ask(m, texts, signal);
+                model = m; // další části knihy už rovnou tímto modelem
+                return out;
+              } catch (e2) {
+                last = e2;
+                if (!isOverloaded(e2) && !/chyba 404|not found|not supported/i.test(String((e2 as any)?.message ?? e2))) throw e2;
+              }
+            }
+            throw last;
+          }
         },
       };
     }

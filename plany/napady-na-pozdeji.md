@@ -91,6 +91,17 @@ Potíže, které by bylo potřeba vyřešit:
 
 ---
 
+# Plán: vlastní hlas Piper (.onnx) ve čtečce pro Android (domluveno 27. 12. 2026, zatím ne)
+
+- Čtečka: v nabídce hlasů „🎙 Vlastní hlas…“ – načíst `jméno.onnx` + `jméno.onnx.json` (ze souboru nebo z Google Disku
+  / Synology přes synchronizaci) a číst jím bez internetu; stejné hlasy jako ve Windows (Jirka, vlastní natrénovaný).
+- Běh v telefonu: sherpa-onnx (Apache 2.0) jako nativní modul, převod textu na zvuk po větách, přehrávání s předstihem
+  (další věta se připravuje, zatímco hraje aktuální), pozastavit / rychlost jako u systémových hlasů.
+- Vyžaduje nové sestavení APK (nativní modul) – jen až to uživatel odsouhlasí. Pak už další úpravy přijdou
+  aktualizací bez APK (expo-updates, od verze 1.2.1).
+
+---
+
 # Plán: nahrávací studio a LED mikrofonu pro Android (odloženo – nejdřív doladit Windows, domluveno 16. 12. 2026)
 
 - Android zatím nahrávací studio nemá. Nejdřív samotné studio jako ve Windows (`prekladac/qt_voice_studio.py`,

@@ -146,6 +146,17 @@
       "eas": {
         "projectId": "cc32578f-eecd-4640-a6ab-49a737d994d4"
       }
+    },
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/cc32578f-eecd-4640-a6ab-49a737d994d4",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0,
+      "requestHeaders": {
+        "expo-channel-name": "preview"
+      }
     }
   }
 }
