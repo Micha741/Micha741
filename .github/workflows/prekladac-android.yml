@@ -28,7 +28,7 @@ jobs:
         run: npx expo export --platform android --output-dir /tmp/export
 
   # Zkušební nativní sestavení přímo na GitHubu (nespotřebuje sestavení na Expo): ověří, že se zkompiluje
-  # vlastní modul (ML Kit – překlad a čtení textu z fotky), všechny knihovny a oprávnění, a uloží APK ke stažení.
+  # vlastní moduly (ML Kit – překlad a čtení textu z fotky; sherpa-onnx – vlastní hlas Piper), všechny knihovny a oprávnění, a uloží APK ke stažení.
   native:
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -63,6 +63,15 @@ jobs:
           $AAPT dump permissions "$APK" | tee perms.txt
           grep -q "android.permission.CAMERA" perms.txt
           unzip -l "$APK" | grep -i -E "mlkit|text.recognition|ocr" | head -5 || true
+      - name: Kontrola APK (vlastní hlas Piper – sherpa-onnx a výslovnost espeak-ng)
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          unzip -l "$APK" > files.txt
+          grep -q "lib/arm64-v8a/libsherpa-onnx-jni.so" files.txt
+          grep -q "lib/arm64-v8a/libonnxruntime.so" files.txt
+          grep -q "assets/espeak-ng-data/cs_dict" files.txt
+          grep -q "assets/espeak-ng-data/phontab" files.txt
+          ls -la "$APK"
       - uses: actions/upload-artifact@v4
         with:
           name: prekladac-android-zkusebni-apk

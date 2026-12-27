@@ -4763,3 +4763,39 @@ def test_book_write_waits_on_overload_then_offers_written(qapp, tmp_path, monkey
     wait()
     assert shown and "1 z 3 kapitol" in shown[0] and "Uloženo (1 z 3 kapitol)" in b.logv.toPlainText()
     win.close()
+
+
+def test_send_voice_to_phone_button(qapp, monkeypatch, tmp_path):
+    import cloud_sync
+    import qt_cloud
+    import qt_main
+    import tts_win
+    from PySide6 import QtWidgets
+    win = qt_main.MainWindow()
+    st = win.settings
+    msgs = []
+    monkeypatch.setattr(QtWidgets.QMessageBox, "information", lambda _p, _t, text, *a, **k: msgs.append(text))
+    monkeypatch.setattr(QtWidgets.QMessageBox, "warning", lambda _p, _t, text, *a, **k: msgs.append("⚠" + text))
+    monkeypatch.setattr(tts_win, "piper_installed", lambda lang=None: [])
+    st.send_voice_to_phone()
+    assert "Zatím tu není žádný hlas" in msgs[-1]
+    model = tmp_path / "muj.onnx"
+    model.write_bytes(b"ONNX")
+    (tmp_path / "muj.onnx.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(tts_win, "piper_installed", lambda lang=None: [{"label": "Muj (vlastní hlas)", "model": str(model)}])
+    monkeypatch.setattr(qt_cloud, "storage_from_cfg", lambda cfg: None)
+    st.send_voice_to_phone()
+    assert "Google Disk nebo Synology" in msgs[-1]
+    sent = []
+
+    class Store:
+        name = "Google Disk"
+
+    monkeypatch.setattr(qt_cloud, "storage_from_cfg", lambda cfg: Store())
+    monkeypatch.setattr(cloud_sync, "send_voice", lambda s, m, prog=None: (sent.append(m), prog(4, 4)))
+    monkeypatch.setattr(QtWidgets.QInputDialog, "getItem", lambda *a, **k: (a[3][0], True))
+    monkeypatch.setattr(qt_main, "run_bg", lambda fn, done, owner=None: done(fn(), None))
+    st.send_voice_to_phone()
+    qapp.processEvents()
+    assert sent == [str(model)] and "Z Disku / Synology" in msgs[-1]
+    assert st.b_phone_voice.isEnabled()

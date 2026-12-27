@@ -532,6 +532,13 @@ Z vašich nahrávek se natrénuje hlas Piper (stejný typ jako Jirka, ale s vaš
    Hlas se objeví ve čtečce (Čtení nahlas → hlas) a v audioknize (okno knihy → Kniha → Audiokniha).
    Importovat jde i jakýkoli jiný hlas Piper (.onnx s .onnx.json), třeba z https://huggingface.co/rhasspy/piper-voices.
 
+4b. Hlas i v telefonu (aplikace Překladač pro Android, bez internetu)
+   Nastavení → Součásti → Vlastní hlas → 📱 Poslat hlas do telefonu… → vyberte hlas. Nahraje se na Google Disk
+   nebo Synology (stejné nastavení jako synchronizace knih, složka Překladač).
+   V telefonu: otevřete knihu → 🔊 čtení nahlas → 🗣 → ☁ Z Disku / Synology → klepněte na hlas (asi 60 MB,
+   nejlépe přes Wi-Fi). Pak čte tímto hlasem bez internetu. Jde to i bez Disku: zkopírujte oba soubory
+   (.onnx a .onnx.json) do telefonu a zvolte 📁 Ze souborů. Podržením prstu na hlasu ho z telefonu odeberete.
+
 Kvalita: s 600+ kvalitními nahrávkami bývá vlastní hlas znatelně přirozenější než Jirka; dokonalost cloudových
 hlasů (Chirp 3 HD) ale offline hlas Piper nedosáhne. Nahrávejte jen svůj hlas, nebo hlas člověka, který s tím souhlasí.
 

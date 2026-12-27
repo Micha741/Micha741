@@ -115,6 +115,8 @@ export interface Storage {
   readonly name: string;
   listFiles(): Promise<{ id: string; name: string; size?: string }[]>;
   download(fileId: string): Promise<Uint8Array>;
+  /** adresa a hlavičky pro stažení velkého souboru rovnou do souboru (hlas Piper ~60 MB) */
+  fileRequest(fileId: string): Promise<{ url: string; headers: Record<string, string> }>;
   upload(name: string, data: Uint8Array, mime: string, fileId?: string): Promise<string>;
   getState(): Promise<{ state: SyncState; fileId: string }>;
   sync(local: Partial<SyncState>): Promise<SyncState>;
@@ -220,6 +222,10 @@ export class GoogleDrive implements Storage {
     return this.req('GET', `${API}/${fileId}?alt=media`);
   }
 
+  async fileRequest(fileId: string): Promise<{ url: string; headers: Record<string, string> }> {
+    return { url: `${API}/${fileId}?alt=media`, headers: { Authorization: `Bearer ${await this.accessToken()}` } };
+  }
+
   /** Nahraje soubor do složky Překladač (fileId = přepsat existující). Vrátí id souboru. */
   async upload(name: string, data: Uint8Array, mime: string, fileId = ''): Promise<string> {
     if (fileId) return (await this.json('PATCH', `${UPLOAD}/${fileId}?uploadType=media&fields=id`, data, { 'Content-Type': mime })).id;
@@ -308,6 +314,10 @@ export class WebDav implements Storage {
   async download(fileId: string): Promise<Uint8Array> {
     await this.folder();
     return (await this.req('GET', this.url(fileId))).data;
+  }
+
+  async fileRequest(fileId: string): Promise<{ url: string; headers: Record<string, string> }> {
+    return { url: this.url(fileId), headers: { Authorization: `Basic ${toBase64(utf8Encode(`${this.user}:${this.password}`))}` } };
   }
 
   async upload(name: string, data: Uint8Array, mime: string, fileId = ''): Promise<string> {

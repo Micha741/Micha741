@@ -2934,13 +2934,18 @@ class SettingsPage(QtWidgets.QWidget):
         b_lt.setToolTip("S grafikou NVIDIA (např. RTX 3050) přes WSL – bez Colabu a bez odpojování.")
         b_lt.clicked.connect(lambda: (__import__("qt_voice_studio").LocalTrainDialog(self).exec(),
                                       self._show_custom_voices()))
+        self.b_phone_voice = QtWidgets.QPushButton("📱 Poslat hlas do telefonu…")
+        self.b_phone_voice.setToolTip("Nahraje hlas na Google Disk / Synology (složka Překladač). V telefonu ve čtečce: "
+                                      "🗣 → ☁ Z Disku / Synology – pak čte tímto hlasem bez internetu.")
+        self.b_phone_voice.clicked.connect(self.send_voice_to_phone)
         vg.addWidget(b_st, 1, 0)
         vg.addWidget(b_lt, 1, 1)
         vg.addWidget(b_im, 1, 2)
         vg.addWidget(b_hl, 1, 3)
+        vg.addWidget(self.b_phone_voice, 2, 0, 1, 2)
         vg.setColumnStretch(4, 1)
         self.voices_info = label("", "Hint")
-        vg.addWidget(self.voices_info, 2, 0, 1, 5)
+        vg.addWidget(self.voices_info, 3, 0, 1, 5)
         self._show_custom_voices()
         lay.addWidget(vbox)
 
@@ -3417,6 +3422,50 @@ class SettingsPage(QtWidgets.QWidget):
 
         if import_voice_dialog(self):
             self._show_custom_voices()
+
+    def send_voice_to_phone(self):
+        """Hlas Piper (vlastní nebo Jirka…) na Google Disk / Synology – telefon si ho stáhne ve čtečce."""
+        import cloud_sync
+        import qt_cloud
+        import tts_win
+
+        voices = [v for v in tts_win.piper_installed() if Path(str(v["model"]) + ".json").is_file()]
+        if not voices:
+            QtWidgets.QMessageBox.information(self, "Poslat hlas do telefonu",
+                                              "Zatím tu není žádný hlas Piper. Importujte vlastní hlas (📥) nebo stáhněte Jirku "
+                                              "(Součásti → Čtení nahlas).")
+            return
+        st = qt_cloud.storage_from_cfg(self.win.cfg)
+        if st is None:
+            QtWidgets.QMessageBox.information(self, "Poslat hlas do telefonu",
+                                              "Nejdřív nastavte Google Disk nebo Synology: Čtečka → ☁ Moje knihy (stejné jako "
+                                              "pro synchronizaci knih s telefonem).")
+            return
+        labels = [f"{v['label']} – {Path(v['model']).stat().st_size // 1_000_000} MB" for v in voices]
+        pick, ok = QtWidgets.QInputDialog.getItem(self, "Poslat hlas do telefonu", "Který hlas poslat do telefonu?",
+                                                  labels, 0, False)
+        if not ok:
+            return
+        v = voices[labels.index(pick)]
+        btn = self.b_phone_voice
+        btn.setEnabled(False)
+
+        def prog(done, total):
+            bridge().later(lambda: btn.setText(f"📱 Nahrávám… {done * 100 // max(1, total)} %"))
+
+        def done(_res, err):
+            btn.setEnabled(True)
+            btn.setText("📱 Poslat hlas do telefonu…")
+            if err:
+                QtWidgets.QMessageBox.warning(self, "Poslat hlas do telefonu", str(err))
+            else:
+                QtWidgets.QMessageBox.information(
+                    self, "Poslat hlas do telefonu",
+                    f"Hlas je na {st.name} (složka Překladač).\n\nV telefonu otevřete knihu, spusťte 🔊 čtení nahlas, "
+                    "klepněte na 🗣 a zvolte ☁ Z Disku / Synology. Hlas se stáhne (asi 60 MB, nejlépe přes Wi-Fi) "
+                    "a pak čte bez internetu.")
+
+        run_bg(lambda: cloud_sync.send_voice(st, v["model"], prog), done, owner=self)
 
     def _show_custom_voices(self):
         import tts_win

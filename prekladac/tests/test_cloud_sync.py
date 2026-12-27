@@ -183,3 +183,72 @@ def test_storage_from_config_picks_provider():
     assert isinstance(cs.storage_from_config(eng, "webdav"), cs.WebDav)
     assert isinstance(cs.storage_from_config({"webdav": eng["webdav"]}), cs.WebDav)
     assert cs.storage_from_config({"gdrive": {"client_id": "c"}}) is None     # nepřihlášeno
+
+
+class FakeGoogleResumable(FakeGoogle):
+    """Navíc nahrávání po částech (resumable): první požadavek vrátí adresu, části 308, poslední id."""
+
+    def __init__(self):
+        super().__init__()
+        self.sessions = {}
+
+    def __call__(self, req, timeout=0):
+        url, method = req.full_url, req.get_method()
+        if "uploadType=resumable" in url:
+            meta = json.loads(req.data or b"{}")
+            fid = url.split("/files/")[1].split("?")[0] if method == "PATCH" else None
+            sid = f"https://upload.example/s{len(self.sessions)}"
+            self.sessions[sid] = {"meta": meta, "fid": fid, "data": b"",
+                                  "total": int(req.headers.get("X-upload-content-length"))}
+            r = io.BytesIO(b"")
+            r.headers = {"Location": sid}
+            return r
+        if url in self.sessions:
+            s = self.sessions[url]
+            assert req.headers["Content-range"].startswith(f"bytes {len(s['data'])}-")
+            s["data"] += req.data
+            self.calls.append(("PUT", url))
+            if len(s["data"]) < s["total"]:
+                raise urllib.error.HTTPError(url, 308, "Resume Incomplete", {}, io.BytesIO(b""))
+            if s["fid"]:
+                self.files[s["fid"]]["data"] = s["data"]
+                return self._ok({"id": s["fid"]})
+            return self._ok(self._add(s["meta"]["name"], s["data"], parent=s["meta"]["parents"][0]))
+        return super().__call__(req, timeout)
+
+
+def test_send_voice_to_phone_google_drive_in_parts(tmp_path, monkeypatch):
+    g = FakeGoogleResumable()
+    d = cs.GoogleDrive("cid", "secret", "RT", opener=g)
+    monkeypatch.setattr(cs.GoogleDrive, "CHUNK", 256 * 1024)
+    model = tmp_path / "muj_hlas.onnx"
+    model.write_bytes(bytes(range(256)) * 4000)  # ~1 MB → 4 části
+    (tmp_path / "muj_hlas.onnx.json").write_text('{"audio": {"sample_rate": 22050}}', encoding="utf-8")
+    seen = []
+    assert cs.send_voice(d, model, lambda a, b: seen.append((a, b))) == ["muj_hlas.onnx", "muj_hlas.onnx.json"]
+    files = {f["name"]: f for f in g.files.values() if not f["folder"]}
+    assert files["muj_hlas.onnx"]["data"] == model.read_bytes()
+    assert b"22050" in files["muj_hlas.onnx.json"]["data"]
+    assert sum(1 for c in g.calls if c[0] == "PUT") == 4 and seen[-1] == (model.stat().st_size,) * 2
+    # podruhé se stejný hlas přepíše (žádné duplikáty)
+    model.write_bytes(b"novy")
+    cs.send_voice(d, model)
+    assert sorted(f["name"] for f in g.files.values() if not f["folder"]) == ["muj_hlas.onnx", "muj_hlas.onnx.json"]
+    assert files["muj_hlas.onnx"]["data"] == b"novy"
+
+
+def test_send_voice_needs_json_and_works_on_webdav(tmp_path):
+    srv = FakeDav()
+    dav = cs.WebDav("http://nas:8765/home", "mikes", "heslo", opener=srv)
+    model = tmp_path / "hlas.onnx"
+    model.write_bytes(b"ONNX")
+    try:
+        cs.send_voice(dav, model)
+    except cs.CloudError as e:
+        assert "hlas.onnx.json" in str(e)
+    else:
+        raise AssertionError
+    (tmp_path / "hlas.onnx.json").write_text("{}", encoding="utf-8")
+    cs.send_voice(dav, model)
+    assert {f["name"] for f in dav.list_files()} >= {"hlas.onnx", "hlas.onnx.json"}
+    assert dav.download("hlas.onnx") == b"ONNX"

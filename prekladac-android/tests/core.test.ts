@@ -5,7 +5,8 @@ import { cp1250Decode, decodeAny, fromBase64, toBase64, utf8Decode, utf8Encode }
 import { readBook, writeBook, bookPlainText } from '../src/core/formats';
 import { compressPalmDoc, decompressPalmDoc, readPdb } from '../src/core/palmdoc';
 import { pdfHtml } from '../src/core/pdf';
-import { makeTranslator, translateBook, type Translator } from '../src/core/translate';
+import { isOverloaded, makeTranslator, rankGeminiModels, translateBook, type Translator } from '../src/core/translate';
+import { checkLabel, runningLabel } from '../src/core/updates';
 import { imageSize } from '../src/core/docx';
 
 // malé „obrázky“ se správnou hlavičkou (rozměry 120×80)
@@ -778,4 +779,70 @@ test('přenos nastavení QR kódem: odkaz z Windows (settings_transfer.py) se p�
   assert.match(tr.describeTransfer(tr.decodeTransfer(c.link)), /Google Disk \(i přihlášení\), Synology/);
   assert.throws(() => tr.decodeTransfer('https://example.com'), /není kód/);
   assert.throws(() => tr.decodeTransfer(tr.TRANSFER_PREFIX + 'AAAA'), /poškozený/);
+});
+
+test('Gemini: přetížený model → zkusí jiné dostupné modely (nejlepší první, Gemma nakonec)', async () => {
+  const gen = (id: string) => ({ name: `models/${id}`, supportedGenerationMethods: ['generateContent'] });
+  assert.deepEqual(
+    rankGeminiModels([gen('gemma-3-27b-it'), gen('gemini-2.5-flash'), gen('gemini-3.8-flash'), gen('gemini-3.1-pro'),
+      gen('gemini-3.8-flash-lite'), gen('gemini-2.5-flash-image'), { name: 'models/text-embedding-004', supportedGenerationMethods: ['embedContent'] }]),
+    ['gemini-3.8-flash', 'gemini-3.1-pro', 'gemini-3.8-flash-lite', 'gemini-2.5-flash', 'gemma-3-27b-it'],
+  );
+  assert.ok(isOverloaded(new Error('Gemini: chyba 503. The model is overloaded.')));
+  assert.ok(!isOverloaded(new Error('Gemini: neplatný nebo chybějící klíč (403).')));
+  const asked: string[] = [];
+  const fake = (async (u: string) => {
+    if (u.includes('/models?')) {
+      return new Response(JSON.stringify({ models: [gen('gemini-3.8-flash'), gen('gemini-3.1-pro'), gen('gemma-3-27b-it')] }), { status: 200 });
+    }
+    const m = /models\/([^:]+):/.exec(u)![1];
+    asked.push(m);
+    if (m !== 'gemma-3-27b-it') return new Response('{"error":{"message":"The model is overloaded."}}', { status: 503 });
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '["Hallo"]' }] } }] }), { status: 200 });
+  }) as unknown as typeof fetch;
+  const tr = makeTranslator('gemini', 'de', { geminiKey: 'K' }, fake);
+  assert.deepEqual(await tr.translate(['ahoj']), ['Hallo']);
+  assert.deepEqual(asked, ['gemini-3.8-flash', 'gemini-3.1-pro', 'gemma-3-27b-it']);
+  asked.length = 0;
+  await tr.translate(['ahoj']); // další část rovnou funkčním modelem
+  assert.deepEqual(asked, ['gemma-3-27b-it']);
+  const bad = (async () => new Response('{"error":{"message":"bad"}}', { status: 403 })) as unknown as typeof fetch;
+  await assert.rejects(makeTranslator('gemini', 'de', { geminiKey: 'K' }, bad).translate(['a']), /klíč/);
+});
+
+test('Aktualizace bez APK: srozumitelné texty', () => {
+  assert.match(runningLabel({ isEnabled: false, isEmbeddedLaunch: true }), /vývojová/);
+  assert.match(runningLabel({ isEnabled: true, isEmbeddedLaunch: true }), /z instalace/);
+  assert.match(runningLabel({ isEnabled: true, isEmbeddedLaunch: false, createdAt: new Date(2026, 11, 27, 9, 5) }), /27\. 12\. 2026 09:05/);
+  assert.match(checkLabel(false), /nejnovější/);
+  assert.match(checkLabel(true), /stahuji/);
+  assert.match(checkLabel(false, new Error('Network request failed')), /Bez internetu/);
+});
+
+test('Vlastní hlas Piper: tokens.txt, údaje pro sherpa-onnx a hlasy na Disku', async () => {
+  const pp = await import('../src/core/piper');
+  const cfg = pp.parsePiperConfig(JSON.stringify({
+    audio: { sample_rate: 22050 }, espeak: { voice: 'cs' }, language: { code: 'cs_CZ', name_english: 'Czech' }, num_speakers: 1,
+    phoneme_type: 'espeak', phoneme_id_map: { _: [0], ' ': [3], a: [14], '\n': [99] },
+  }));
+  assert.equal(pp.piperTokens(cfg), '_ 0\n  3\na 14\n');
+  const meta = pp.piperMeta(cfg);
+  assert.deepEqual([meta.comment, meta.voice, meta.language, meta.sample_rate, meta.n_speakers, meta.has_espeak], ['piper', 'cs', 'Czech', '22050', '1', '1']);
+  // protobuf: pole 14 (0x72), délka, uvnitř klíč (0x0a) a hodnota (0x12)
+  assert.deepEqual([...pp.onnxMetadataBytes({ k: 'v' })], [0x72, 6, 0x0a, 1, 0x6b, 0x12, 1, 0x76]);
+  const big = pp.onnxMetadataBytes({ key: 'x'.repeat(200) });
+  assert.deepEqual([...big.slice(0, 3)], [0x72, 0xd0, 0x01]); // délka 208 jako varint
+  assert.throws(() => pp.parsePiperConfig('{"phoneme_id_map":{"a":[1]},"audio":{"sample_rate":22050},"phoneme_type":"pinyin"}'), /espeak/);
+  assert.throws(() => pp.parsePiperConfig('nic'), /poškozený/);
+  assert.throws(() => pp.parsePiperConfig('{"audio":{}}'), /phoneme_id_map/);
+  assert.equal(pp.voiceName('cs_CZ-jirka-medium.onnx'), 'Jirka');
+  assert.equal(pp.voiceName('muj_hlas.onnx'), 'Muj hlas');
+  assert.equal(pp.voiceSlug('Můj hlas'), 'muj-hlas');
+  const list = pp.cloudVoices([
+    { id: '1', name: 'muj.onnx', size: '63000000' }, { id: '2', name: 'muj.onnx.json' }, { id: '3', name: 'sync.json' },
+    { id: '4', name: 'sam.onnx' }, { id: '5', name: 'cs_CZ-jirka-medium.onnx' }, { id: '6', name: 'cs_CZ-jirka-medium.onnx.json' },
+  ]);
+  assert.deepEqual(list.map((v) => [v.name, v.onnx.id, v.json.id]), [['Jirka', '5', '6'], ['Muj', '1', '2']]);
+  assert.ok(pp.isPiperVoice('piper:muj') && !pp.isPiperVoice('cs-cz-x-jfs-local') && !pp.isPiperVoice(undefined));
+  assert.deepEqual(pp.splitSentences('Ahoj. Jak se máš?'), ['Ahoj. Jak se máš?']);
 });

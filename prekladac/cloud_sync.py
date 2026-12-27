@@ -111,6 +111,16 @@ class Storage:
     def upload(self, name: str, data: bytes, mime: str, file_id: str = "") -> str:
         raise NotImplementedError
 
+    def upload_file(self, name: str, path, mime: str, file_id: str = "", progress=None) -> str:
+        """Nahraje velký soubor z disku (hlas Piper ~60 MB). progress(hotovo, celkem) v bajtech."""
+        from pathlib import Path
+
+        data = Path(path).read_bytes()
+        fid = self.upload(name, data, mime, file_id)
+        if progress:
+            progress(len(data), len(data))
+        return fid
+
     def sync(self, local: dict) -> dict:
         """Stáhne sync.json, sloučí s místním stavem a nahraje výsledek. Vrátí sloučený stav."""
         remote, fid = self.get_state()
@@ -235,6 +245,54 @@ class GoogleDrive(Storage):
         j = self._req("POST", f"{self.UPLOAD}?uploadType=multipart&fields=id", body,
                       {"Content-Type": f"multipart/related; boundary={boundary}"})
         return json.loads(j)["id"]
+
+    CHUNK = 4 * 1024 * 1024  # násobek 256 KiB (požadavek Google pro nahrávání po částech)
+
+    def upload_file(self, name: str, path, mime: str, file_id: str = "", progress=None) -> str:
+        """Velký soubor po částech (resumable upload) – vydrží i pomalejší připojení. Vrátí id souboru."""
+        from pathlib import Path
+
+        path = Path(path)
+        total = path.stat().st_size
+        if file_id:
+            url, meth, meta = f"{self.UPLOAD}/{file_id}?uploadType=resumable&fields=id", "PATCH", {}
+        else:
+            url, meth, meta = f"{self.UPLOAD}?uploadType=resumable&fields=id", "POST", {"name": name, "parents": [self.folder()]}
+        req = urllib.request.Request(url, data=json.dumps(meta).encode(), method=meth, headers={
+            "Authorization": f"Bearer {self.access_token()}", "Content-Type": "application/json; charset=UTF-8",
+            "X-Upload-Content-Type": mime, "X-Upload-Content-Length": str(total)})
+        try:
+            with self._open(req, timeout=60) as r:
+                session = r.headers.get("Location") or r.headers.get("location")
+        except urllib.error.HTTPError as e:
+            raise CloudError(_explain(e.code, e.read().decode("utf-8", "replace")[:200], {})) from None
+        except urllib.error.URLError as e:
+            raise CloudError(f"Google Disk není dostupný ({e.reason}). Zkontrolujte připojení k internetu.") from None
+        if not session:
+            raise CloudError("Google Disk nevrátil adresu pro nahrání souboru.")
+        done = 0
+        with path.open("rb") as f:
+            while True:
+                chunk = f.read(self.CHUNK)
+                end = done + len(chunk) - 1
+                rq = urllib.request.Request(session, data=chunk, method="PUT", headers={
+                    "Content-Length": str(len(chunk)),
+                    "Content-Range": f"bytes {done}-{end}/{total}" if chunk else f"bytes */{total}"})
+                try:
+                    with self._open(rq, timeout=300) as r:
+                        body = r.read()
+                        done += len(chunk)
+                        if progress:
+                            progress(done, total)
+                        return json.loads(body or b"{}").get("id", file_id)
+                except urllib.error.HTTPError as e:
+                    if e.code != 308:  # 308 = část přijata, pokračuje se další
+                        raise CloudError(_explain(e.code, e.read().decode("utf-8", "replace")[:200], {})) from None
+                except urllib.error.URLError as e:
+                    raise CloudError(f"Nahrávání se přerušilo ({e.reason}). Zkuste to znovu.") from None
+                done += len(chunk)
+                if progress:
+                    progress(done, total)
 
     # ---- sync.json
     def get_state(self) -> tuple[dict, str]:
@@ -404,3 +462,19 @@ def _explain(code: int, err: str, j: dict) -> str:
     if code == 401:
         return "Přihlášení ke Google Disku vypršelo – přihlaste se znovu."
     return f"Google Disk: {err} (HTTP {code})"
+
+
+# ------------------------------------------------------------------ vlastní hlas do telefonu
+def send_voice(storage: Storage, model, progress=None) -> list[str]:
+    """Nahraje hlas Piper (jméno.onnx + jméno.onnx.json) do složky Překladač – telefon si ho stáhne ve čtečce
+    (🗣 → ☁ Z Disku / Synology) a čte jím bez internetu. Stejný hlas se přepíše. Vrátí názvy nahraných souborů."""
+    from pathlib import Path
+
+    model = Path(model)
+    cfg = Path(str(model) + ".json")
+    if not model.is_file() or not cfg.is_file():
+        raise CloudError(f"Hlas není celý – vedle {model.name} chybí {cfg.name}.")
+    have = {f["name"]: f["id"] for f in storage.list_files()}
+    storage.upload(cfg.name, cfg.read_bytes(), "application/json", have.get(cfg.name, ""))
+    storage.upload_file(model.name, model, "application/octet-stream", have.get(model.name, ""), progress)
+    return [model.name, cfg.name]

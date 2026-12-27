@@ -13,6 +13,9 @@ export const ANDROID_HISTORY: Release[] = [
     version: '1.2.1',
     date: '',
     items: [
+      '🎙 Vlastní hlas Piper ve čtečce, bez internetu: 🗣 → ☁ Z Disku / Synology (hlas poslaný z Windows tlačítkem „📱 Poslat hlas do telefonu“) nebo 📁 Ze souborů (.onnx a .onnx.json). Další věta se připravuje, zatímco hraje aktuální.',
+      '🔄 Aktualizace bez instalace APK: opravy a novinky se stáhnou samy po spuštění aplikace, nahoře se nabídne Restartovat; ruční kontrola v Nastavení → Info.',
+      'Gemini: když je zvolený model přetížený (HTTP 503), překlad zkusí jiné dostupné modely (nejlepší první, Gemma nakonec) a pokračuje.',
       'Adresy (Synology/WebDAV, OpenRouter…) bez psaní http:// a https:// – doplní se samy (v domácí síti http, jinak https).',
       '📷 Načíst z počítače: nastavení synchronizace (Google Disk i s přihlášením, Synology) se přenese QR kódem z Windows – vyfoťte ho v Nastavení, nebo naskenujte fotoaparátem telefonu.',
       'ID klienta Google: stačí část před tečkou, konec „.apps.googleusercontent.com“ se doplní; u ID i tajného klíče kontrola počtu znaků (upozorní, když znak chybí nebo přebývá).',
@@ -67,5 +70,7 @@ export const ANDROID_HELP: { title: string; text: string }[] = [
   { title: 'Hledat knihy', text: 'Zaškrtněte zdroje (Wikizdroje, Open Library, Google Books, Project Gutenberg). U knihy je vidět, jestli ji Překladač otevře, nebo je zašifrovaná (DRM). Obchody a knihovny se otevřou v prohlížeči.' },
   { title: 'Google Disk (synchronizace s Windows)', text: 'Nastavení → Služby a klíče → Google Disk: stejné ID klienta a tajný klíč jako ve Windows, pak Přihlásit (kód se zadá na google.com/device). Knihovna se pak synchronizuje sama: místo čtení, záložky a označené; knihy z počítače se objeví nahoře v Číst → ☁ Google Disk.' },
   { title: 'Synology / WebDAV', text: 'Nastavení → Služby a klíče → Synchronizace → Synology / WebDAV: adresa (doma http://192.168.x.x:5005/sdílená-složka, z internetu https://…synology.me:5006/…), uživatel a heslo jako ve Windows → Otestovat. V DSM musí běžet balíček WebDAV Server.' },
+  { title: 'Vlastní hlas', text: 'Ve Windows: Nastavení → Součásti → Vlastní hlas → 📱 Poslat hlas do telefonu. V telefonu při čtení nahlas 🗣 → ☁ Z Disku / Synology a klepněte na hlas (asi 60 MB, nejlépe přes Wi-Fi). Pak čte bez internetu. Podržením prstu na hlasu ho odeberete.' },
+  { title: 'Aktualizace', text: 'Nové verze přicházejí samy: po spuštění se stáhnou na pozadí a nahoře se objeví 🔄 Restartovat. Ručně: Nastavení → Info → Zkontrolovat aktualizaci. Nové součásti telefonu (např. vlastní hlas) potřebují jednou nové APK.' },
   { title: 'Klíče', text: 'Klíče ke službám se ukládají zašifrovaně jen v telefonu (Android Keystore) a nikam se neposílají.' },
 ];

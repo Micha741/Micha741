@@ -91,6 +91,14 @@ Potíže, které by bylo potřeba vyřešit:
 
 ---
 
+# Hotovo: vlastní hlas Piper (.onnx) ve čtečce pro Android (27. 12. 2026, verze 1.2.1)
+
+- Modul `prekladac-android/modules/piper-tts` (sherpa-onnx 1.13.8 – poslední s espeak-ng; stáhne se při sestavení),
+  údaje pro sherpa-onnx se připíšou na konec .onnx (`src/core/piper.ts`), Windows posílá hlas tlačítkem
+  „📱 Poslat hlas do telefonu“ (`cloud_sync.send_voice`). Zbývá: ukázka hlasu při výběru, audiokniha v telefonu.
+
+---
+
 # Plán: nahrávací studio a LED mikrofonu pro Android (odloženo – nejdřív doladit Windows, domluveno 16. 12. 2026)
 
 - Android zatím nahrávací studio nemá. Nejdřív samotné studio jako ve Windows (`prekladac/qt_voice_studio.py`,
