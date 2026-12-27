@@ -1,0 +1,9 @@
+name: Aktualizace bez APK (Android, kanál preview)
+
+jobs:
+  publish_update:
+    name: Poslat aktualizaci do telefonů
+    type: update
+    params:
+      platform: android
+      channel: preview
