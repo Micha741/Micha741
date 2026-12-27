@@ -1,5 +1,7 @@
 // Nápověda a historie verzí aplikace pro Android (Nastavení → Info).
 // Při každé změně se přidá řádek k nejnovější verzi; nová verze = zvýšit "version" v app.json a přidat ji sem nahoru.
+// Pozor: změna "version" mění otisk (runtimeVersion) → aktualizace bez APK (eas update) se do nainstalovaných APK nedostane.
+// Změny posílané aktualizací bez APK proto patří k verzi nainstalovaného APK (s „🔄 Aktualizace bez APK:“).
 
 export interface Release {
   version: string;
@@ -13,6 +15,7 @@ export const ANDROID_HISTORY: Release[] = [
     version: '1.2.1',
     date: '27. 12. 2026',
     items: [
+      '🔄 Aktualizace bez APK: 🔑 OpenRouter jako ve Windows: Nastavení → Služby a klíče → 🔑 Přihlásit k OpenRouteru – přihlásíte se v prohlížeči a klíč se doplní sám; 📋 Načíst modely zdarma nabídne modely zdarma (nahoře ten, který sám vybere dostupný).',
       '🎙 Vlastní hlas Piper ve čtečce, bez internetu: 🗣 → ☁ Z Disku / Synology (hlas poslaný z Windows tlačítkem „📱 Poslat hlas do telefonu“) nebo 📁 Ze souborů (.onnx a .onnx.json). Další věta se připravuje, zatímco hraje aktuální.',
       '🔄 Aktualizace bez instalace APK: opravy a novinky se stáhnou samy po spuštění aplikace, nahoře se nabídne Restartovat; ruční kontrola v Nastavení → Info.',
       'Gemini: když je zvolený model přetížený (HTTP 503), překlad zkusí jiné dostupné modely (nejlepší první, Gemma nakonec) a pokračuje.',
@@ -72,5 +75,6 @@ export const ANDROID_HELP: { title: string; text: string }[] = [
   { title: 'Synology / WebDAV', text: 'Nastavení → Služby a klíče → Synchronizace → Synology / WebDAV: adresa (doma http://192.168.x.x:5005/sdílená-složka, z internetu https://…synology.me:5006/…), uživatel a heslo jako ve Windows → Otestovat. V DSM musí běžet balíček WebDAV Server.' },
   { title: 'Vlastní hlas', text: 'Ve Windows: Nastavení → Součásti → Vlastní hlas → 📱 Poslat hlas do telefonu. V telefonu při čtení nahlas 🗣 → ☁ Z Disku / Synology a klepněte na hlas (asi 60 MB, nejlépe přes Wi-Fi). Pak čte bez internetu. Podržením prstu na hlasu ho odeberete.' },
   { title: 'Aktualizace', text: 'Nové verze přicházejí samy: po spuštění se stáhnou na pozadí a nahoře se objeví 🔄 Restartovat. Ručně: Nastavení → Info → Zkontrolovat aktualizaci. Nové součásti telefonu (např. vlastní hlas) potřebují jednou nové APK.' },
+  { title: 'OpenRouter', text: 'Nastavení → Služby a klíče → 🔑 Přihlásit k OpenRouteru: v prohlížeči se přihlaste a klepněte na Authorize – aplikace se vrátí a klíč uloží sama. 📋 Načíst modely zdarma → klepněte na model. Pak v Překladu zvolte OpenRouter.' },
   { title: 'Klíče', text: 'Klíče ke službám se ukládají zašifrovaně jen v telefonu (Android Keystore) a nikam se neposílají.' },
 ];
