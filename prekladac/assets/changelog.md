@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- Kontrola nové verze: když se vydání na GitHubu právě vyměňuje (nebo zůstalo nezveřejněné), program místo „HTTP 404 Not Found“ poradí zkusit to za pár minut, nebo stáhnout v prohlížeči. Sestavení na GitHubu teď samo ověří, že je vydání zveřejněné (ne jen koncept).
 
 **1.0.354 (26. 12. 2026)**
 - Gemini přetížená: program teď zkusí všechny modely, které váš klíč smí (až 8, od nejlepšího – Pro, Flash, Flash-Lite, starší verze a nakonec Gemma, která bývá volná i při přetížení), a u prvního, který odpoví, zůstane. Při psaní knihy je přechod na jiný model vidět v záznamu.

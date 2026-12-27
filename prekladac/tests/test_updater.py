@@ -1,3 +1,4 @@
+import pytest
 import json
 import sys
 from pathlib import Path
@@ -47,3 +48,16 @@ def test_old_release_without_version_and_fallback_url(monkeypatch):
     assert updater.check("1.0.18") is None
     monkeypatch.setattr(updater, "http_request", fake_release("x", body="Verze 1.0.40.", assets=[]))
     assert updater.check("1.0.18")["setup_url"] == updater.SETUP_URL
+
+
+def test_fetch_latest_404_explains_release_in_progress(monkeypatch):
+    """Vydání se právě vyměňuje (nebo zůstalo konceptem) → srozumitelná rada místo „HTTP 404 Not Found“."""
+    import updater
+    from free_engines import EngineError
+
+    def gone(*a, **k):
+        raise EngineError('GitHub: adresa nebo model nenalezen (HTTP 404). {"message":"Not Found"}')
+
+    monkeypatch.setattr(updater, "http_request", gone)
+    with pytest.raises(updater.UpdateError, match="právě zveřejňuje"):
+        updater.fetch_latest()

@@ -225,3 +225,11 @@ jobs:
             --title "Překladač 1.0.${{ github.run_number }}" \
             --target "$GITHUB_SHA" \
             --notes "Verze 1.0.${{ github.run_number }}. Stáhněte Prekladac-Setup.exe a nainstalujte. Obsahuje Tesseract, převody EPUB/MOBI/PDB/DOCX/PDF bez Calibre (Calibre je volitelné pro AZW3/KFX), Python není potřeba. Návod: https://github.com/${{ github.repository }}/tree/main/prekladac#readme"
+          # GitHub občas nechá vydání jako koncept (draft) – program pak novou verzi nenajde (HTTP 404)
+          for i in 1 2 3 4 5; do
+            if [ "$(gh release view prekladac-latest --json isDraft --jq .isDraft)" = "false" ]; then break; fi
+            echo "Vydání je koncept – zveřejňuji (pokus $i)"
+            gh release edit prekladac-latest --draft=false || true
+            sleep 10
+          done
+          test "$(gh release view prekladac-latest --json isDraft --jq .isDraft)" = "false"
