@@ -32,6 +32,10 @@ def parse_version(text: str | None) -> tuple[int, ...] | None:
     return tuple(int(x) for x in m.groups()) if m else None
 
 
+class UpdateError(Exception):
+    pass
+
+
 def is_newer(remote: str, local: str = VERSION) -> bool:
     r, loc = parse_version(remote), parse_version(local)
     return bool(r and loc and r > loc)
@@ -39,8 +43,17 @@ def is_newer(remote: str, local: str = VERSION) -> bool:
 
 def fetch_latest(timeout: float = 15) -> dict:
     """Vrátí {"version", "notes", "url", "setup_url"} nejnovějšího vydání."""
-    raw = http_request(API_URL, headers={"Accept": "application/vnd.github+json"},
-                       timeout=timeout, retries=1, backoff=(2,), service="GitHub")
+    from free_engines import EngineError
+
+    try:
+        raw = http_request(API_URL, headers={"Accept": "application/vnd.github+json"},
+                           timeout=timeout, retries=1, backoff=(2,), service="GitHub")
+    except EngineError as e:
+        if "404" in str(e):  # vydání se právě vyměňuje za nové (nebo zůstalo nezveřejněné)
+            raise UpdateError("Nová verze se na GitHubu právě zveřejňuje – zkuste to za pár minut znovu "
+                              "(Nastavení → Info → Zkontrolovat novou verzi), nebo ji stáhněte v prohlížeči: "
+                              + RELEASE_URL.rsplit("/tag/", 1)[0]) from e
+        raise
     rel = json.loads(raw.decode("utf-8"))
     ver = parse_version(rel.get("name")) or parse_version(rel.get("body"))
     asset = next((a for a in rel.get("assets") or [] if a.get("name") == "Prekladac-Setup.exe"), {})
@@ -53,10 +66,6 @@ def fetch_latest(timeout: float = 15) -> dict:
         "sha256": digest.split(":", 1)[1].lower() if digest.lower().startswith("sha256:") else "",
         "size": int(asset.get("size") or 0),
     }
-
-
-class UpdateError(Exception):
-    pass
 
 
 def download_setup(info: dict, progress=lambda done, total: None, cancel=None, opener=None) -> Path:
