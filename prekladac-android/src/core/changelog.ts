@@ -15,6 +15,7 @@ export const ANDROID_HISTORY: Release[] = [
     version: '1.2.1',
     date: '27. 12. 2026',
     items: [
+      '🔄 Aktualizace bez APK: klíče Gemini, OpenRouter a DeepL – návod k vložení a kontrola počtu znaků (upozorní, když znak chybí nebo přebývá); mezery a zalomení řádku z kopírování se odstraní samy.',
       '🔄 Aktualizace bez APK: Gemini jako ve Windows – 🌐 Získat klíč (AI Studio) a 📋 Vybrat model… (modely, které váš klíč smí, od nejlepšího pro překlad, s popisem).',
       '🔄 Aktualizace bez APK: 🔑 OpenRouter jako ve Windows: Nastavení → Služby a klíče → 🔑 Přihlásit k OpenRouteru – přihlásíte se v prohlížeči a klíč se doplní sám; 📋 Načíst modely zdarma nabídne modely zdarma (nahoře ten, který sám vybere dostupný).',
       '🎙 Vlastní hlas Piper ve čtečce, bez internetu: 🗣 → ☁ Z Disku / Synology (hlas poslaný z Windows tlačítkem „📱 Poslat hlas do telefonu“) nebo 📁 Ze souborů (.onnx a .onnx.json). Další věta se připravuje, zatímco hraje aktuální.',
@@ -76,6 +77,7 @@ export const ANDROID_HELP: { title: string; text: string }[] = [
   { title: 'Synology / WebDAV', text: 'Nastavení → Služby a klíče → Synchronizace → Synology / WebDAV: adresa (doma http://192.168.x.x:5005/sdílená-složka, z internetu https://…synology.me:5006/…), uživatel a heslo jako ve Windows → Otestovat. V DSM musí běžet balíček WebDAV Server.' },
   { title: 'Vlastní hlas', text: 'Ve Windows: Nastavení → Součásti → Vlastní hlas → 📱 Poslat hlas do telefonu. V telefonu při čtení nahlas 🗣 → ☁ Z Disku / Synology a klepněte na hlas (asi 60 MB, nejlépe přes Wi-Fi). Pak čte bez internetu. Podržením prstu na hlasu ho odeberete.' },
   { title: 'Aktualizace', text: 'Nové verze přicházejí samy: po spuštění se stáhnou na pozadí a nahoře se objeví 🔄 Restartovat. Ručně: Nastavení → Info → Zkontrolovat aktualizaci. Nové součásti telefonu (např. vlastní hlas) potřebují jednou nové APK.' },
+  { title: 'Gemini', text: 'Nastavení → Služby a klíče → Google Gemini → 🌐 Získat klíč: přihlaste se účtem Google, Create API key, zkopírujte (📋) a vložte do pole API klíč (podržte prst → Vložit). Klíč začíná AIza a má 39 znaků. Pak 📋 Vybrat model…' },
   { title: 'OpenRouter', text: 'Nastavení → Služby a klíče → 🔑 Přihlásit k OpenRouteru: v prohlížeči se přihlaste a klepněte na Authorize – aplikace se vrátí a klíč uloží sama. 📋 Načíst modely zdarma → klepněte na model. Pak v Překladu zvolte OpenRouter.' },
   { title: 'Klíče', text: 'Klíče ke službám se ukládají zašifrovaně jen v telefonu (Android Keystore) a nikam se neposílají.' },
 ];

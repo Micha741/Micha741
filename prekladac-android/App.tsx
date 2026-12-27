@@ -1,5 +1,5 @@
 import { decodeTransfer, describeTransfer, isTransferLink } from './src/core/transfer';
-import { checkGoogleClientId, checkGoogleSecret, normalizeGoogleClientId, normalizeUrl } from './src/core/inputs';
+import { checkDeeplKey, checkGeminiKey, checkGoogleClientId, checkGoogleSecret, checkOpenRouterKey, cleanKey, normalizeGoogleClientId, normalizeUrl } from './src/core/inputs';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, BackHandler, Image, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -853,7 +853,7 @@ function SettingsScreen({ settings, update, skin }: { settings: Settings; update
               <Chips items={CLAUDE_MODELS.map((m) => ({ id: m.id, label: m.name }))} value={settings.claudeModel || DEFAULT_CLAUDE_MODEL} onChange={(v) => update({ claudeModel: v })} />
             </Box>
             <Box title="Google Gemini">
-              <Field label="API klíč (aistudio.google.com)" value={settings.geminiKey} onChange={(v) => update({ geminiKey: v })} secret />
+              <Field label="API klíč (aistudio.google.com)" value={settings.geminiKey} onChange={(v) => update({ geminiKey: v })} secret normalize={cleanKey} check={checkGeminiKey} />
               <Field label="Model" value={settings.geminiModel} placeholder={DEFAULT_GEMINI_MODEL} onChange={(v) => update({ geminiModel: v })} />
               <GeminiHelp settings={settings} update={update} />
             </Box>
@@ -862,11 +862,11 @@ function SettingsScreen({ settings, update, skin }: { settings: Settings; update
               <Text style={st.hint}>Zdarma 500 000 znaků měsíčně. V projektu zapněte „Cloud Translation API“ a propojte fakturaci (Google to vyžaduje i pro bezplatnou část).</Text>
             </Box>
             <Box title="DeepL">
-              <Field label="API klíč (Free končí na :fx)" value={settings.deeplKey} onChange={(v) => update({ deeplKey: v })} secret />
+              <Field label="API klíč (Free končí na :fx)" value={settings.deeplKey} onChange={(v) => update({ deeplKey: v })} secret normalize={cleanKey} check={checkDeeplKey} />
             </Box>
             <Box title="OpenRouter / OpenAI-kompatibilní (DeepSeek, Mistral…)">
               <OpenRouterLogin settings={settings} update={update} />
-              <Field label="API klíč" value={settings.openaiKey} onChange={(v) => update({ openaiKey: v })} secret />
+              <Field label="API klíč (nebo se přihlaste výše)" value={settings.openaiKey} onChange={(v) => update({ openaiKey: v })} secret normalize={cleanKey} check={checkOpenRouterKey} />
               <Field label="Adresa API (https:// se doplní samo)" value={settings.openaiBase} placeholder="openrouter.ai/api/v1" onChange={(v) => update({ openaiBase: v })} normalize={normalizeUrl} url />
               <Field label="Model" value={settings.openaiModel} placeholder="deepseek/deepseek-chat" onChange={(v) => update({ openaiModel: v })} />
             </Box>
@@ -2132,7 +2132,7 @@ function GeminiHelp({ settings, update }: { settings: Settings; update: (s: Part
         <Btn small label="📋 Vybrat model…" onPress={pick} disabled={busy} />
         {busy ? <ActivityIndicator color={C.accent} /> : null}
       </View>
-      <Text style={st.hint}>Klíč: přihlaste se účtem Google → Create API key → zkopírujte a vložte výše (zdarma s denním limitem). Google ho jinak než vložením předat neumí.</Text>
+      <Text style={st.hint}>Jak vložit klíč: 1) 🌐 Získat klíč → přihlaste se účtem Google. 2) Create API key (Vytvořit klíč) → u klíče ikona 📋 kopírovat. 3) Sem do pole API klíč podržte prst → Vložit. Klíč začíná „AIza“ a má 39 znaků – aplikace pohlídá, že nic nechybí. Zdarma s denním limitem; klíč se ukládá šifrovaně jen v telefonu.</Text>
       {models ? (
         <View style={{ marginTop: 4 }}>
           <Text style={st.hint}>Od nejlepšího pro překlad – zdarma s limity bývají Flash a Flash-Lite.</Text>

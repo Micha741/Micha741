@@ -904,3 +904,23 @@ test('Gemini: 📋 Vybrat model – stejné pořadí a popisy jako ve Windows', 
   assert.match(list[1].label, /vždy nejnovější/);
   await assert.rejects(tr.fetchGeminiModels(''), /Získat klíč/);
 });
+
+test('Klíče Gemini, OpenRouter a DeepL: kontrola počtu znaků a vyčištění po kopírování', async () => {
+  const inp = await import('../src/core/inputs');
+  const gem = 'AIza' + 'Sy'.padEnd(35, 'x');
+  assert.equal(inp.checkGeminiKey(gem), '');
+  assert.equal(inp.checkGeminiKey(''), '');
+  assert.match(inp.checkGeminiKey(gem.slice(0, -2)), /chybí 2 znaky/);
+  assert.match(inp.checkGeminiKey(gem + 'x'), /o 1 znak delší/);
+  assert.match(inp.checkGeminiKey('sk-abc'), /začíná „AIza“/);
+  assert.match(inp.checkGeminiKey(gem.slice(0, -1) + '!'), /nepovolený znak/);
+  assert.equal(inp.checkGeminiKey(` ${gem.slice(0, 20)}\n${gem.slice(20)} `), ''); // zalomení z kopírování nevadí
+  assert.equal(inp.cleanKey(` "${gem}"\n`), gem);
+  const or = 'sk-or-v1-' + 'a1'.repeat(32);
+  assert.equal(inp.checkOpenRouterKey(or), '');
+  assert.match(inp.checkOpenRouterKey(or.slice(0, -5)), /chybí 5 znaků/);
+  assert.equal(inp.checkOpenRouterKey('sk-deepseek-123'), ''); // jiná služba kompatibilní s OpenAI
+  assert.match(inp.checkOpenRouterKey('sk-or-' + 'a'.repeat(64)), /sk-or-v1-/);
+  assert.equal(inp.checkDeeplKey('0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0:fx'), '');
+  assert.match(inp.checkDeeplKey('0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f:fx'), /36 znaků/);
+});
