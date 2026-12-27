@@ -846,3 +846,81 @@ test('Vlastní hlas Piper: tokens.txt, údaje pro sherpa-onnx a hlasy na Disku',
   assert.ok(pp.isPiperVoice('piper:muj') && !pp.isPiperVoice('cs-cz-x-jfs-local') && !pp.isPiperVoice(undefined));
   assert.deepEqual(pp.splitSentences('Ahoj. Jak se máš?'), ['Ahoj. Jak se máš?']);
 });
+
+test('OpenRouter: přihlášení PKCE, výměna kódu za klíč a modely zdarma (jako ve Windows)', async () => {
+  const orr = await import('../src/core/openrouter');
+  // příklad z RFC 7636
+  assert.equal(orr.challengeOf('dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk'), 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM');
+  const { verifier, challenge } = orr.pkcePair();
+  assert.ok(verifier.length >= 43 && verifier.length <= 128 && /^[A-Za-z0-9_-]+$/.test(verifier));
+  assert.equal(challenge, orr.challengeOf(verifier));
+  assert.notEqual(orr.pkcePair().verifier, verifier);
+  const u = orr.authUrl(challenge);
+  assert.ok(u.startsWith('https://openrouter.ai/auth?callback_url=prekladac%3A%2F%2Fopenrouter&code_challenge='));
+  assert.ok(u.endsWith('&code_challenge_method=S256'));
+  assert.ok(orr.isOpenRouterCallback('prekladac://openrouter?code=abc123456') && !orr.isOpenRouterCallback('prekladac://nastaveni?d=x'));
+  assert.equal(orr.codeFromText('prekladac://openrouter?code=abc%2D123456'), 'abc-123456');
+  assert.equal(orr.codeFromText('http://localhost:3000/?code=XYZ12345&state=1'), 'XYZ12345');
+  assert.equal(orr.codeFromText(' rawcode123 '), 'rawcode123');
+  assert.equal(orr.codeFromText('nic'), '');
+  assert.equal(orr.errorFromUrl('prekladac://openrouter?error=access_denied'), 'access_denied');
+  let sent: any = null;
+  const ok = (async (url: string, init: any) => {
+    sent = { url, ...init, body: JSON.parse(init.body) };
+    return { ok: true, status: 200, text: async () => '{"key":"sk-or-v1-abc"}' };
+  }) as any;
+  assert.equal(await orr.exchangeCode('KOD', verifier, ok), 'sk-or-v1-abc');
+  assert.equal(sent.url, orr.KEYS_URL);
+  assert.deepEqual(sent.body, { code: 'KOD', code_verifier: verifier, code_challenge_method: 'S256' });
+  const bad = (async () => ({ ok: false, status: 400, text: async () => '{}' })) as any;
+  await assert.rejects(orr.exchangeCode('KOD', verifier, bad), /znovu/);
+  const list = orr.freeModels([
+    { id: 'openrouter/free', name: 'Free Models Router', pricing: { prompt: '0', completion: '0' }, context_length: 200000 },
+    { id: 'x/obscure:free', name: 'Obscure', context_length: 500000 },
+    { id: 'deepseek/deepseek-chat:free', name: 'DeepSeek', context_length: 64000 },
+    { id: 'qwen/qwen3:free', name: 'Qwen', context_length: 128000 },
+    { id: 'openai/gpt-5', name: 'Placený', pricing: { prompt: '0.001', completion: '0.002' } },
+    { id: 'google/lyria:free', name: 'Hudba' },
+    { id: 'x/img:free', name: 'Obrázky', architecture: { output_modalities: ['image'] } },
+  ]);
+  assert.deepEqual(list.map((m) => m.id), ['openrouter/free', 'qwen/qwen3:free', 'deepseek/deepseek-chat:free', 'x/obscure:free']);
+  assert.match(list[0].label, /sám vybere/);
+  assert.equal(list[1].label, 'Qwen – 128 tis. kontextu');
+});
+
+test('Gemini: 📋 Vybrat model – stejné pořadí a popisy jako ve Windows', async () => {
+  const tr = await import('../src/core/translate');
+  const gen = (id: string, displayName = id) => ({ name: `models/${id}`, displayName, supportedGenerationMethods: ['generateContent'] });
+  const list = tr.geminiModelChoices([
+    gen('gemma-3-27b-it'), gen('gemma-3-4b-it'), gen('gemini-2.5-pro'), gen('gemini-3.8-flash', 'Gemini 3.8 Flash'), gen('gemini-3.1-pro'),
+    gen('gemini-3.8-flash-lite'), gen('gemini-flash-latest'), gen('gemini-3.9-flash-preview'), gen('gemini-argon-1'), gen('gemini-2.5-flash-image'),
+  ]);
+  assert.deepEqual(list.map((m) => m.id), [
+    'gemini-3.9-flash-preview', 'gemini-flash-latest', 'gemini-3.8-flash', 'gemini-3.1-pro', 'gemini-3.8-flash-lite', 'gemini-2.5-pro',
+    'gemini-argon-1', 'gemma-3-27b-it', 'gemma-3-4b-it',
+  ]);
+  assert.match(list[2].label, /^Gemini 3\.8 Flash – Flash – rychlý/);
+  assert.match(list[0].label, /náhled/);
+  assert.match(list[1].label, /vždy nejnovější/);
+  await assert.rejects(tr.fetchGeminiModels(''), /Získat klíč/);
+});
+
+test('Klíče Gemini, OpenRouter a DeepL: kontrola počtu znaků a vyčištění po kopírování', async () => {
+  const inp = await import('../src/core/inputs');
+  const gem = 'AIza' + 'Sy'.padEnd(35, 'x');
+  assert.equal(inp.checkGeminiKey(gem), '');
+  assert.equal(inp.checkGeminiKey(''), '');
+  assert.match(inp.checkGeminiKey(gem.slice(0, -2)), /chybí 2 znaky/);
+  assert.match(inp.checkGeminiKey(gem + 'x'), /o 1 znak delší/);
+  assert.match(inp.checkGeminiKey('sk-abc'), /začíná „AIza“/);
+  assert.match(inp.checkGeminiKey(gem.slice(0, -1) + '!'), /nepovolený znak/);
+  assert.equal(inp.checkGeminiKey(` ${gem.slice(0, 20)}\n${gem.slice(20)} `), ''); // zalomení z kopírování nevadí
+  assert.equal(inp.cleanKey(` "${gem}"\n`), gem);
+  const or = 'sk-or-v1-' + 'a1'.repeat(32);
+  assert.equal(inp.checkOpenRouterKey(or), '');
+  assert.match(inp.checkOpenRouterKey(or.slice(0, -5)), /chybí 5 znaků/);
+  assert.equal(inp.checkOpenRouterKey('sk-deepseek-123'), ''); // jiná služba kompatibilní s OpenAI
+  assert.match(inp.checkOpenRouterKey('sk-or-' + 'a'.repeat(64)), /sk-or-v1-/);
+  assert.equal(inp.checkDeeplKey('0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0:fx'), '');
+  assert.match(inp.checkDeeplKey('0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f:fx'), /36 znaků/);
+});

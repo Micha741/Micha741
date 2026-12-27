@@ -1,5 +1,5 @@
 import { decodeTransfer, describeTransfer, isTransferLink } from './src/core/transfer';
-import { checkGoogleClientId, checkGoogleSecret, normalizeGoogleClientId, normalizeUrl } from './src/core/inputs';
+import { checkDeeplKey, checkGeminiKey, checkGoogleClientId, checkGoogleSecret, checkOpenRouterKey, cleanKey, normalizeGoogleClientId, normalizeUrl } from './src/core/inputs';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, BackHandler, Image, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -10,6 +10,7 @@ import { addVocab, MARK_COLORS, vocabText, type Highlight, type LibraryEntry, ty
 import * as Speech from 'expo-speech';
 import * as Updates from 'expo-updates';
 import { checkLabel, runningLabel } from './src/core/updates';
+import { authUrl, codeFromText, errorFromUrl, exchangeCode, fetchFreeModels, isOpenRouterCallback, pkcePair, API_URL as OPENROUTER_API } from './src/core/openrouter';
 import { isPiperVoice, splitSentences, type CloudVoice } from './src/core/piper';
 import { ANDROID_HELP, ANDROID_HISTORY } from './src/core/changelog';
 import { GoogleDrive, markId, type SyncEntry } from './src/core/sync';
@@ -18,7 +19,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { addImage, bookStats, cleanMeta, coverKind, CROPS, META_FIELDS, watermarkBook, IMG_SIZES, imageAsCover, insertImages, listImages, pruneImages, removeImageAt, replaceImage, setImageSize, type Book, type BookMeta, type ImgSize } from './src/core/book';
 import { toBase64 } from './src/core/bytes';
 import { OUTPUT_FORMATS, type OutputFormat } from './src/core/formats';
-import { CLAUDE_MODELS, DEFAULT_CLAUDE_MODEL, DEFAULT_GEMINI_MODEL, ENGINES, LANGUAGES, makeTranslator, setOfflineBackend, translateBook, type EngineId } from './src/core/translate';
+import { CLAUDE_MODELS, DEFAULT_CLAUDE_MODEL, DEFAULT_GEMINI_MODEL, ENGINES, fetchGeminiModels, LANGUAGES, makeTranslator, setOfflineBackend, translateBook, type EngineId } from './src/core/translate';
 import Mlkit from './modules/mlkit-translate/src/MlkitTranslateModule';
 import { BUILTIN_SKINS, type Skin } from './src/core/skins';
 import { addToLibrary, downloadBook, installSkinFromPicker, loadInstalledSkins, loadLibrary, loadLibraryBook, loadSettings, makeOutput, openBookUri, pickBook, pickImage, pickImages, removeFromLibrary, removeSkin, reopenPdf, saveOutputToFolder, saveSettings, saveVocab, loadVocab, shareOutput, shareText, transformImage, updateEntry, storageFromSettings, syncLibrary, piperSupported, listPiperVoices, importPiperVoiceFromFiles, listCloudVoices, downloadCloudVoice, removePiperVoice, loadPiperVoice, piperSpeak, piperStop, type PiperVoice, downloadCloudBook, syncEntry, pickPagePhotos, photosToBook, savedPagePhotos, deletePagePhotos, type Output, type Settings } from './src/platform';
@@ -217,6 +218,7 @@ export default function App() {
   useEffect(() => {
     const handle = async (url: string | null) => {
       if (isTransferLink(url)) return applyTransferRef.current(url!);  // QR kód z počítače (fotoaparát / Lens)
+      if (isOpenRouterCallback(url)) return openRouterRef.current(url!); // návrat z přihlášení k OpenRouteru
       if (!url || !/^(content|file):/i.test(url)) return;
       try {
         setLibBusy('Otevírám soubor…');
@@ -238,6 +240,23 @@ export default function App() {
     saveSettings(next).catch(() => undefined);
   };
   const applyTransferRef = useRef<(link: string) => void>(() => undefined);
+  // návrat z prohlížeče po přihlášení k OpenRouteru: kód → API klíč
+  const openRouterRef = useRef<(url: string) => void>(() => undefined);
+  openRouterRef.current = (url: string) => {
+    const code = codeFromText(url);
+    const verifier = settings.openrouterVerifier;
+    if (!code || !verifier) {
+      const err = errorFromUrl(url);
+      Alert.alert('OpenRouter', err ? `Přístup nebyl povolen (${err}).` : 'Přihlášení vypršelo – v Nastavení klepněte znovu na 🔑 Přihlásit k OpenRouteru.');
+      return;
+    }
+    exchangeCode(code, verifier)
+      .then((key) => {
+        update({ openaiKey: key, openaiBase: OPENROUTER_API, openrouterVerifier: '' });
+        Alert.alert('OpenRouter', '✓ Přihlášeno – klíč je uložený šifrovaně v telefonu. V Nastavení si můžete načíst modely zdarma.');
+      })
+      .catch((e: any) => Alert.alert('OpenRouter', String(e?.message ?? e)));
+  };
   applyTransferRef.current = (link: string) => applyTransfer(link, update);
   const chooseSkin = (skin: Skin) => {
     useSkin(skin);
@@ -834,18 +853,20 @@ function SettingsScreen({ settings, update, skin }: { settings: Settings; update
               <Chips items={CLAUDE_MODELS.map((m) => ({ id: m.id, label: m.name }))} value={settings.claudeModel || DEFAULT_CLAUDE_MODEL} onChange={(v) => update({ claudeModel: v })} />
             </Box>
             <Box title="Google Gemini">
-              <Field label="API klíč (aistudio.google.com)" value={settings.geminiKey} onChange={(v) => update({ geminiKey: v })} secret />
+              <Field label="API klíč (aistudio.google.com)" value={settings.geminiKey} onChange={(v) => update({ geminiKey: v })} secret normalize={cleanKey} check={checkGeminiKey} />
               <Field label="Model" value={settings.geminiModel} placeholder={DEFAULT_GEMINI_MODEL} onChange={(v) => update({ geminiModel: v })} />
+              <GeminiHelp settings={settings} update={update} />
             </Box>
             <Box title="Google Cloud Translation">
               <Field label="API klíč (console.cloud.google.com → Credentials)" value={settings.googleCloudKey} onChange={(v) => update({ googleCloudKey: v })} secret />
               <Text style={st.hint}>Zdarma 500 000 znaků měsíčně. V projektu zapněte „Cloud Translation API“ a propojte fakturaci (Google to vyžaduje i pro bezplatnou část).</Text>
             </Box>
             <Box title="DeepL">
-              <Field label="API klíč (Free končí na :fx)" value={settings.deeplKey} onChange={(v) => update({ deeplKey: v })} secret />
+              <Field label="API klíč (Free končí na :fx)" value={settings.deeplKey} onChange={(v) => update({ deeplKey: v })} secret normalize={cleanKey} check={checkDeeplKey} />
             </Box>
             <Box title="OpenRouter / OpenAI-kompatibilní (DeepSeek, Mistral…)">
-              <Field label="API klíč" value={settings.openaiKey} onChange={(v) => update({ openaiKey: v })} secret />
+              <OpenRouterLogin settings={settings} update={update} />
+              <Field label="API klíč (nebo se přihlaste výše)" value={settings.openaiKey} onChange={(v) => update({ openaiKey: v })} secret normalize={cleanKey} check={checkOpenRouterKey} />
               <Field label="Adresa API (https:// se doplní samo)" value={settings.openaiBase} placeholder="openrouter.ai/api/v1" onChange={(v) => update({ openaiBase: v })} normalize={normalizeUrl} url />
               <Field label="Model" value={settings.openaiModel} placeholder="deepseek/deepseek-chat" onChange={(v) => update({ openaiModel: v })} />
             </Box>
@@ -2086,6 +2107,116 @@ function UpdateBox() {
         {isUpdatePending && <Btn small primary label="🔄 Restartovat" onPress={() => Updates.reloadAsync().catch(() => undefined)} />}
       </View>
       {!!msg && <Text style={[st.hint, { marginTop: 4 }]}>{msg}</Text>}
+    </View>
+  );
+}
+
+/** Gemini jako ve Windows: 🌐 Získat klíč (AI Studio) a 📋 Vybrat model… (modely, které klíč smí, od nejlepšího). */
+function GeminiHelp({ settings, update }: { settings: Settings; update: (s: Partial<Settings>) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [models, setModels] = useState<{ id: string; label: string }[] | null>(null);
+  const pick = async () => {
+    setBusy(true);
+    try {
+      setModels(await fetchGeminiModels(settings.geminiKey ?? ''));
+    } catch (e: any) {
+      Alert.alert('Gemini', String(e?.message ?? e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <View style={{ marginTop: 4 }}>
+      <View style={[st.row, { flexWrap: 'wrap', gap: 6 }]}>
+        <Btn small label="🌐 Získat klíč" onPress={() => Linking.openURL('https://aistudio.google.com/apikey').catch(() => undefined)} />
+        <Btn small label="📋 Vybrat model…" onPress={pick} disabled={busy} />
+        {busy ? <ActivityIndicator color={C.accent} /> : null}
+      </View>
+      <Text style={st.hint}>Jak vložit klíč: 1) 🌐 Získat klíč → přihlaste se účtem Google. 2) Create API key (Vytvořit klíč) → u klíče ikona 📋 kopírovat. 3) Sem do pole API klíč podržte prst → Vložit. Klíč začíná „AIza“ a má 39 znaků – aplikace pohlídá, že nic nechybí. Zdarma s denním limitem; klíč se ukládá šifrovaně jen v telefonu.</Text>
+      {models ? (
+        <View style={{ marginTop: 4 }}>
+          <Text style={st.hint}>Od nejlepšího pro překlad – zdarma s limity bývají Flash a Flash-Lite.</Text>
+          {!models.length ? <Text style={st.hint}>Google pro tento klíč nenabízí žádný textový model.</Text> : null}
+          {models.slice(0, 40).map((m) => (
+            <Pressable key={m.id} onPress={() => { update({ geminiModel: m.id }); setModels(null); }} style={st.chapterRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={[st.btnText, m.id === (settings.geminiModel || DEFAULT_GEMINI_MODEL) && { fontWeight: '700', color: C.accent }]}>{m.label}</Text>
+                <Text style={st.hint} numberOfLines={1}>{m.id}</Text>
+              </View>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** 🔑 Přihlášení k OpenRouteru v prohlížeči (klíč se doplní sám) a modely zdarma – jako ve Windows. */
+function OpenRouterLogin({ settings, update }: { settings: Settings; update: (s: Partial<Settings>) => void }) {
+  const [busy, setBusy] = useState('');
+  const [models, setModels] = useState<{ id: string; label: string }[] | null>(null);
+  const [paste, setPaste] = useState('');
+  const login = () => {
+    const { verifier, challenge } = pkcePair();
+    update({ openrouterVerifier: verifier });
+    Linking.openURL(authUrl(challenge)).catch((e: any) => Alert.alert('OpenRouter', String(e?.message ?? e)));
+  };
+  const finishPasted = async () => {
+    const code = codeFromText(paste);
+    if (!code || !settings.openrouterVerifier) return Alert.alert('OpenRouter', 'Nejdřív klepněte na 🔑 Přihlásit, pak sem vložte adresu nebo kód z prohlížeče.');
+    setBusy('Získávám klíč…');
+    try {
+      const key = await exchangeCode(code, settings.openrouterVerifier);
+      update({ openaiKey: key, openaiBase: OPENROUTER_API, openrouterVerifier: '' });
+      setPaste('');
+    } catch (e: any) {
+      Alert.alert('OpenRouter', String(e?.message ?? e));
+    } finally {
+      setBusy('');
+    }
+  };
+  const loadModels = async () => {
+    setBusy('Načítám modely zdarma…');
+    try {
+      setModels(await fetchFreeModels());
+    } catch (e: any) {
+      Alert.alert('OpenRouter', String(e?.message ?? e));
+    } finally {
+      setBusy('');
+    }
+  };
+  const isOR = !settings.openaiBase || /openrouter\.ai/i.test(settings.openaiBase);
+  return (
+    <View style={{ marginBottom: 6 }}>
+      <Text style={st.hint}>OpenRouter: stačí se přihlásit – klíč se doplní sám (heslo aplikace nevidí, klíč se uloží šifrovaně). Hodně modelů je zdarma.</Text>
+      <View style={[st.row, { flexWrap: 'wrap', gap: 6 }]}>
+        <Btn small primary label={settings.openaiKey && isOR ? '🔑 Přihlásit znovu' : '🔑 Přihlásit k OpenRouteru'} onPress={login} />
+        <Btn small label="📋 Načíst modely zdarma" onPress={loadModels} disabled={!!busy} />
+      </View>
+      {settings.openaiKey && isOR ? <Text style={st.hint}>✓ Klíč OpenRouteru je uložený.</Text> : null}
+      {settings.openrouterVerifier ? (
+        <>
+          <Text style={st.hint}>Po povolení v prohlížeči se aplikace otevře sama. Když ne, zkopírujte adresu z prohlížeče (s „code=“) a vložte ji sem:</Text>
+          <View style={st.row}>
+            <TextInput style={[st.input, { flex: 1 }]} value={paste} onChangeText={setPaste} placeholder="adresa nebo kód z prohlížeče" placeholderTextColor={C.disabled} autoCapitalize="none" autoCorrect={false} />
+            <Btn small label="Dokončit" onPress={finishPasted} disabled={!!busy} />
+          </View>
+        </>
+      ) : null}
+      {busy ? <View style={st.row}><ActivityIndicator color={C.accent} /><Text style={st.hint}>{busy}</Text></View> : null}
+      {models ? (
+        <View style={{ marginTop: 4 }}>
+          {!models.length ? <Text style={st.hint}>OpenRouter teď žádný model zdarma nenabízí.</Text> : null}
+          {models.slice(0, 30).map((m) => (
+            <Pressable key={m.id} onPress={() => { update({ openaiModel: m.id, openaiBase: settings.openaiBase || OPENROUTER_API }); setModels(null); }} style={st.chapterRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={[st.btnText, m.id === settings.openaiModel && { fontWeight: '700', color: C.accent }]}>{m.label}</Text>
+                <Text style={st.hint} numberOfLines={1}>{m.id}</Text>
+              </View>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
     </View>
   );
 }

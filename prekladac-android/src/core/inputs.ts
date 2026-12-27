@@ -66,3 +66,42 @@ export function checkGoogleSecret(v: string): string {
   if (n > 28) return `Tajný klíč je o ${n - 28} ${n - 28 === 1 ? 'znak' : n - 28 < 5 ? 'znaky' : 'znaků'} delší (za GOCSPX- má být 28, je ${n}).`;
   return 'V tajném klíči je nepovolený znak – zkopírujte ho znovu.';
 }
+
+const chars = (n: number) => `${n} ${n === 1 ? 'znak' : n < 5 ? 'znaky' : 'znaků'}`;
+
+/** Klíč zkopírovaný i s mezerami, uvozovkami nebo zalomením řádku → jen samotný klíč. */
+export const cleanKey = (v: string) => (v ?? '').replace(/[\s"'„“]+/g, '');
+
+function lengthHint(what: string, prefix: string, s: string, want: number, allowed: RegExp): string {
+  const body = s.slice(prefix.length);
+  if (body.length < want) return `${what}: chybí ${chars(want - body.length)} (za „${prefix}“ má být ${want}, je ${body.length}) – zkopírujte ho celý.`;
+  if (body.length > want) return `${what} je o ${chars(body.length - want)} delší (za „${prefix}“ má být ${want}, je ${body.length}) – nevložil se dvakrát nebo s dalším textem?`;
+  if (!allowed.test(body)) return `V klíči je nepovolený znak – zkopírujte ho znovu (tlačítkem kopírovat na stránce).`;
+  return '';
+}
+
+/** Klíč Gemini (AI Studio): „AIza“ + 35 znaků. */
+export function checkGeminiKey(v: string): string {
+  const s = cleanKey(v);
+  if (!s) return '';
+  if (!s.startsWith('AIza')) return 'Klíč Gemini začíná „AIza“ – v AI Studiu klepněte u klíče na ikonu kopírovat a vložte ho sem.';
+  return lengthHint('Klíči Gemini', 'AIza', s, 35, /^[A-Za-z0-9_-]+$/);
+}
+
+/** Klíč OpenRouteru: „sk-or-v1-“ + 64 znaků (0–9, a–f). */
+export function checkOpenRouterKey(v: string): string {
+  const s = cleanKey(v);
+  if (!s || !s.startsWith('sk-or-')) return ''; // jiné služby kompatibilní s OpenAI mají jiný tvar
+  if (!s.startsWith('sk-or-v1-')) return 'Klíč OpenRouteru začíná „sk-or-v1-“ – zkopírujte ho celý.';
+  return lengthHint('Klíči OpenRouteru', 'sk-or-v1-', s, 64, /^[0-9a-f]+$/);
+}
+
+/** Klíč DeepL: 36 znaků (8-4-4-4-12), u Free na konci „:fx“. */
+export function checkDeeplKey(v: string): string {
+  const s = cleanKey(v);
+  if (!s) return '';
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(:fx)?$/.test(s)) return '';
+  const base = s.replace(/:fx$/, '');
+  if (base.length !== 36) return `Klíč DeepL má mít 36 znaků (bez „:fx“), je ${base.length} – zkopírujte ho celý.`;
+  return 'Klíč DeepL má tvar xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx(:fx) – zkopírujte ho znovu.';
+}

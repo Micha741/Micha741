@@ -180,6 +180,8 @@ export interface Settings extends EngineSettings {
   /** ochrana vlastní knihy: „Licence pro: …“ do každé kapitoly při ukládání (prázdné = vypnuto) */
   watermark?: string;
   watermarkOn?: boolean;
+  /** přihlášení k OpenRouteru právě probíhá (PKCE) – po návratu z prohlížeče se kód vymění za klíč */
+  openrouterVerifier?: string;
 }
 
 const KEY = 'prekladac_settings_v1';
