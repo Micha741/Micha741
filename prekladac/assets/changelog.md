@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+- 🔑 Klíče a hesla služeb se ukládají (šifrovaně) hned po vložení a při ✔ Otestovat – dřív zmizely, když se nekliklo na „💾 Uložit nastavení“ (třeba po aktualizaci programu).
+- 🔊 Chyba klíče u Microsoft Translatoru teď poradí, že hlasy Vlasta a Antonín potřebují jinou službu (Speech) a klíč patří do „Hlasy Microsoft Azure pro čtení nahlas“.
 
 **1.0.365 (28. 12. 2026)**
 - 🦙 Ollama: když ji program nedokáže spustit sám, hláška teď řekne proč (nenašel ollama.exe – a kde hledal, samo spouštění je vypnuté, Ollama se hned ukončila…). Když adresu drží jiná Ollama, která se právě restartuje nebo aktualizuje (aplikace u hodin), program na ni až 90 s počká místo okamžité chyby.

@@ -2294,6 +2294,8 @@ class SettingsPage(QtWidgets.QWidget):
                 r += 1
                 if isinstance(w, QtWidgets.QLineEdit):
                     r = self._smart_field(name, key, w, g, r)
+                    if secret:  # klíč se uloží (šifrovaně) hned po vložení – nezmizí ani bez „Uložit nastavení“
+                        w.editingFinished.connect(self.save_keys)
             btns = QtWidgets.QHBoxLayout()
             gb = QtWidgets.QPushButton("📘 Návod")
             gb.clicked.connect(lambda _c=False, n=name: self.show_guide(n))
@@ -2838,8 +2840,14 @@ class SettingsPage(QtWidgets.QWidget):
             self.libre_log.hide()
             self.libre_log.clear()
 
-    def test(self, name, btn):
+    def save_keys(self):
+        """Klíče a hesla služeb se ukládají hned (šifrovaně): kdo klíč vloží a otestuje, ale neklikne na
+        „Uložit nastavení“, by o něj po zavření programu (nebo aktualizaci) přišel."""
         self.collect()
+        self.win.save_cfg()
+
+    def test(self, name, btn):
+        self.save_keys()
         btn.setEnabled(False)
         btn.setText("Testuji…")
         lang = self.win.cfg.get("lang", "čeština")

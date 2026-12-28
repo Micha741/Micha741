@@ -4799,3 +4799,17 @@ def test_send_voice_to_phone_button(qapp, monkeypatch, tmp_path):
     qapp.processEvents()
     assert sent == [str(model)] and "Z Disku / Synology" in msgs[-1]
     assert st.b_phone_voice.isEnabled()
+
+
+def test_service_key_is_saved_right_after_pasting(qapp, monkeypatch, tmp_path):
+    """Klíč vložený do Nastavení se uloží hned (i bez „Uložit nastavení“) – po zavření nebo aktualizaci zůstane."""
+    import app as core
+    import qt_main
+    monkeypatch.setattr(core, "config_path", lambda: tmp_path / "config.json")
+    win = qt_main.MainWindow()
+    key = win.settings.fields["azure_speech"]["api_key"]
+    key.setText("abc123klic")
+    key.editingFinished.emit()
+    assert core.load_config()["engines"]["azure_speech"]["api_key"] == "abc123klic"
+    assert "abc123klic" not in core.config_path().read_text(encoding="utf-8")  # uložený zašifrovaně / zakódovaně
+    win.close()

@@ -640,7 +640,9 @@ class MicrosoftEngine(Engine):
                     f"{e}\nZkontrolujte v portálu Azure → váš Translator → Keys and Endpoint: "
                     f"1) klíč je KEY 1 přímo ze služby Translator (ne z jiné služby), "
                     f"2) pole Oblast odpovídá údaji „Location/Region“ (teď: {region}; u oblasti Global nechte prázdné), "
-                    f"3) nová služba se může aktivovat až několik minut."
+                    f"3) nová služba se může aktivovat až několik minut.\n"
+                    f"Chcete hlasy Vlasta a Antonín pro čtení nahlas? Ty potřebují jinou službu (Speech) a jejich klíč "
+                    f"patří do Nastavení → Služby a klíče → „Hlasy Microsoft Azure pro čtení nahlas“, ne sem."
                 ) from e
             raise
         out = [item["translations"][0]["text"] for item in data]
