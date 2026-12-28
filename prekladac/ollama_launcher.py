@@ -26,6 +26,7 @@ _lock = threading.Lock()
 _proc: subprocess.Popen | None = None
 _log_file = None  # otevřený soubor s výstupem _proc
 _failed: dict[str, float] = {}  # adresa → kdy se spuštění nepovedlo (ať se to nezkouší při každém dotazu)
+last_error = ""  # proč se Ollamu naposledy nepodařilo spustit (ukáže se v chybové hlášce)
 _NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1", "0.0.0.0")
 
@@ -135,21 +136,31 @@ def started_by_us() -> bool:
     return _proc is not None and _proc.poll() is None
 
 
+def _fail(base: str, why: str) -> bool:
+    global last_error
+    _failed[base] = time.monotonic()
+    last_error = why
+    return False
+
+
 def ensure_running(url: str, log=None, cancel: threading.Event | None = None) -> bool:
     """Ollama na adrese url neodpovídá: zkusí ji spustit. True = teď běží (dotaz se může zopakovat)."""
-    global _proc, _log_file
-    if not enabled() or not is_local(url) or getattr(_local, "off", 0):
+    global _proc, _log_file, last_error
+    if getattr(_local, "off", 0) or not is_local(url):
+        return False
+    if not enabled():
+        last_error = "samo spouštění Ollamy je vypnuté (Nastavení → Služby a klíče → Ollama)"
         return False
     base = _base(url)
     with _lock:
         if is_up(base):
+            last_error = ""
             return True
         if time.monotonic() - _failed.get(base, -1e9) < 60 and not started_by_us():
-            return False  # (spuštěná Ollama, která se ještě rozbíhá, se čeká dál)
+            return False  # (spuštěná Ollama, která se ještě rozbíhá, se čeká dál; last_error zůstává)
         exe = find_exe()
         if exe is None:
-            _failed[base] = time.monotonic()
-            return False
+            return _fail(base, "program nenašel ollama.exe (hledal v " + ", ".join(str(p) for p in candidates()) + ")")
         lp = log_path()
         start = 0
         if not started_by_us():
@@ -169,29 +180,39 @@ def ensure_running(url: str, log=None, cancel: threading.Event | None = None) ->
                 _proc = subprocess.Popen([str(exe), "serve"], env=env, stdin=subprocess.DEVNULL,
                                          stdout=_log_file, stderr=subprocess.STDOUT, creationflags=_NO_WINDOW)
             except OSError as e:
-                _failed[base] = time.monotonic()
                 if log:
                     log(f"✗ Ollamu se nepodařilo spustit ({e}).")
-                return False
+                return _fail(base, f"spuštění {exe} selhalo ({e})")
         t0 = time.monotonic()
         end, said = t0 + START_WAIT, t0
+        other = False  # port drží jiná Ollama (aplikace u hodin se právě restartuje / aktualizuje) – počkat na ni
         while time.monotonic() < end:
             if cancel is not None and cancel.is_set():
                 return False
             if is_up(base, 1):
                 if log:
                     log(f"✓ Ollama běží ({round(time.monotonic() - t0)} s).")
+                last_error = ""
                 return True
-            if _proc is not None and _proc.poll() is not None:
-                _failed[base] = time.monotonic()
+            if not other and _proc is not None and _proc.poll() is not None:
+                tail = _tail(lp, start)
+                if any(w in tail.lower() for w in PORT_BUSY):
+                    other = True  # neodpovídá, ale port je obsazený → nejspíš se rozbíhá jiná Ollama
+                    if log:
+                        log("   … adresu drží jiná Ollama – čekám, až začne odpovídat")
+                    continue
                 if log:
-                    log(f"✗ Ollama se hned ukončila: {why_failed(_tail(lp, start))}")
-                return False
+                    log(f"✗ Ollama se hned ukončila: {why_failed(tail)}")
+                return _fail(base, "Ollama se hned ukončila: " + why_failed(tail))
             if log and time.monotonic() - said >= PROGRESS_EVERY:
                 said = time.monotonic()
                 log(f"   … Ollama se ještě spouští ({round(said - t0)} s) – na pomalém disku to chvíli trvá")
             time.sleep(0.5)
-        _failed[base] = time.monotonic()
+        if other:
+            if log:
+                log("✗ Ollama se hned ukončila a jiná Ollama, která drží adresu, neodpovídá: " + why_failed("bind"))
+            return _fail(base, "adresu drží jiná Ollama, která neodpovídá – " + why_failed("bind"))
+        _fail(base, f"Ollama se do {START_WAIT} s nerozběhla (výpis: {lp})")
         if log:
             log(f"✗ Ollama se do {START_WAIT} s nerozběhla – nechávám ji spouštět dál, zkuste to za chvíli "
                 f"znovu. Výpis Ollamy: {lp}" + (f" (poslední: {t})" if (t := _tail(lp, start)) else ""))

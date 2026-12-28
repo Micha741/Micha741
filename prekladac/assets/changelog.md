@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🦙 Ollama: když ji program nedokáže spustit sám, hláška teď řekne proč (nenašel ollama.exe – a kde hledal, samo spouštění je vypnuté, Ollama se hned ukončila…). Když adresu drží jiná Ollama, která se právě restartuje nebo aktualizuje (aplikace u hodin), program na ni až 90 s počká místo okamžité chyby.
 
 **1.0.363 (28. 12. 2026)**
 - 🦙 Oprava: stažení llama.cpp (CUDA i Vulkan) hlásilo „Na GitHubu není sestavení…“ – llama.cpp označilo za poslední vydání verzi bez souborů. Program teď vezme nejnovější vydání, které sestavení pro Windows opravdu má (stejně i Stable Diffusion).
