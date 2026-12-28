@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.363 (28. 12. 2026)**
 - 🦙 Oprava: stažení llama.cpp (CUDA i Vulkan) hlásilo „Na GitHubu není sestavení…“ – llama.cpp označilo za poslední vydání verzi bez souborů. Program teď vezme nejnovější vydání, které sestavení pro Windows opravdu má (stejně i Stable Diffusion).
 
 **1.0.358 (27. 12. 2026)**
