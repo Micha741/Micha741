@@ -46,7 +46,7 @@ STYLES = {  # český název: anglický popis stylu pro Stable Diffusion
 SAFE_NEGATIVE = "nsfw, nude"  # kniha pro všechny; u dětí a mladistvých vždy
 NEGATIVE = "text, letters, watermark, signature, blurry, deformed, extra fingers, extra limbs, ugly, low quality"
 
-SD_REPO_API = "https://api.github.com/repos/leejet/stable-diffusion.cpp/releases/latest"
+SD_REPO_API = "https://api.github.com/repos/leejet/stable-diffusion.cpp/releases?per_page=20"  # i když „latest“ nemá soubory
 SD_ASSET = {"sd-gpu": "-bin-win-vulkan-x64.zip", "sd-cpu": "-bin-win-cpu-x64.zip"}
 MODEL_URL = "https://huggingface.co/stabilityai/sd-turbo/resolve/main/sd_turbo.safetensors"
 MODEL_NAME = "sd_turbo.safetensors"
@@ -403,8 +403,11 @@ def download_sd(engine: str, log=print) -> Path:
     """Stáhne program stable-diffusion.cpp pro Windows (sestavení Vulkan nebo CPU, asi 20–30 MB)."""
     from free_engines import http_request
 
-    info = json.loads(http_request(SD_REPO_API, timeout=60, service="Stable Diffusion", retries=2))
-    asset = next((a for a in info.get("assets") or [] if a.get("name", "").endswith(SD_ASSET[engine])), None)
+    releases = json.loads(http_request(SD_REPO_API, timeout=60, service="Stable Diffusion", retries=2))
+    if isinstance(releases, dict):
+        releases = [releases]
+    asset = next((a for r in releases if not r.get("draft") for a in r.get("assets") or []
+                  if a.get("name", "").endswith(SD_ASSET[engine])), None)
     if not asset:
         raise ImageError("Na GitHubu není sestavení Stable Diffusion pro Windows – zkuste to později.")
     log(f"Stahuji program Stable Diffusion ({asset['name']}, asi {asset.get('size', 0) // 1_000_000} MB)…")
