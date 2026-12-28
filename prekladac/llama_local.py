@@ -23,7 +23,9 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-REPO_API = "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest"
+# Seznam vydání, ne jen „latest“: llama.cpp občas označí za poslední vydání bez souborů ke stažení (v1.2.0) a
+# sestavení pro Windows jsou v denních vydáních bNNNN (předběžná) – a čerstvé se teprve nahrává.
+REPO_API = "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=30"
 # sestavení pro Windows x64: přípona souboru v release (regulární výraz) + doplňkové knihovny CUDA
 VARIANTS = {
     "cuda": ("Grafická karta NVIDIA (CUDA) – nejrychlejší", r"^llama-.*-bin-win-cuda-12\.[\d.]+-x64\.zip$",
@@ -159,9 +161,17 @@ def download_server(var: str = "", log=print) -> Path:
     var = variant(var)
     _label, pattern, extra = VARIANTS[var]
     try:
-        info = json.loads(http_request(REPO_API, timeout=60, service="llama.cpp", retries=2))
+        releases = json.loads(http_request(REPO_API, timeout=60, service="llama.cpp", retries=2))
     except Exception as e:  # noqa: BLE001
         raise LlamaError(f"llama.cpp: nepodařilo se zjistit poslední verzi na GitHubu ({e}).") from e
+    if isinstance(releases, dict):
+        releases = [releases]
+    pats = [p for p in (pattern, extra) if p]
+    info = next((r for r in releases if not r.get("draft") and
+                 all(any(re.match(p, a.get("name", "")) for a in r.get("assets") or []) for p in pats)), None)
+    if info is None:
+        raise LlamaError("Na GitHubu není sestavení llama.cpp pro Windows (" + var + ") – zkuste to později "
+                         "nebo zvolte jiné sestavení.")
     assets = info.get("assets") or []
     d = base_dir() / var
     if d.exists():

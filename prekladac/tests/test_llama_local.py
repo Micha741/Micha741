@@ -39,7 +39,9 @@ def test_variant_and_download_cuda_with_runtime(monkeypatch):
 
     def fake(url, **kw):
         if url == ll.REPO_API:
-            return json.dumps({"tag_name": "b9999", "assets": assets}).encode()
+            return json.dumps([{"tag_name": "b10000", "assets": assets[:1]},   # čerstvé, ještě se nahrává
+                               {"tag_name": "v1.2.0", "assets": []},          # „latest“ bez souborů
+                               {"tag_name": "b9999", "assets": assets}]).encode()
         got.append(url)
         return zip_bytes(["llama-server.exe"] if "cudart" not in url else ["cudart64_12.dll", "../zle.txt"])
 

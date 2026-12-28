@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🦙 Oprava: stažení llama.cpp (CUDA i Vulkan) hlásilo „Na GitHubu není sestavení…“ – llama.cpp označilo za poslední vydání verzi bez souborů. Program teď vezme nejnovější vydání, které sestavení pro Windows opravdu má (stejně i Stable Diffusion).
 
 **1.0.358 (27. 12. 2026)**
 - 📱 Vlastní hlas i v telefonu: Nastavení → Součásti → Vlastní hlas → „📱 Poslat hlas do telefonu…“ nahraje hlas Piper (vlastní natrénovaný, Jirku…) na Google Disk nebo Synology. V aplikaci pro Android ve čtečce 🗣 → ☁ Z Disku / Synology se stáhne a čte knihy bez internetu (velké soubory se nahrávají po částech).
