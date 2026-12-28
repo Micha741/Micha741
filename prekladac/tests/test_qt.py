@@ -1649,7 +1649,7 @@ def test_audiobook_dialog_chirp_voice_info(qapp, tmp_path):
     dlg = AudiobookDialog(ed)
     assert {"chirp_kore", "chirp_charon"} <= set(dlg.voice_buttons)
     dlg.voice_buttons["chirp_kore"].setChecked(True)
-    assert "Chirp 3 HD" in dlg.info.text()
+    assert "Chirp 3 HD" in dlg.info.text() and "1 milionu znaků" in dlg.info.text()
     ed.dirty = False
     ed.close()
 

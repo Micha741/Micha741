@@ -35,6 +35,7 @@ VOICES = {
                    "voice": "cs-CZ-Chirp3-HD-Puck"},
 }
 AZURE_FREE_CHARS = 500_000
+GOOGLE_FREE_CHARS = 1_000_000  # Chirp 3 HD zdarma měsíčně (ceník Google Cloud, prosinec 2026; pak 30 USD za milion)
 
 
 def all_voices() -> dict:
