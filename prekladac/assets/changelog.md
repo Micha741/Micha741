@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- 📄 Microsoft – překlad dokumentů: místo „adresa nebo model nenalezen (HTTP 404)“ program poradí, jaká adresa do pole patří (https://NÁZEV.cognitiveservices.azure.com/, ne adresa pro překlad textu) a že pole je nepovinné. Adresa zkopírovaná i s cestou se zkrátí sama. ✔ Otestovat ukáže, že překlad textu funguje, i když překlad dokumentů ne. U omezení HTTP 429 poradí, že v bezplatné úrovni F0 je překlad celých dokumentů silně omezený.
 - 🔑 Klíče a hesla služeb se ukládají (šifrovaně) hned po vložení a při ✔ Otestovat – dřív zmizely, když se nekliklo na „💾 Uložit nastavení“ (třeba po aktualizaci programu).
 - 🔊 Chyba klíče u Microsoft Translatoru teď poradí, že hlasy Vlasta a Antonín potřebují jinou službu (Speech) a klíč patří do „Hlasy Microsoft Azure pro čtení nahlas“.
 
