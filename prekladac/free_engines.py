@@ -301,8 +301,16 @@ def _refused_error(url: str, service: str) -> EngineError:
     local = (p.hostname or "") in ("localhost", "127.0.0.1", "::1", "0.0.0.0")
     here, there = SERVER_HINTS.get(service, ("Zkontrolujte adresu serveru v Nastavení a že server běží.",) * 2)
     if local:
+        why = ""
+        if service == "Ollama":
+            try:
+                import ollama_launcher
+
+                why = ollama_launcher.last_error
+            except Exception:  # noqa: BLE001
+                pass
         return EngineError(f"{service}: ve vašem počítači na adrese {base} neběží žádný server (spojení odmítnuto). "
-                           f"{here}")
+                           + (f"Program ji zkusil spustit sám, ale: {why}. " if why else "") + here)
     return EngineError(f"{service}: počítač na adrese {base} odmítl spojení – server tam neběží, nebo nepřijímá "
                        f"spojení ze sítě. {there}")
 

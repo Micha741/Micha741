@@ -21,6 +21,7 @@ def free_port() -> int:
 def clean(monkeypatch, tmp_path):
     monkeypatch.setattr(ol, "SETTINGS", {"autostart": "on", "exe": ""})
     monkeypatch.setattr(ol, "_failed", {})
+    monkeypatch.setattr(ol, "last_error", "")
     monkeypatch.setattr(ol, "log_path", lambda: tmp_path / "ollama-serve.txt")
     ol.stop()
     yield
@@ -82,9 +83,12 @@ def test_refused_request_starts_ollama_and_retries(tmp_path):
 def test_switched_off_or_missing_or_remote_gives_clear_message(tmp_path, monkeypatch):
     url = f"http://localhost:{free_port()}"
     monkeypatch.setattr(ol, "candidates", lambda: [tmp_path / "nic.exe"])
-    with pytest.raises(fe.EngineError, match="ollama.com"):
+    with pytest.raises(fe.EngineError, match="ollama.com") as e:
         fe.http_json(url + "/api/tags", service="Ollama", retries=0)
+    assert "nenašel ollama.exe" in str(e.value) and "nic.exe" in str(e.value)
     ol.configure({"autostart": "off"})
+    with pytest.raises(fe.EngineError, match="spouštění Ollamy je vypnuté"):
+        fe.http_json(url + "/api/tags", service="Ollama", retries=0)
     called = []
     monkeypatch.setattr(ol, "find_exe", lambda: called.append(1))
     assert not ol.ensure_running(url)
@@ -148,9 +152,13 @@ def test_ollama_that_exits_or_starts_slowly_says_why(tmp_path, monkeypatch):
     ol.configure({"exe": str(exe)})
     url = f"http://localhost:{free_port()}"
     logs = []
+    monkeypatch.setattr(ol, "START_WAIT", 1.5)  # port drží jiná Ollama → chvíli se čeká, jestli se rozběhne
     assert not ol.ensure_running(url, logs.append)
+    assert any("drží jiná Ollama" in m for m in logs)
     assert "hned ukončila" in logs[-1] and "Správci úloh" in logs[-1]
     assert "bind" in (tmp_path / "ollama-serve.txt").read_text()
+    with pytest.raises(fe.EngineError, match="zkusil spustit sám, ale: adresu drží jiná Ollama"):
+        fe.http_json(url + "/api/tags", service="Ollama", retries=0)  # důvod je i v hlášce
     # pomalá Ollama: odpoví až po chvíli
     slow = tmp_path / "slow"
     slow.write_text(FAKE.format(py=sys.executable).replace("import json, os, sys", "import json, os, sys, time; time.sleep(2.5)"))
