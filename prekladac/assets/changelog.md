@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.365 (28. 12. 2026)**
 - 🦙 Ollama: když ji program nedokáže spustit sám, hláška teď řekne proč (nenašel ollama.exe – a kde hledal, samo spouštění je vypnuté, Ollama se hned ukončila…). Když adresu drží jiná Ollama, která se právě restartuje nebo aktualizuje (aplikace u hodin), program na ni až 90 s počká místo okamžité chyby.
 
 **1.0.363 (28. 12. 2026)**
