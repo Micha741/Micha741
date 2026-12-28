@@ -524,8 +524,12 @@ class AudiobookDialog(QtWidgets.QDialog):
                 f"{chars - new:,}".replace(",", " "), f"{new:,}".replace(",", " "))
             chars = new
         if kind == "google":
-            text += " " + tr("Google Chirp 3 HD se platí podle počtu znaků (ceník Google Cloud, měsíčně bývá část "
-                             "zdarma) – je to nejpřirozenější, ale dražší hlas než Vlasta a Antonín.")
+            text += " " + (tr("Google Chirp 3 HD je zdarma do 1 milionu znaků měsíčně (pak asi 30 USD za milion) – "
+                              "tahle část se do limitu vejde, pokud jste ho tento měsíc nevyčerpali jinde.")
+                           if chars <= ab.GOOGLE_FREE_CHARS else
+                           tr("⚠ Víc než 1 milion znaků – nad bezplatný měsíční limit Google Chirp 3 HD se platí asi "
+                              "30 USD za každý další milion znaků (tahle část asi {} USD).").format(
+                               f"{(chars - ab.GOOGLE_FREE_CHARS) * 30 / 1_000_000:.0f}"))
         if kind == "azure":
             text += " " + (tr("Azure je zdarma do 500 000 znaků měsíčně – tahle část se do limitu vejde.")
                            if chars <= ab.AZURE_FREE_CHARS else

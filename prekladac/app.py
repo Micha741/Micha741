@@ -132,7 +132,8 @@ SERVICE_HELP = {
                "složkou pro knihy. V telefonu zadejte stejnou adresu, uživatele a heslo.",
                "https://kb.synology.com/cs-cz/DSM/help/WebDAVServer/webdav_server"),
     "google_tts": ("Nejpřirozenější hlasy Google Chirp 3 HD (Kore, Aoede, Charon, Puck) a starší Wavenet pro čtení "
-                   "nahlas a audioknihy. Platí se podle počtu znaků (každý měsíc bývá část zdarma – ceník Google), "
+                   "nahlas a audioknihy. Zdarma 1 milion znaků měsíčně u Chirp 3 HD (pak 30 USD za milion), u Wavenet 4 miliony "
+                   "(pak 4 USD za milion) – ceník Google, prosinec 2026. "
                    "potřebuje internet. Stačí klíč Google Cloud Translation, když v projektu zapnete Cloud "
                    "Text-to-Speech API.", "https://console.cloud.google.com/apis/library/texttospeech.googleapis.com"),
     "gemini": ("Bezplatná úroveň s limity. Klíč: aistudio.google.com → Get API key.",

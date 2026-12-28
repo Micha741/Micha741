@@ -73,6 +73,9 @@
 # Historie verzí
 
 **Nová verze**
+- 💲 Hlasy Google (Kore, Aoede, Charon, Puck): v Nastavení, Návodu i v Audioknize je konkrétní cena – Chirp 3 HD zdarma 1 milion znaků měsíčně, pak 30 USD za milion (Wavenet 4 miliony zdarma, pak 4 USD). Audiokniha nad milion znaků odhadne cenu.
+
+**1.0.368 (28. 12. 2026)**
 - 📄 Microsoft – překlad dokumentů: místo „adresa nebo model nenalezen (HTTP 404)“ program poradí, jaká adresa do pole patří (https://NÁZEV.cognitiveservices.azure.com/, ne adresa pro překlad textu) a že pole je nepovinné. Adresa zkopírovaná i s cestou se zkrátí sama. ✔ Otestovat ukáže, že překlad textu funguje, i když překlad dokumentů ne. U omezení HTTP 429 poradí, že v bezplatné úrovni F0 je překlad celých dokumentů silně omezený.
 - 🔑 Klíče a hesla služeb se ukládají (šifrovaně) hned po vložení a při ✔ Otestovat – dřív zmizely, když se nekliklo na „💾 Uložit nastavení“ (třeba po aktualizaci programu).
 - 🔊 Chyba klíče u Microsoft Translatoru teď poradí, že hlasy Vlasta a Antonín potřebují jinou službu (Speech) a klíč patří do „Hlasy Microsoft Azure pro čtení nahlas“.

@@ -636,7 +636,16 @@ Odkazy
 
 Google Chirp 3 HD – nejnovější a nejpřirozenější hlasy Googlu (intonace, pauzy, dech): česky Kore a Aoede (ženy),
 Charon a Puck (muži). Starší Wavenet je levnější, ale zní strojověji. Čte se přes internet a platí se podle
-počtu znaků (ceník Google Cloud, každý měsíc bývá část zdarma): https://cloud.google.com/text-to-speech/pricing
+počtu znaků.
+
+CENA (ceník Google Cloud, prosinec 2026 – může se změnit: https://cloud.google.com/text-to-speech/pricing)
+  Hlasy             Zdarma každý měsíc     Potom
+  Chirp 3 HD        1 milion znaků         30 USD za 1 milion znaků (0,00003 USD za znak)
+  Wavenet           4 miliony znaků        4 USD za 1 milion znaků
+  (Neural2 16 USD, Studio 160 USD za 1 milion – program je nepoužívá)
+  Kniha mívá 300 000 – 600 000 znaků: jedna kniha měsíčně hlasem Kore se obvykle vejde do bezplatného
+  milionu; každý další milion znaků stojí asi 30 USD (Wavenet 4 USD). Hlídání útraty: Google Cloud →
+  Fakturace → Rozpočty a upozornění.
 
 Když už máte klíč pro Google Cloud Translation:
 1. Otevřete https://console.cloud.google.com/apis/library/texttospeech.googleapis.com
