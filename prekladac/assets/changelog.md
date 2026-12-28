@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.370 (28. 12. 2026)**
 - 💲 Hlasy Google (Kore, Aoede, Charon, Puck): v Nastavení, Návodu i v Audioknize je konkrétní cena – Chirp 3 HD zdarma 1 milion znaků měsíčně, pak 30 USD za milion (Wavenet 4 miliony zdarma, pak 4 USD). Audiokniha nad milion znaků odhadne cenu.
 
 **1.0.368 (28. 12. 2026)**
