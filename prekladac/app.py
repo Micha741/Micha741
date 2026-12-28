@@ -487,12 +487,15 @@ def test_service(service: str, cfg: dict, lang: str) -> str:
     if service == "microsoft" and sect.get("endpoint"):
         import tempfile
 
-        doc = MicrosoftDocumentTranslator(lang, sect.get("api_key", ""), sect["endpoint"])
-        with tempfile.TemporaryDirectory() as tmp:
-            src, dst = os.path.join(tmp, "test.txt"), os.path.join(tmp, "out.txt")
-            Path(src).write_text(sample, encoding="utf-8")
-            doc.translate_document(src, dst, lambda *_: None)
-            result += f"\nPřeklad dokumentu: {Path(dst).read_text(encoding='utf-8', errors='replace').strip()}"
+        try:  # překlad textu funguje – chyba nepovinného překladu dokumentů ho nemá schovat
+            doc = MicrosoftDocumentTranslator(lang, sect.get("api_key", ""), sect["endpoint"])
+            with tempfile.TemporaryDirectory() as tmp:
+                src, dst = os.path.join(tmp, "test.txt"), os.path.join(tmp, "out.txt")
+                Path(src).write_text(sample, encoding="utf-8")
+                doc.translate_document(src, dst, lambda *_: None)
+                result += f"\nPřeklad dokumentu: {Path(dst).read_text(encoding='utf-8', errors='replace').strip()}"
+        except EngineError as e:
+            result += f"\n\n⚠ Překlad textu funguje, ale překlad celých dokumentů ne:\n{e}"
     return result
 
 

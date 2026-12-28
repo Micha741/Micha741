@@ -63,6 +63,25 @@ def test_document_translator_multipart(tmp_path, monkeypatch):
     assert "souborů: 1" in doc.cost_summary()
     with pytest.raises(fe.EngineError):
         fe.MicrosoftDocumentTranslator("čeština", "k", "")
+    # adresa zkopírovaná i s cestou → jen doména; adresa pro text → srozumitelná rada
+    d2 = fe.MicrosoftDocumentTranslator("čeština", "k", "https://moje.cognitiveservices.azure.com/translator/text/v3.0")
+    assert d2.endpoint == "https://moje.cognitiveservices.azure.com"
+    with pytest.raises(fe.EngineError, match="pro překlad textu, ne dokumentů"):
+        fe.MicrosoftDocumentTranslator("čeština", "k", "https://api.cognitive.microsofttranslator.com/")
+
+    def not_found(url, **kw):
+        raise fe.EngineError("Microsoft – překlad dokumentů: adresa nebo model nenalezen (HTTP 404). ")
+
+    monkeypatch.setattr(fe, "http_request", not_found)
+    with pytest.raises(fe.EngineError, match="Custom domain.*nechte ho prázdné"):
+        d2.translate_document(str(src), str(dst), lambda *_: None)
+
+    def limited(url, **kw):
+        raise fe.RateLimited("Microsoft – překlad dokumentů: služba dočasně omezila počet požadavků (HTTP 429)")
+
+    monkeypatch.setattr(fe, "http_request", limited)
+    with pytest.raises(fe.RateLimited, match="F0.*prázdné"):
+        d2.translate_document(str(src), str(dst), lambda *_: None)
 
 
 def test_process_file_uses_document_translator(tmp_path):

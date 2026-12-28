@@ -640,13 +640,23 @@ class MicrosoftEngine(Engine):
                     f"{e}\nZkontrolujte v portálu Azure → váš Translator → Keys and Endpoint: "
                     f"1) klíč je KEY 1 přímo ze služby Translator (ne z jiné služby), "
                     f"2) pole Oblast odpovídá údaji „Location/Region“ (teď: {region}; u oblasti Global nechte prázdné), "
-                    f"3) nová služba se může aktivovat až několik minut."
+                    f"3) nová služba se může aktivovat až několik minut.\n"
+                    f"Chcete hlasy Vlasta a Antonín pro čtení nahlas? Ty potřebují jinou službu (Speech) a jejich klíč "
+                    f"patří do Nastavení → Služby a klíče → „Hlasy Microsoft Azure pro čtení nahlas“, ne sem."
                 ) from e
             raise
         out = [item["translations"][0]["text"] for item in data]
         if len(out) != len(texts):
             raise BadResponse("Microsoft vrátil jiný počet úseků")
         return out
+
+
+DOC_ENDPOINT_HINT = (
+    "Microsoft – překlad dokumentů: {why}Do pole „Překlad dokumentu – adresa“ patří vlastní adresa vaší služby "
+    "Translator ve tvaru https://NÁZEV.cognitiveservices.azure.com/ (Azure → váš Translator → Klíče a koncový bod → "
+    "Document translation). Když tam taková adresa není, služba nemá vlastní doménu (Custom domain) – překlad "
+    "dokumentů s ní nejde a v bezplatné úrovni F0 nemusí být dostupný vůbec. Pole je nepovinné: nechte ho prázdné "
+    "a knihy se přeloží po odstavcích stejným klíčem.")
 
 
 class MicrosoftDocumentTranslator:
@@ -674,10 +684,13 @@ class MicrosoftDocumentTranslator:
         if not endpoint:
             raise EngineError("Microsoft – překlad dokumentů: chybí adresa „Překlad dokumentu“ "
                               "(Azure → Translator → Klíče a koncový bod, např. https://nazev.cognitiveservices.azure.com/).")
-        endpoint = endpoint.strip().rstrip("/")
-        if not endpoint.startswith("https://"):
-            endpoint = "https://" + endpoint.split("://")[-1]
-        self.endpoint = endpoint
+        # jen https://název.cognitiveservices.azure.com – cesta zkopírovaná s adresou (…/translator/text/v3.0)
+        # by se zdvojila a služba by vrátila 404
+        host = endpoint.strip().split("://")[-1].split("/")[0].split("?")[0].lower()
+        if host.endswith("microsofttranslator.com"):
+            raise EngineError(DOC_ENDPOINT_HINT.format(
+                why=f"adresa {host} je pro překlad textu, ne dokumentů. "))
+        self.endpoint = "https://" + host
         self.key = re.sub(r"\s+", "", api_key)
         self.iso, _ = lang_codes(target_lang)
         self.target_lang = target_lang
@@ -696,12 +709,24 @@ class MicrosoftDocumentTranslator:
         ).encode("utf-8") + data + f"\r\n--{boundary}--\r\n".encode("ascii")
         params = urllib.parse.urlencode({"targetLanguage": self.iso, "api-version": self.API_VERSION})
         log("  Microsoft: překládám celý dokument…")
-        result = http_request(
-            f"{self.endpoint}/translator/document:translate?{params}", data=body, timeout=900,
-            headers={"Ocp-Apim-Subscription-Key": self.key,
-                     "Content-Type": f"multipart/form-data; boundary={boundary}"},
-            service="Microsoft – překlad dokumentů",
-        )
+        try:
+            result = http_request(
+                f"{self.endpoint}/translator/document:translate?{params}", data=body, timeout=900,
+                headers={"Ocp-Apim-Subscription-Key": self.key,
+                         "Content-Type": f"multipart/form-data; boundary={boundary}"},
+                service="Microsoft – překlad dokumentů",
+            )
+        except EngineError as e:
+            if "HTTP 404" in str(e):
+                raise EngineError(DOC_ENDPOINT_HINT.format(
+                    why=f"služba na adrese {self.endpoint} překlad dokumentů nenašla (HTTP 404). ")) from e
+            if isinstance(e, RateLimited):  # u F0 bývá překlad dokumentů omezený i na pár souborů
+                raise RateLimited(
+                    "Microsoft – překlad dokumentů: služba odmítla další dokument (HTTP 429 – omezení počtu). "
+                    "V bezplatné úrovni F0 je překlad celých dokumentů silně omezený (nebo nedostupný) – nechte "
+                    "pole „Překlad dokumentu – adresa“ prázdné a knihy se přeloží po odstavcích stejným klíčem "
+                    "(2 mil. znaků měsíčně zdarma). Celé dokumenty jdou přes úroveň S1 (placená).") from e
+            raise
         if not result:
             raise EngineError("Microsoft – překlad dokumentů: služba vrátila prázdný soubor.")
         with open(dst, "wb") as f:
