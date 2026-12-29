@@ -73,6 +73,9 @@
 # Historie verzí
 
 **Nová verze**
+- 🦙 llama.cpp: kapitola se už nepíše 3× dokola se stejně useknutým výsledkem. Model dostává trest za opakování (jako v Ollamě – bez něj se menší model u dlouhé kapitoly zacyklí), z useknuté odpovědi se vezme napsaný text bez opakování a hláška řekne proč – zacyklení, nebo došlý kontext (pak poradí Kontext 16 000 tokenů).
+
+**1.0.370 (28. 12. 2026)**
 - 💲 Hlasy Google (Kore, Aoede, Charon, Puck): v Nastavení, Návodu i v Audioknize je konkrétní cena – Chirp 3 HD zdarma 1 milion znaků měsíčně, pak 30 USD za milion (Wavenet 4 miliony zdarma, pak 4 USD). Audiokniha nad milion znaků odhadne cenu.
 
 **1.0.368 (28. 12. 2026)**
