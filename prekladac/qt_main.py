@@ -1597,7 +1597,7 @@ class BookPage(QtWidgets.QWidget):
             return
         self.cancel.clear()
         self.set_busy(True)
-        self.bar.setValue(int(len(proj["chapters"]) / n * 1000))
+        self.bar.setValue(int(bw.chapters_written(proj) / n * 1000))
         ebook_convert = self.win.cfg["paths"].get("ebook_convert") or None
 
         log = self.logv.log
@@ -1648,7 +1648,7 @@ class BookPage(QtWidgets.QWidget):
 
     def offer_partial(self, proj, path, formats, ebook_convert, err):
         """Psaní se zastavilo chybou: napsané kapitoly nabídnout hned – pokračovat, otevřít, nebo uložit soubor."""
-        done, total = len(proj["chapters"]), len(proj["outline"]["chapters"])
+        done, total = bw.chapters_written(proj), len(proj["outline"]["chapters"])
         if not done:
             return
         box = QtWidgets.QMessageBox(self)

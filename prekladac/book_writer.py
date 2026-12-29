@@ -53,6 +53,8 @@ PART_SCHEMA = {"type": "object", "properties": {"text": {"type": "string"}}, "re
                "additionalProperties": False}
 SUMMARY_SCHEMA = {"type": "object", "properties": {"summary": {"type": "string"}}, "required": ["summary"],
                   "additionalProperties": False}
+TAIL_MARK, WRITTEN_MARK = "\x00KONEC\x00", "\x00NAPSANO\x00"  # místa, kam se doplní text podle místa v kontextu
+CHARS_PER_TOKEN = 2.4  # čeština v tokenizérech menších modelů (opatrný odhad)
 TAIL_WORDS = 1200  # kolik slov konce předchozí kapitoly dostane model pro plynulé navázání
 FACTS_SCHEMA = {"type": "object", "properties": {"facts": {"type": "string"}}, "required": ["facts"],
                 "additionalProperties": False}
@@ -79,15 +81,18 @@ def to_sentence_end(text: str) -> str:
 
 
 class BookError(Exception):
-    pass
+    def __init__(self, *args, parts: list[str] | None = None):
+        super().__init__(*args)
+        self.parts = parts or []  # hotové části kapitoly, než se psaní zastavilo – nesmí se zahodit
 
 
 # ------------------------------------------------------------ osnova jako text
-def outline_to_text(o: dict) -> str:
+def outline_to_text(o: dict, summaries: bool = True) -> str:
     lines = [f"NÁZEV: {o.get('title', '')}", "", "SHRNUTÍ:", str(o.get("synopsis") or "").strip(), "", "POSTAVY:"]
     lines += [f"- {c.get('name', '')}: {c.get('description', '')}" for c in o.get("characters", [])]
     lines += ["", "KAPITOLY:"]
-    lines += [f"{i}. {ch.get('title', '')}{words_tag(ch.get('words'))} — {ch.get('summary', '')}"
+    lines += [f"{i}. {ch.get('title', '')}{words_tag(ch.get('words'))}"
+              + (f" — {ch.get('summary', '')}" if summaries else "")
               for i, ch in enumerate(o["chapters"], 1)]
     return "\n".join(lines) + "\n"
 
@@ -324,8 +329,18 @@ class BookWriter:
         )
         if project.get("style"):
             text += f"\n\nŽánr a styl: {project['style']}"
-        text += "\n\nPŮVODNÍ ZADÁNÍ:\n" + project.get("description", "").strip()
-        text += "\n\nOSNOVA KNIHY:\n" + outline_to_text(o)
+        desc, outline = project.get("description", "").strip(), outline_to_text(o)
+        ctx = self._ctx()
+        if ctx is not None:  # llama.cpp: pokyny zaberou nejvýš asi čtvrtinu kontextu, ať zbude na text kapitoly
+            limit = int(ctx * 0.22 * CHARS_PER_TOKEN)
+            if len(text) + len(desc) + len(outline) > limit:
+                # obsah aktuální a další kapitoly dostane model v zadání – v osnově stačí názvy kapitol
+                outline = outline_to_text(o, summaries=False)
+                desc = desc[:max(400, limit - len(text) - len(outline))]
+                if len(text) + len(desc) + len(outline) > limit:
+                    outline = outline[:max(800, limit - len(text) - len(desc))].rsplit("\n", 1)[0] + "\n"
+        text += "\n\nPŮVODNÍ ZADÁNÍ:\n" + desc
+        text += "\n\nOSNOVA KNIHY:\n" + outline
         return text
 
     def _summary_rule(self) -> str:
@@ -338,17 +353,19 @@ class BookWriter:
     def _chapter_prompt(self, project: dict, idx: int, part: tuple[int, int, int] | None = None,
                         written: str = "") -> str:
         chapters = project["outline"]["chapters"]
+        self._sys_chars = len(self._chapter_system(project))
         done = project["chapters"][:idx]  # přeskočená kapitola se dopisuje až na konci – jen to, co bylo před ní
         parts = []
         if project.get("facts"):
             parts.append("POSTAVY A FAKTA DOSAVADNÍHO DĚJE (drž se jich – jména, vztahy, kdo co ví):\n"
-                         + project["facts"].strip() + "\n")
+                         + self._fit_facts(project["facts"].strip(), idx, project) + "\n")
         if done:
             parts.append("CO SE STALO V PŘEDCHOZÍCH KAPITOLÁCH:")
-            parts += [f"{i}. {c.get('summary') or c.get('title') or ''}" for i, c in enumerate(done, 1)]
+            room = self._prompt_room(min(chapter_words(project, idx), self._part_words() or 10 ** 9))
+            parts += past_summaries(done, chapters, None if room is None else room // 4)
             if done[-1].get("text"):
                 tail = " ".join(done[-1]["text"].split()[-TAIL_WORDS:])
-                parts.append(f"\nKONEC PŘEDCHOZÍ KAPITOLY (pro plynulé navázání):\n…{tail}")
+                parts.append(f"\nKONEC PŘEDCHOZÍ KAPITOLY (pro plynulé navázání):\n…{TAIL_MARK}")
         ch = chapters[idx]
         parts.append(f"\nNapiš kapitolu {idx + 1} z {len(chapters)}: „{ch['title']}“.")
         if ch.get("summary"):
@@ -374,7 +391,7 @@ class BookWriter:
                              "dovyprávěj zbytek děje kapitoly podle osnovy a kapitolu uzavři. Shrnutí (summary) "
                              "napiš za celou kapitolu.")
             if written:
-                parts.append("\nUŽ NAPSANÝ ZAČÁTEK TÉTO KAPITOLY:\n" + written[-12000:])
+                parts.append("\nUŽ NAPSANÝ ZAČÁTEK TÉTO KAPITOLY:\n" + WRITTEN_MARK)
         if idx == len(chapters) - 1 and last_part:
             parts.append("Je to poslední kapitola – příběh uzavři.")
         if self._part_words():
@@ -390,7 +407,54 @@ class BookWriter:
                            "to ještě NEPIŠ, jen k tomu děj směřuj.")
             rem.append("- Zachovej jména, povahy a vztahy postav i to, co už se stalo; nic si neprotiřeč.")
             parts += rem
-        return "\n".join(parts)
+        text = "\n".join(parts)
+        tail = locals().get("tail", "")
+        written = written[-12000:]
+        room = self._prompt_room(w if part is None else part[2])
+        if room is not None:  # llama.cpp: zadání + odpověď se musí vejít do kontextu (jinak se odpověď usekne)
+            free = max(0, room - len(text) + len(TAIL_MARK) + len(WRITTEN_MARK))
+            written = written[-max(min(1500, room // 5), free * 2 // 3):] if written else ""  # navázání je důležitější
+            free -= len(written)
+            tail = tail[-max(min(600, room // 10), free):] if tail else ""
+            over = len(text) - len(TAIL_MARK) - len(WRITTEN_MARK) + len(tail) + len(written) - room
+            if over > 0:  # malý kontext: pevné pokyny zabraly víc – ubrat z navazujícího textu (aspoň kus zůstane)
+                cut = min(over, max(0, len(tail) - 300))
+                tail, over = tail[cut:], over - cut
+                written = written[min(over, max(0, len(written) - 500)):]
+        return text.replace(TAIL_MARK, tail).replace(WRITTEN_MARK, written)
+
+    def _fit_facts(self, facts: str, idx: int, project: dict) -> str:
+        """Seznam postav a faktů – u malého kontextu llama.cpp jen tolik řádků, kolik se vejde (nejdůležitější
+        bývají nahoře)."""
+        room = self._prompt_room(min(chapter_words(project, idx), self._part_words() or 10 ** 9))
+        if room is None or len(facts) <= room // 5:
+            return facts
+        return facts[:room // 5].rsplit("\n", 1)[0]
+
+    def _text_room(self, out_words: int, used: int = 0) -> int:
+        """Kolik znaků kapitoly poslat ke shrnutí / seznamu faktů: 20 000, u llama.cpp jen kolik se vejde."""
+        room = self._prompt_room(out_words)
+        return 20000 if room is None else max(2000, min(20000, room - used - 1000))
+
+    def _ctx(self) -> int | None:
+        """Kontext llama.cpp v tokenech (Nastavení → llama.cpp → Kontext); None = jiná služba (bez pevného omezení)."""
+        from free_engines import LlamaCppEngine
+
+        if not isinstance(getattr(self.backend, "engine", None), LlamaCppEngine):
+            return None
+        import llama_local
+
+        return int(llama_local.SETTINGS.get("ctx") or 8192)
+
+    def _prompt_room(self, out_words: int) -> int | None:
+        """llama.cpp má pevný kontext: kolik znaků smí mít zadání, aby se vešly i pokyny systému (osnova) a odpověď
+        o out_words slovech. Napsaný začátek kapitoly a konec předchozí se pak zkrátí. None = bez omezení."""
+        ctx = self._ctx()
+        if ctx is None:
+            return None
+        system = getattr(self, "_sys_chars", 1500) / CHARS_PER_TOKEN
+        tokens = ctx - int(out_words * TOKENS_PER_WORD * 1.25) - system - 300  # odpověď (+ shrnutí, JSON), rezerva
+        return max(1500, int(tokens * CHARS_PER_TOKEN))
 
     def write(self, project: dict, project_path: Path, progress: Callable[[float], None] = lambda f: None) -> dict:
         """Dopíše chybějící kapitoly; po každé kapitole uloží projekt."""
@@ -410,6 +474,11 @@ class BookWriter:
 
     def _write_chapters(self, project, project_path, progress, chapters, system, engine) -> dict:
         n = len(chapters)
+        ctx, rec = self._ctx(), recommended_ctx(project)
+        if ctx is not None and ctx < rec:
+            self.log(f"ℹ Kontext llama.cpp je {ctx} tokenů – pro knihu s {n} kapitolami doporučuji {rec} "
+                     "(Nastavení → llama.cpp → Kontext; zabere víc paměti grafické karty). Psát půjde i tak, "
+                     "jen model uvidí méně z předchozího textu a osnovy.")
         for idx in range(len(project["chapters"]), n):
             self.log(f"Píšu kapitolu {idx + 1}/{n}: {chapters[idx]['title']}…")
             try:
@@ -419,7 +488,10 @@ class BookWriter:
                 # i po několika pokusech nic – kapitolu přeskočit (místo ní zatím obsah z osnovy) a psát dál,
                 # ať psaní přes noc nestojí; dopíše se na konci
                 self.log(f"  ⚠ kapitolu {idx + 1} přeskakuji ({e}) – zkusím ji znovu, až bude zbytek knihy hotový.")
-                ch = {"text": "", "summary": chapters[idx].get("summary") or chapters[idx]["title"], "pending": True}
+                ch = {"text": "\n\n".join(e.parts), "summary": chapters[idx].get("summary") or chapters[idx]["title"],
+                      "pending": True, "parts": e.parts}
+                if e.parts:
+                    self.log(f"    napsané části ({len(e.parts)}) zůstávají uložené – při dopisování se na ně naváže")
             project.pop("draft", None)
             project["chapters"].append(ch)
             if not ch.get("pending"):
@@ -429,7 +501,7 @@ class BookWriter:
             if not ch.get("pending"):
                 self.log(f"  ✓ hotovo ({len(ch['text'].split()):,} slov) – {self.backend.cost_summary()}"
                          .replace(",", " "))
-            progress(len(project["chapters"]) / n)
+            progress(chapters_written(project) / n)  # přeskočené se nepočítají – lišta neukáže 100 %, dokud se dopisuje
         failed = []
         for idx in pending_chapters(project):
             self.log(f"Dopisuji přeskočenou kapitolu {idx + 1}/{n}: {chapters[idx]['title']}…")
@@ -438,6 +510,12 @@ class BookWriter:
                                                            lambda: save_project(project_path, project))
             except BookError as e:
                 self.log(f"  ✗ kapitola {idx + 1} se nepovedla ani teď ({e}).")
+                ch = project["chapters"][idx]
+                if len(e.parts) >= len(ch.get("parts") or []):  # napsané části si nechat (a ukázat v knize)
+                    ch.update(parts=e.parts, text="\n\n".join(e.parts))
+                    save_project(project_path, project)
+                if ch.get("parts"):
+                    self.log(f"    {len(ch['parts'])} napsaných částí zůstává v knize – dopíše se jen zbytek")
                 failed.append(idx + 1)
                 continue
             project.pop("draft", None)
@@ -445,6 +523,7 @@ class BookWriter:
             self._update_facts(project, idx, engine)
             save_project(project_path, project)
             self.log(f"  ✓ hotovo ({len(project['chapters'][idx]['text'].split()):,} slov)".replace(",", " "))
+            progress(chapters_written(project) / n)
         if failed:
             raise BookError(f"Kapitoly {', '.join(map(str, failed))} se nepodařilo napsat ani po opakovaných "
                             "pokusech. Ostatní kapitoly jsou hotové a uložené – kliknutím na „2. Napsat knihu“ "
@@ -456,8 +535,11 @@ class BookWriter:
         """Ollama: kapitolu psát po částech – menší model dlouhý text najednou nenapíše (zkrátí ho nebo se zacyklí)."""
         from free_engines import LlamaCppEngine, OllamaEngine
 
-        local = (OllamaEngine, LlamaCppEngine)
-        return PART_WORDS if isinstance(getattr(self.backend, "engine", None), local) else 0
+        eng = getattr(self.backend, "engine", None)
+        if isinstance(eng, LlamaCppEngine):  # pevný kontext: odpověď smí zabrat asi třetinu (4 000 → 400 slov)
+            ctx = self._ctx() or 8192
+            return max(300, min(PART_WORDS, int(ctx * 0.32 / (TOKENS_PER_WORD * 1.25)) // 50 * 50))
+        return PART_WORDS if isinstance(eng, OllamaEngine) else 0
 
     def _write_one(self, project, idx, system, engine, progress, save=None) -> dict:
         """Jedna kapitola: najednou, nebo (Ollama) po částech; useknutou / neplatnou odpověď zkusí znovu."""
@@ -488,16 +570,23 @@ class BookWriter:
             # hotové části se průběžně ukládají (project["draft"]) – po Zastavit / pádu se na ně naváže
             draft = project.get("draft") or {}
             texts, summary = [], ""
+            old = project["chapters"][idx] if idx < len(project["chapters"]) else {}
             if draft.get("chapter") == idx and draft.get("nparts") == nparts:
                 texts = [t for t in draft.get("parts") or [] if isinstance(t, str)][:nparts - 1]
-                if texts:
-                    self.log(f"  navazuji na uložené části kapitoly {idx + 1} ({len(texts)} z {nparts} hotové)")
+            elif old.get("pending") and old.get("parts"):  # přeskočená kapitola: navázat na její hotové části
+                texts = [t for t in old["parts"] if isinstance(t, str)][:nparts - 1]
+            if texts:
+                self.log(f"  navazuji na uložené části kapitoly {idx + 1} ({len(texts)} z {nparts} hotové)")
             for p in range(len(texts), nparts):
                 last = p == nparts - 1
                 live(p, per)
                 prompt = self._chapter_prompt(project, idx, (p, nparts, per), "\n\n".join(texts))
-                res = self._ask(system, prompt, CHAPTER_SCHEMA if last else PART_SCHEMA,
-                                int(per * TOKENS_PER_WORD * 2) + 2000, idx, max(80, per // 3), lambda: live(p, per))
+                try:
+                    res = self._ask(system, prompt, CHAPTER_SCHEMA if last else PART_SCHEMA,
+                                    int(per * TOKENS_PER_WORD * 2) + 2000, idx, max(80, per // 3),
+                                    lambda: live(p, per))
+                except BookError as e:  # hotové části se nezahodí – kapitola je přeskočená, ale s nimi
+                    raise BookError(str(e), parts=list(texts)) from e
                 texts.append(res["text"])
                 summary = res.get("summary", "")
                 if not last and save is not None:
@@ -573,7 +662,7 @@ class BookWriter:
                 "co ví), důležité předměty, místa, sliby a nevyřešené dějové linky. Jen fakta, krátké řádky "
                 "s pomlčkou, nejvýš asi 250 slov; vyřazené nebo vyřešené věci zkrať.\n\n"
                 f"DOSAVADNÍ SEZNAM:\n{old or '(zatím prázdný)'}\n\n"
-                f"KAPITOLA {idx + 1}:\n" + project["chapters"][idx]["text"][-20000:],
+                f"KAPITOLA {idx + 1}:\n" + project["chapters"][idx]["text"][-self._text_room(400, len(old)):],
                 FACTS_SCHEMA, max_tokens=1500)
             facts = (res.get("facts") or "").strip()
             if facts:
@@ -595,7 +684,7 @@ class BookWriter:
             res = self.backend.complete(
                 f"Jsi redaktor. Piš v jazyce: {self.language}.",
                 f"Napiš {self._summary_rule()} této kapitoly knihy.\n\n"
-                + text[-20000:], SUMMARY_SCHEMA, max_tokens=1500)
+                + text[-self._text_room(300):], SUMMARY_SCHEMA, max_tokens=1500)
             return (res.get("summary") or "").strip() or fallback
         except ModelError:
             return fallback
@@ -607,6 +696,47 @@ class BookWriter:
 def pending_chapters(project: dict) -> list[int]:
     """Kapitoly přeskočené při psaní (zatím bez textu) – dopíšou se při dalším „Napsat knihu“."""
     return [i for i, c in enumerate(project.get("chapters") or []) if c.get("pending")]
+
+
+def past_summaries(done: list[dict], outline_chapters: list[dict], limit: int | None) -> list[str]:
+    """Shrnutí předchozích kapitol do zadání. S omezeným kontextem (llama.cpp) a dlouhou knihou: poslední 3 celé,
+    starší jen první věta, a když to pořád nestačí, nejstarší jen názvem – jinak by u 15. kapitoly ze 20 samotná
+    shrnutí zaplnila kontext a odpověď by se usekla."""
+    def title(i):
+        return (outline_chapters[i].get("title") if i < len(outline_chapters) else "") or f"kapitola {i + 1}"
+
+    full = [f"{i}. {c.get('summary') or title(i - 1)}" for i, c in enumerate(done, 1)]
+    if limit is None or sum(len(x) + 1 for x in full) <= limit:
+        return full
+    out = list(full)
+    for k in range(len(out) - 3):  # starší než poslední 3: jen první věta
+        first = re.split(r"(?<=[.!?…])\s", done[k].get("summary") or "", maxsplit=1)[0][:220]
+        out[k] = f"{k + 1}. {first or title(k)}"
+    k = 0
+    while sum(len(x) + 1 for x in out) > limit and k < len(out) - 3:  # nejstarší jen názvem
+        out[k] = f"{k + 1}. {title(k)}"
+        k += 1
+    while sum(len(x) + 1 for x in out) > limit and len(out) > 1:  # pořád moc: nejstarší vynechat (jsou v osnově)
+        out.pop(0)
+    if len(out) < len(full):
+        out.insert(0, f"(kapitoly 1–{len(full) - len(out)}: viz osnova)")
+    return out
+
+
+def recommended_ctx(project: dict) -> int:
+    """llama.cpp: jaký Kontext (tokeny) se pro knihu hodí, aby model viděl celou osnovu, shrnutí předchozích
+    kapitol i napsaný začátek kapitoly – čím víc kapitol, tím víc."""
+    o = project["outline"]
+    chars = (len(outline_to_text(o)) + len(project.get("description") or "") + 1500   # pokyny + osnova
+             + len(o["chapters"]) * 450 + min(FACTS_CHARS, len(o["chapters"]) * 500)  # shrnutí, fakta
+             + 4000)                                                                    # navázání na text
+    need = chars / CHARS_PER_TOKEN + 800 * TOKENS_PER_WORD * 1.25                       # odpověď (část ~800 slov)
+    return 8192 if need <= 8192 else 16384  # víc program nenabízí – zbytek se zkrátí, aby se vešel
+
+
+def chapters_written(project: dict) -> int:
+    """Kolik kapitol má opravdu text (přeskočené čekají na dopsání)."""
+    return len(project.get("chapters") or []) - len(pending_chapters(project))
 
 
 def chapters_left(project: dict) -> int:
