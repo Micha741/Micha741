@@ -165,3 +165,25 @@ def test_ollama_stops_llama_before_answer(monkeypatch):
     monkeypatch.setattr(eng, "_chat_stream", lambda body, expect: {"message": {"content": '{"a": 1}'}})
     assert eng._complete_once("s", [{"text": "x"}], {"type": "object"}) == {"a": 1}
     assert stopped and "llama.cpp ukončen" in logs[0]
+
+
+def test_cut_off_answer_keeps_written_text_and_says_why(monkeypatch):
+    """Useknutá odpověď llama.cpp: napsaný text se předá dál (kniha ho použije) a hláška řekne proč;
+    v dotazu je trest za opakování (llama-server ho sám nezapne → zacyklení)."""
+    sent = []
+
+    def fake(url, data=None, **kw):
+        sent.append(data)
+        return {"usage": {"prompt_tokens": 1500, "completion_tokens": int(data["max_tokens"])},
+                "choices": [{"finish_reason": "length",
+                             "message": {"content": '{"text": "Bylo nebylo. Šli lesem a'}}]}
+
+    monkeypatch.setattr(fe, "http_json", fake)
+    eng = fe.LlamaCppEngine("čeština", "", {})
+    ll.SETTINGS["ctx"] = "8192"
+    with pytest.raises(fe.BadResponse) as e:
+        eng._ask("sys", [{"text": "x"}], {"type": "object"}, 7200, None)
+    assert e.value.partial.startswith("Bylo nebylo.") and "došel kontext (8700 z 8192" in str(e.value)
+    assert sent[0]["repeat_penalty"] > 1 and sent[0]["dry_multiplier"] > 0
+    with pytest.raises(fe.BadResponse, match="zacyklil"):
+        eng._ask("sys", [{"text": "x"}], {"type": "object"}, 2000, None)

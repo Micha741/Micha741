@@ -1550,7 +1550,8 @@ class OpenAICompatEngine(_LLMEngine):
         self._add_usage(usage.get("prompt_tokens"), usage.get("completion_tokens"))
         choice = (data.get("choices") or [{}])[0]
         if choice.get("finish_reason") == "length":
-            raise BadResponse(f"{self.name}: odpověď byla useknuta (příliš dlouhá)")
+            raise BadResponse(f"{self.name}: odpověď byla useknuta (příliš dlouhá)",
+                              partial=partial_json_string((choice.get("message") or {}).get("content") or ""))
         content = (choice.get("message") or {}).get("content") or ""
         content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content.strip())
         return json.loads(content)
@@ -1598,7 +1599,11 @@ class LlamaCppEngine(OpenAICompatEngine):
         user = "".join(p.get("text", "") for p in user_parts)
         body = {"model": self.model, "response_format": {"type": "json_object", "schema": schema},
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-                "max_tokens": max_tokens or min(16384, max(1024, len(user) // 2 + 1024))}
+                "max_tokens": max_tokens or min(16384, max(1024, len(user) // 2 + 1024)),
+                # llama-server opakování ve výchozím stavu netrestá (Ollama ano) – menší model se pak u dlouhé
+                # kapitoly zacyklí a píše dokola stejné věty, dokud nenarazí na limit
+                "repeat_penalty": 1.1, "repeat_last_n": 256, "dry_multiplier": 0.8, "dry_base": 1.75,
+                "dry_allowed_length": 3}
         if temperature is not None:
             body["temperature"] = temperature
         try:
@@ -1616,7 +1621,14 @@ class LlamaCppEngine(OpenAICompatEngine):
         self._add_usage(usage.get("prompt_tokens"), usage.get("completion_tokens"))
         choice = (data.get("choices") or [{}])[0]
         if choice.get("finish_reason") == "length":
-            raise BadResponse(f"{self.name}: odpověď byla useknuta (příliš dlouhá)")
+            import llama_local
+
+            ctx = int(llama_local.SETTINGS.get("ctx") or 8192)
+            used = int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0)
+            why = (f"došel kontext ({used} z {ctx} tokenů) – v Nastavení → llama.cpp → Kontext zvolte 16 000 tokenů"
+                   if used >= ctx * 0.9 else "model se nejspíš zacyklil a opakoval stejný text")
+            raise BadResponse(f"{self.name}: odpověď byla useknuta – {why}",
+                              partial=partial_json_string((choice.get("message") or {}).get("content") or ""))
         content = (choice.get("message") or {}).get("content") or ""
         content = re.sub(r"<think>.*?</think>", "", content, flags=re.S)  # Qwen 3 „přemýšlí“ nahlas
         content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content.strip())
