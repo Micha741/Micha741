@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.376 (29. 12. 2026)**
 - 📖 Napsat knihu s llama.cpp funguje s Kontextem 4 000, 8 000 i 16 000 tokenů i u knihy s 20 a víc kapitolami: osnova v pokynech se u dlouhé knihy zkrátí na názvy kapitol (obsah aktuální a další kapitoly model dostane zvlášť), délka části kapitoly se řídí kontextem (4 000 → 400 slov, 8 000 → 800 slov) a vše se zkrátí tak, aby zbylo místo na odpověď. Na začátku psaní program poradí, jaký Kontext se pro knihu s daným počtem kapitol hodí.
 - 📖 Napsat knihu: když se část kapitoly nepovede ani na 3 pokusy, **hotové části už se nezahodí** – zůstanou v knize (je vidět, co je napsané) a další „2. Napsat knihu“ dopíše jen zbytek kapitoly. Dřív se při chybě poslední části ztratila celá kapitola a kniha mohla zůstat úplně prázdná.
 - 📖 Delší kniha s llama.cpp (třeba 20 kapitol): shrnutí předchozích kapitol v zadání se zkrátí (poslední 3 celé, starší jednou větou), aby nezaplnila kontext; shrnutí kapitoly a seznam postav dostanou jen tolik textu, kolik se vejde (dřív tiše selhávaly).
