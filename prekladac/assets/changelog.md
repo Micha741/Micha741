@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+- 📖 Napsat knihu s llama.cpp: 4. a další část kapitoly se pokaždé usekla – program modelu posílal celý napsaný začátek kapitoly a zadání s odpovědí se nevešlo do kontextu (8 000 tokenů). Teď se napsaný text i konec předchozí kapitoly zkrátí tak, aby se odpověď vešla (s větším Kontextem v Nastavení dostane model víc textu).
+- 📊 Lišta průběhu u Napsat knihu už nepočítá přeskočené kapitoly jako hotové – dřív ukazovala 100 %, zatímco program kapitoly ještě dopisoval.
 
 **1.0.372 (29. 12. 2026)**
 - 🦙 llama.cpp: kapitola se už nepíše 3× dokola se stejně useknutým výsledkem. Model dostává trest za opakování (jako v Ollamě – bez něj se menší model u dlouhé kapitoly zacyklí), z useknuté odpovědi se vezme napsaný text bez opakování a hláška řekne proč – zacyklení, nebo došlý kontext (pak poradí Kontext 16 000 tokenů).

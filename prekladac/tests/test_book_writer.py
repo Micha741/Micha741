@@ -346,10 +346,13 @@ def test_chapter_failing_everywhere_stays_pending(tmp_path):
     w = bw.BookWriter(be, "čeština", log=msgs.append)
     proj = {"description": "x", "words": 1000, "outline": OUTLINE, "chapters": []}
     path = tmp_path / "k.kniha.json"
+    prog = []
     with pytest.raises(bw.BookError, match="Kapitoly 2 se nepodařilo"):
-        w.write(proj, path)
+        w.write(proj, path, prog.append)
+    assert max(prog) < 1                                            # přeskočená kapitola není „hotovo 100 %“
     saved = bw.load_project(path)
     assert bw.pending_chapters(saved) == [1] and bw.chapters_left(saved) == 1
+    assert bw.chapters_written(saved) == len(OUTLINE["chapters"]) - 1
     assert len(saved["chapters"]) == len(OUTLINE["chapters"])
     be.bad = 0                                                      # další „Napsat knihu“ chybějící dopíše
     w.write(saved, path)
@@ -574,3 +577,31 @@ def test_reviewer_suggestions_do_not_change_text(monkeypatch, tmp_path):
     p2 = {"language": "čeština", "outline": OUTLINE, "chapters": [{"text": "Odstavec X.", "html": "<p>Odstavec X.</p>"}]}
     stats = bw.review_book(FakeReviewer(), p2, None, "fix", log=lambda *_: None)
     assert stats["suggested"] == 1 and p2["chapters"][0]["text"] == "Odstavec X."
+
+
+def test_llamacpp_prompt_fits_context():
+    """llama.cpp má pevný kontext: u dalších částí kapitoly se napsaný text zkrátí, aby se vešla i odpověď
+    (dřív 4. část zabrala celý kontext 8 000 tokenů a odpověď se pokaždé usekla)."""
+    import free_engines as fe
+    import llama_local
+
+    class B:
+        engine = fe.LlamaCppEngine("čeština", "", {})
+
+    llama_local.SETTINGS["ctx"] = "8192"
+    w = bw.BookWriter(B(), "čeština", log=lambda m: None)
+    done = {"text": "Slovo " * 3000, "summary": "Shrnutí."}
+    proj = {"description": "x", "words": 20000, "outline": OUTLINE, "chapters": [done],
+            "facts": "- Anna: hrdinka\n" * 100}
+    written = ("Věta napsaného začátku kapitoly. " * 600).strip()   # ~20 000 znaků (3 části)
+    p = w._chapter_prompt(proj, 1, (3, 5, 1000), written)
+    room = w._prompt_room(1000)
+    assert len(p) <= room + 200                                     # zadání + odpověď se vejdou do kontextu
+    assert written[-1500:] in p                                     # konec napsaného textu je vždy celý
+    assert "\x00" not in p
+    llama_local.SETTINGS["ctx"] = "16384"
+    assert len(w._chapter_prompt(proj, 1, (3, 5, 1000), written)) > len(p)   # větší kontext → víc textu
+    llama_local.SETTINGS["ctx"] = "8192"
+    # jiné služby (Claude, Ollama s vlastním kontextem) dostanou text jako dřív
+    w2 = bw.BookWriter(PartsBackend(), "čeština", log=lambda m: None)
+    assert written[-12000:] in w2._chapter_prompt(proj, 1, (3, 5, 1000), written)
