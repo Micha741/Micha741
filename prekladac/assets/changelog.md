@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- 📖 Napsat knihu: když se část kapitoly nepovede ani na 3 pokusy, **hotové části už se nezahodí** – zůstanou v knize (je vidět, co je napsané) a další „2. Napsat knihu“ dopíše jen zbytek kapitoly. Dřív se při chybě poslední části ztratila celá kapitola a kniha mohla zůstat úplně prázdná.
 - 📖 Napsat knihu s llama.cpp: 4. a další část kapitoly se pokaždé usekla – program modelu posílal celý napsaný začátek kapitoly a zadání s odpovědí se nevešlo do kontextu (8 000 tokenů). Teď se napsaný text i konec předchozí kapitoly zkrátí tak, aby se odpověď vešla (s větším Kontextem v Nastavení dostane model víc textu).
 - 📊 Lišta průběhu u Napsat knihu už nepočítá přeskočené kapitoly jako hotové – dřív ukazovala 100 %, zatímco program kapitoly ještě dopisoval.
 

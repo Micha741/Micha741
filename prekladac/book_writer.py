@@ -81,7 +81,9 @@ def to_sentence_end(text: str) -> str:
 
 
 class BookError(Exception):
-    pass
+    def __init__(self, *args, parts: list[str] | None = None):
+        super().__init__(*args)
+        self.parts = parts or []  # hotové části kapitoly, než se psaní zastavilo – nesmí se zahodit
 
 
 # ------------------------------------------------------------ osnova jako text
@@ -443,7 +445,10 @@ class BookWriter:
                 # i po několika pokusech nic – kapitolu přeskočit (místo ní zatím obsah z osnovy) a psát dál,
                 # ať psaní přes noc nestojí; dopíše se na konci
                 self.log(f"  ⚠ kapitolu {idx + 1} přeskakuji ({e}) – zkusím ji znovu, až bude zbytek knihy hotový.")
-                ch = {"text": "", "summary": chapters[idx].get("summary") or chapters[idx]["title"], "pending": True}
+                ch = {"text": "\n\n".join(e.parts), "summary": chapters[idx].get("summary") or chapters[idx]["title"],
+                      "pending": True, "parts": e.parts}
+                if e.parts:
+                    self.log(f"    napsané části ({len(e.parts)}) zůstávají uložené – při dopisování se na ně naváže")
             project.pop("draft", None)
             project["chapters"].append(ch)
             if not ch.get("pending"):
@@ -462,6 +467,12 @@ class BookWriter:
                                                            lambda: save_project(project_path, project))
             except BookError as e:
                 self.log(f"  ✗ kapitola {idx + 1} se nepovedla ani teď ({e}).")
+                ch = project["chapters"][idx]
+                if len(e.parts) >= len(ch.get("parts") or []):  # napsané části si nechat (a ukázat v knize)
+                    ch.update(parts=e.parts, text="\n\n".join(e.parts))
+                    save_project(project_path, project)
+                if ch.get("parts"):
+                    self.log(f"    {len(ch['parts'])} napsaných částí zůstává v knize – dopíše se jen zbytek")
                 failed.append(idx + 1)
                 continue
             project.pop("draft", None)
@@ -513,16 +524,23 @@ class BookWriter:
             # hotové části se průběžně ukládají (project["draft"]) – po Zastavit / pádu se na ně naváže
             draft = project.get("draft") or {}
             texts, summary = [], ""
+            old = project["chapters"][idx] if idx < len(project["chapters"]) else {}
             if draft.get("chapter") == idx and draft.get("nparts") == nparts:
                 texts = [t for t in draft.get("parts") or [] if isinstance(t, str)][:nparts - 1]
-                if texts:
-                    self.log(f"  navazuji na uložené části kapitoly {idx + 1} ({len(texts)} z {nparts} hotové)")
+            elif old.get("pending") and old.get("parts"):  # přeskočená kapitola: navázat na její hotové části
+                texts = [t for t in old["parts"] if isinstance(t, str)][:nparts - 1]
+            if texts:
+                self.log(f"  navazuji na uložené části kapitoly {idx + 1} ({len(texts)} z {nparts} hotové)")
             for p in range(len(texts), nparts):
                 last = p == nparts - 1
                 live(p, per)
                 prompt = self._chapter_prompt(project, idx, (p, nparts, per), "\n\n".join(texts))
-                res = self._ask(system, prompt, CHAPTER_SCHEMA if last else PART_SCHEMA,
-                                int(per * TOKENS_PER_WORD * 2) + 2000, idx, max(80, per // 3), lambda: live(p, per))
+                try:
+                    res = self._ask(system, prompt, CHAPTER_SCHEMA if last else PART_SCHEMA,
+                                    int(per * TOKENS_PER_WORD * 2) + 2000, idx, max(80, per // 3),
+                                    lambda: live(p, per))
+                except BookError as e:  # hotové části se nezahodí – kapitola je přeskočená, ale s nimi
+                    raise BookError(str(e), parts=list(texts)) from e
                 texts.append(res["text"])
                 summary = res.get("summary", "")
                 if not last and save is not None:

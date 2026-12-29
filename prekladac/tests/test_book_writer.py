@@ -605,3 +605,34 @@ def test_llamacpp_prompt_fits_context():
     # jiné služby (Claude, Ollama s vlastním kontextem) dostanou text jako dřív
     w2 = bw.BookWriter(PartsBackend(), "čeština", log=lambda m: None)
     assert written[-12000:] in w2._chapter_prompt(proj, 1, (3, 5, 1000), written)
+
+
+def test_failed_part_keeps_written_parts(tmp_path, monkeypatch):
+    """Část kapitoly se nepovede ani na 3 pokusy: hotové části nezmizí (dřív se zahodily a kniha zůstala prázdná),
+    jsou vidět v knize a další psaní na ně naváže – dopíše jen zbytek."""
+    class Failing(PartsBackend):
+        broken = True
+
+        def complete(self, system, user, schema, max_tokens, cache=False):
+            if self.broken and "ČÁST 3 z 3" in user:
+                raise bw.ModelError("llama.cpp: odpověď byla useknuta")
+            return super().complete(system, user, schema, max_tokens, cache)
+
+    be = Failing()
+    msgs = []
+    w = bw.BookWriter(be, "čeština", log=msgs.append)
+    monkeypatch.setattr(w, "_part_words", lambda: 1000)
+    outline = {**OUTLINE, "chapters": OUTLINE["chapters"][:1]}
+    proj = {"description": "x", "words": 3000, "outline": outline, "chapters": []}
+    path = tmp_path / "k.kniha.json"
+    with pytest.raises(bw.BookError):
+        w.write(proj, path)
+    saved = bw.load_project(path)
+    ch = saved["chapters"][0]
+    assert ch["pending"] and len(ch["parts"]) == 2 and "p1w0." in ch["text"] and "p2w329." in ch["text"]
+    assert any("zůstává v knize" in m for m in msgs)
+    be.broken, be.prompts = False, []
+    w.write(saved, path)
+    ch = saved["chapters"][0]
+    assert not ch.get("pending") and "p1w0." in ch["text"] and "p3w0." in ch["text"]
+    assert not any("ČÁST 1 z 3" in p or "ČÁST 2 z 3" in p for p in be.prompts)   # hotové části se nepíšou znovu
