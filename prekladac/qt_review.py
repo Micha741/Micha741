@@ -46,6 +46,14 @@ class ReviewDialog(QtWidgets.QDialog):
         row.addWidget(self.b_run)
         row.addWidget(self.b_all)
         lay.addLayout(row)
+        rep_row = QtWidgets.QHBoxLayout()
+        self.b_rep = QtWidgets.QPushButton(tr("🔁 Najít opakování v celé knize"))
+        self.b_rep.setToolTip(tr("Bez AI a za pár sekund najde odstavce a věty napsané dvakrát (i v různých "
+                                 "kapitolách). Přijmout = smazat zopakovaný výskyt, původní zůstane."))
+        self.b_rep.clicked.connect(self.find_repeats)
+        rep_row.addWidget(self.b_rep)
+        rep_row.addStretch(1)
+        lay.addLayout(rep_row)
         self.status = label("", "Hint")
         lay.addWidget(self.status)
         self.list = QtWidgets.QListWidget()
@@ -95,9 +103,12 @@ class ReviewDialog(QtWidgets.QDialog):
         self.list.clear()
         for sg in sgs:
             kind = tr(bw.SUGGESTION_KINDS.get(sg.get("kind"), ""))
-            text = f"{STATUS.get(sg.get('status'), '')}{kind}: „{sg['quote']}“"
+            quote = sg["quote"] if len(sg["quote"]) <= 240 else sg["quote"][:220].rstrip() + " …"
+            text = f"{STATUS.get(sg.get('status'), '')}{kind}: „{quote}“"
             if sg.get("replacement") and sg["replacement"] != sg["quote"]:
                 text += f"\n→ „{sg['replacement']}“"
+            elif not sg.get("replacement"):
+                text += "\n→ " + tr("smazat")
             if sg.get("reason"):
                 text += f"\n{sg['reason']}"
             it = QtWidgets.QListWidgetItem(text)
@@ -131,14 +142,41 @@ class ReviewDialog(QtWidgets.QDialog):
         self.b_ok_all.setEnabled(not self.busy and any(s.get("status") == "open" for s in sgs))
         self.b_run.setEnabled(not self.busy)
         self.b_all.setEnabled(not self.busy)
+        self.b_rep.setEnabled(not self.busy)
 
-    def _find(self, quote: str, doc: QtGui.QTextDocument | None = None) -> QtGui.QTextCursor:
+    def _find(self, quote: str, doc: QtGui.QTextDocument | None = None, nth: int = 0) -> QtGui.QTextCursor:
+        """Citace v textu; nth = kolikátý výskyt (stejný odstavec dvakrát v kapitole → označit ten druhý)."""
         doc = doc or self.editor.text.document()
-        for q in (quote, " ".join(quote.split())):
-            cur = doc.find(q)
-            if not cur.isNull():
-                return cur
+        for q in (quote, quote.replace("\n", "\u2028"), " ".join(quote.split())):
+            cur, found = doc.find(q), []
+            while not cur.isNull() and len(found) <= nth:
+                found.append(cur)
+                cur = doc.find(q, cur)
+            if found:
+                return found[min(nth, len(found) - 1)]
         return QtGui.QTextCursor()
+
+    def _find_sg(self, sg: dict) -> QtGui.QTextCursor:
+        return self._find(sg["quote"], nth=int(sg.get("occurrence") or 0))
+
+    @staticmethod
+    def _replace(cur: QtGui.QTextCursor, repl: str):
+        """Nahradit; smazání celého odstavce smaže i prázdný řádek po něm."""
+        if not repl:
+            block = cur.document().findBlock(cur.selectionStart())
+            whole = cur.selectionStart() == block.position() and \
+                cur.selectionEnd() == block.position() + block.length() - 1
+            if whole:
+                c = QtGui.QTextCursor(cur)
+                if block.next().isValid():
+                    c.setPosition(block.position())
+                    c.setPosition(block.next().position(), QtGui.QTextCursor.KeepAnchor)
+                elif block.previous().isValid():
+                    c.setPosition(block.previous().position() + block.previous().length() - 1)
+                    c.setPosition(block.position() + block.length() - 1, QtGui.QTextCursor.KeepAnchor)
+                c.removeSelectedText()
+                return
+        cur.insertText(repl)
 
     def mark(self):
         """Návrhy ve vrstvě nad textem: oranžové vlnovky, vybraný návrh červeně s podbarvením."""
@@ -148,7 +186,7 @@ class ReviewDialog(QtWidgets.QDialog):
         for i, sg in enumerate(sgs):
             if sg.get("status") != "open":
                 continue
-            cur = self._find(sg["quote"])
+            cur = self._find_sg(sg)
             if cur.isNull():
                 continue
             fmt = QtGui.QTextCharFormat()
@@ -166,7 +204,7 @@ class ReviewDialog(QtWidgets.QDialog):
         self.mark()
         self._buttons()
         if 0 <= r < len(sgs):
-            cur = self._find(sgs[r]["quote"])
+            cur = self._find_sg(sgs[r])
             if not cur.isNull():
                 c = QtGui.QTextCursor(cur)
                 c.setPosition(cur.selectionStart())
@@ -185,14 +223,14 @@ class ReviewDialog(QtWidgets.QDialog):
         if not (0 <= r < len(sgs)) or sgs[r].get("status") != "open":
             return False
         sg = sgs[r]
-        cur = self._find(sg["quote"])
+        cur = self._find_sg(sg)
         if cur.isNull():
             QtWidgets.QMessageBox.information(self, tr("Návrhy redaktora"),
                                               tr("Tento text už v kapitole není (mezitím se změnil) – návrh odmítám."))
             self._set_status(r, "rejected")
             self.fill()
             return False
-        cur.insertText(sg["replacement"])  # zachová formátování okolí; Ctrl+Z vrátí
+        self._replace(cur, sg["replacement"])  # zachová formátování okolí; Ctrl+Z vrátí
         self._set_status(r, "accepted")
         self.fill()
         return True
@@ -208,22 +246,42 @@ class ReviewDialog(QtWidgets.QDialog):
         cur = QtGui.QTextCursor(self.editor.text.document())
         cur.beginEditBlock()  # celé „přijmout vše“ vrátí jedno Ctrl+Z
         try:
-            for i, sg in enumerate(sgs):
-                if sg.get("status") != "open":
-                    continue
-                c = self._find(sg["quote"])
+            # odzadu: smazání dřívějšího výskytu neposune pořadí (occurrence) těch dalších
+            todo = [i for i, sg in enumerate(sgs) if sg.get("status") == "open"]
+            found = [(i, self._find_sg(sgs[i])) for i in todo]
+            for i, c in sorted(found, key=lambda x: -x[1].selectionStart() if not x[1].isNull() else 0):
                 if c.isNull():
                     self._set_status(i, "rejected")
                     continue
                 cur.setPosition(c.selectionStart())
                 cur.setPosition(c.selectionEnd(), QtGui.QTextCursor.KeepAnchor)
-                cur.insertText(sg["replacement"])
+                self._replace(cur, sgs[i]["replacement"])
                 self._set_status(i, "accepted")
         finally:
             cur.endEditBlock()
         self.fill()
 
     # ------------------------------------------------------------ kontrola
+    def find_repeats(self):
+        """🔁 Najít opakování: bez AI, v celé knize – nálezy přidá jako návrhy (přijmout = smazat)."""
+        ed = self.editor
+        ed.store_current()
+        n = bw.add_repeat_suggestions(ed.project)
+        if n:
+            ed.mark_changed()
+        total = sum(1 for ch in ed.project["chapters"] for sg in (ch.get("review") or {}).get("suggestions") or []
+                    if sg.get("kind") == "opakování" and sg.get("status") == "open")
+        chapters = sorted({i + 1 for i, ch in enumerate(ed.project["chapters"])
+                           for sg in (ch.get("review") or {}).get("suggestions") or []
+                           if sg.get("kind") == "opakování" and sg.get("status") == "open"})
+        self.list.setCurrentRow(-1)
+        self.fill()
+        if not total:
+            self.status.setText(tr("🔁 V knize jsem nenašel žádný odstavec ani věty napsané dvakrát."))
+        else:
+            self.status.setText(f"🔁 {tr('Zopakovaný text')}: {total}× – {tr('kapitoly')} "
+                                f"{', '.join(map(str, chapters))}. {tr('Přepínejte kapitoly vlevo; Přijmout = smazat.')}")
+
     def run(self, whole: bool):
         ed = self.editor
         ed.store_current()

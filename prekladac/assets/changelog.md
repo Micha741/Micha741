@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🔁 **Kontrola opakování** (Upravit knihu → 🧑‍🏫 Návrhy redaktora → „🔁 Najít opakování v celé knize“): bez AI a za pár sekund najde odstavce napsané dvakrát (i drobně pozměněné nebo v jiné kapitole) a zopakované věty uvnitř delšího odstavce. Jsou barevně v textu, „Přijmout“ smaže zopakovaný výskyt i s prázdným řádkem (první zůstane, Ctrl+Z vrátí). Po dopsání knihy se kontrola spustí sama a napíše, kolik toho našla.
 
 **1.0.376 (29. 12. 2026)**
 - 📖 Napsat knihu s llama.cpp funguje s Kontextem 4 000, 8 000 i 16 000 tokenů i u knihy s 20 a víc kapitolami: osnova v pokynech se u dlouhé knihy zkrátí na názvy kapitol (obsah aktuální a další kapitoly model dostane zvlášť), délka části kapitoly se řídí kontextem (4 000 → 400 slov, 8 000 → 800 slov) a vše se zkrátí tak, aby zbylo místo na odpověď. Na začátku psaní program poradí, jaký Kontext se pro knihu s daným počtem kapitol hodí.
