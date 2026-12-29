@@ -636,3 +636,78 @@ def test_failed_part_keeps_written_parts(tmp_path, monkeypatch):
     ch = saved["chapters"][0]
     assert not ch.get("pending") and "p1w0." in ch["text"] and "p3w0." in ch["text"]
     assert not any("ČÁST 1 z 3" in p or "ČÁST 2 z 3" in p for p in be.prompts)   # hotové části se nepíšou znovu
+
+
+def test_long_book_summaries_fit_llamacpp_context():
+    """20 kapitol: shrnutí předchozích kapitol se u llama.cpp zkrátí (poslední 3 celé), ať se zadání vejde."""
+    import free_engines as fe
+    import llama_local
+
+    class B:
+        engine = fe.LlamaCppEngine("čeština", "", {})
+
+    llama_local.SETTINGS["ctx"] = "8192"
+    chs = [{"title": f"Kapitola {i}", "summary": f"Děj {i}."} for i in range(20)]
+    outline = {**OUTLINE, "chapters": chs}
+    long = " ".join(f"Věta číslo {k} o tom, co se stalo." for k in range(10))
+    done = [{"text": "Slovo " * 2000, "summary": f"Začátek {i}. " + long} for i in range(15)]
+    proj = {"description": "x", "words": 60000, "outline": outline, "chapters": done, "facts": "- Anna\n" * 300}
+    w = bw.BookWriter(B(), "čeština", log=lambda m: None)
+    p = w._chapter_prompt(proj, 15, (3, 3, 1000), "Napsáno. " * 3000)
+    assert len(p) <= w._prompt_room(1000) + 300
+    assert "13. Začátek 12. " + long in p and "15. Začátek 14. " + long in p   # poslední 3 celé
+    assert "1. Začátek 0. Věta" not in p and "1. " in p                          # starší zkrácené
+    w2 = bw.BookWriter(PartsBackend(), "čeština", log=lambda m: None)           # bez pevného kontextu beze změny
+    assert "1. Začátek 0. " + long in w2._chapter_prompt(proj, 15, (3, 3, 1000), "x")
+
+
+@pytest.mark.parametrize("ctx", [4096, 8192, 16384])
+def test_long_book_fits_every_llamacpp_context(ctx):
+    """20 kapitol, dlouhá osnova a fakta: zadání + pokyny + odpověď se vejdou do kontextu 4 000 / 8 000 / 16 000."""
+    import free_engines as fe
+    import llama_local
+
+    class B:
+        engine = fe.LlamaCppEngine("čeština", "", {})
+
+    s8 = " ".join(f"Věta {k} o tom, co se v kapitole stalo a kdo s kým mluvil." for k in range(9))
+    chs = [{"title": f"Kapitola {i}", "summary": "Plán: " + s8[:350]} for i in range(20)]
+    outline = {"title": "T", "synopsis": s8, "chapters": chs,
+               "characters": [{"name": f"Postava {i}", "description": s8[:150]} for i in range(8)]}
+    proj = {"description": "Zadání knihy. " * 60, "words": 5000, "outline": outline,
+            "chapters": [{"text": "Slovo " * 5000, "summary": s8} for _ in range(19)],
+            "facts": "- Anna Nováková: hrdinka, sestra Petra, ví o pokladu\n" * 60}
+    llama_local.SETTINGS["ctx"] = str(ctx)
+    try:
+        w = bw.BookWriter(B(), "čeština", log=lambda m: None)
+        per = w._part_words()
+        assert per <= 1000 and (ctx > 4096 or per <= 450)
+        for p in (0, 3):
+            prompt = w._chapter_prompt(proj, 19, (p, 6, per), "Napsaný text kapitoly. " * 2000 if p else "")
+            tokens = (len(prompt) + len(w._chapter_system(proj))) / 2.4 + per * bw.TOKENS_PER_WORD * 1.15 + 150
+            assert tokens <= ctx, (ctx, p, tokens)
+            assert "Napiš kapitolu 20" in prompt and "PŘIPOMENUTÍ" in prompt
+        assert bw.recommended_ctx(proj) == 16384
+        assert bw.recommended_ctx({**proj, "outline": {**outline, "chapters": chs[:4]}}) <= 16384
+    finally:
+        llama_local.SETTINGS["ctx"] = "8192"
+
+
+def test_small_context_recommends_bigger_one(tmp_path):
+    import free_engines as fe
+    import llama_local
+
+    msgs = []
+
+    class B(PartsBackend):
+        engine = fe.LlamaCppEngine("čeština", "", {})
+
+    llama_local.SETTINGS["ctx"] = "4096"
+    try:
+        w = bw.BookWriter(B(), "čeština", log=msgs.append)
+        proj = {"description": "x", "words": 400, "outline": {**OUTLINE, "chapters": OUTLINE["chapters"][:1]},
+                "chapters": []}
+        w.write(proj, tmp_path / "k.kniha.json")
+        assert any("doporučuji 8192" in m for m in msgs)
+    finally:
+        llama_local.SETTINGS["ctx"] = "8192"
