@@ -177,8 +177,9 @@ V popisu obrázku <b>{Místo}</b> nebo <b>{Místo: pohled od dveří, večer}</b
 Kartu jde nakreslit znovu, <b>✏ upravit</b> slovy (jiné oblečení…), <b>💾 uložit</b> jako obrázek, nebo vložit
 vlastní ze souboru; <b>📝 Popis z obrázku</b> z karty napíše popis postavy nebo místa (Gemini, Claude, Ollama
 s modelem pro obrázky). Obrázky se pak kreslí podle karet – postava i místnost zůstanou stejné, mění se postoj a úhel
-pohledu. Umí <b>Gemini</b> a <b>FLUX.1 Kontext</b> (🧩 Model…; v počítači zdarma, pomalejší, licence jen pro
-nekomerční použití); ostatní modely karty přeskočí.</li>
+pohledu. Umí <b>Gemini</b>, <b>FLUX.2 klein 4B</b> (🧩 Model…; v počítači zdarma, rychlý, licence Apache 2.0 –
+i komerčně) a <b>FLUX.1 Kontext</b> (🧩 Model…; pomalejší, licence jen pro nekomerční použití); ostatní modely
+karty přeskočí.</li>
 <li><b>Pravé tlačítko na panelu / scéně:</b> 💾 Uložit obrázek (u komiksu i panel s bublinami),
 🗑 Odebrat obrázek (jen z tohoto panelu), 🗑 Smazat obrázek z knihy (zmizí ze všech panelů, scén i z nabídky).
 V <b>👁 Náhledu</b> komiksu jde bubliny přetáhnout myší a ocásek natočit k postavě (⚪ na konci ocásku).</li>
@@ -236,11 +237,12 @@ trestná i jako kresba nebo obrázek od AI (§ 192 TZ).</li>
 <li>Skutečné osoby (podoba, jméno, hlas) jen s jejich souhlasem; překlad, audiokniha, komiks či film z cizí knihy
 potřebuje ke zveřejnění svolení držitele práv; obsah od AI je dobré při zveřejnění označit (AI Act).
 Při pochybnostech se poraďte s právníkem.</li>
-<li><b>Licence modelů</b> (stahují se zvlášť, každý uživatel přijímá licenci sám): <b>FLUX.1 schnell</b> – zdarma
-i komerčně (Apache 2.0); <b>SD-Turbo</b> – komerčně do obratu 1 mil. USD s registrací u Stability AI;
+<li><b>Licence modelů</b> (stahují se zvlášť, každý uživatel přijímá licenci sám): <b>FLUX.1 schnell</b>,
+<b>Z-Image-Turbo</b> a <b>FLUX.2 klein 4B</b> – zdarma i komerčně (Apache 2.0); <b>SD-Turbo</b> – komerčně do obratu 1 mil. USD s registrací u Stability AI;
 <b>Gemini</b> – podle podmínek Google (práva k obrázkům si nenárokuje; před prodejem ověřit); <b>FLUX.1 Kontext</b> – jen nekomerčně (osobní potřeba,
 koníček); obrázky sice smíte použít i komerčně, ale kreslit jím obsah na prodej je šedá zóna – na prodej
-raději schnell, SD-Turbo, Gemini, nebo komerční licence u Black Forest Labs.</li>
+raději FLUX.2 klein 4B (také kreslí podle karet), Z-Image-Turbo, schnell, SD-Turbo, Gemini, nebo komerční licence
+u Black Forest Labs.</li>
 <li><b>Prodej programu</b> licence modelů neomezují (modely nejsou jeho součástí); nesmí se ale přibalit
 a je třeba dodržet licence přibalených součástí (THIRD_PARTY.txt). Podrobně LICENCE.txt, body 7 a 8.</li>
 </ul>

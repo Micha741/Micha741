@@ -777,3 +777,121 @@ def test_item_place_fix_prompt_and_assign():
     finally:
         iai.ASSIGN_BATCH = old
     assert iai.assign_places(lambda *a: {"prompt": "x"}, p, ["a"]) == [None]   # jiná odpověď nevadí
+
+
+@pytest.mark.parametrize("key", list(iai.EXTRA_MODELS))
+def test_extra_models_download_and_command(tmp_path, monkeypatch, key):
+    """🌟 Z-Image-Turbo / FLUX.2 klein 4B: model + kodér Qwen3 + dekodér; stáhnou se jen chybějící, příkaz má --llm,
+    ne kodéry FLUX.1 (CLIP, T5); starší program Stable Diffusion se aktualizuje."""
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    m = iai.EXTRA_MODELS[key]
+    cfg = {"sd_model": key}
+    assert iai.extra_key(cfg) == key and m["label"] == iai.model_label(cfg) and not iai.model_ready(cfg)
+    assert "Apache 2.0" in m["license"] and "staženo 0 ze 3" in iai.sd_status(cfg)
+    model = iai.model_path(cfg)
+    assert iai.extra_key(model) == key and not iai.is_flux(model)       # FLUX.2 klein není FLUX.1 (CLIP + T5)
+    got = []
+
+    def fake_download(url, dst, log, cancel, what):
+        assert "huggingface.co/" in url and "black-forest-labs/" not in url   # bez přihlášení
+        got.append(dst.name)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(b"x")
+        return dst
+
+    exe = tmp_path / "sd-gpu" / "sd-cli.exe"
+    exe.parent.mkdir()
+    exe.write_bytes(b"x")
+    os.utime(exe, (iai.EXTRA_SINCE - 10, iai.EXTRA_SINCE - 10))       # stažený před podporou nových modelů
+    updated = []
+    monkeypatch.setattr(iai, "download_file", fake_download)
+    monkeypatch.setattr(iai, "sd_exe", lambda eng: exe)
+    monkeypatch.setattr(iai, "download_sd", lambda eng, log: updated.append(eng) or exe)
+    if m["files"]["vae"][0] == "ae.safetensors":                      # dekodér FLUX.1 už stažený se použije
+        iai.flux_dir().mkdir(parents=True)
+        (iai.flux_dir() / "ae.safetensors").write_bytes(b"x")
+    e, mp = iai.ensure_sd("sd-gpu", cfg, log=lambda s: None)
+    assert updated == ["sd-gpu"] and mp == model
+    assert sorted(got) == sorted(f[0] for r, f in m["files"].items() if not (r == "vae" and f[0] == "ae.safetensors"))
+    assert iai.model_ready(cfg) and "✓" in iai.sd_status(cfg)
+    refs = [str(tmp_path / "k1.png"), str(tmp_path / "k2.png")]
+    cmd = iai.sd_command(e, mp, "a knight", tmp_path / "o.png", "sd-gpu", 3, cfg={**cfg, "ref_paths": refs})
+    s = " ".join(cmd)
+    parts = iai.extra_parts(key)
+    assert f"--diffusion-model {mp}" in s and f"--llm {parts['llm']}" in s and f"--vae {parts['vae']}" in s
+    assert "--clip_l" not in s and "--t5xxl" not in s and "--offload-to-cpu" in s and "-n" not in cmd
+    assert " ".join(m["args"]) in s and "-W 896 -H 512" in s
+    assert cmd.count("-r") == 2                                         # karty každá zvlášť
+    assert iai.can_use_refs("sd-gpu", cfg) is m["refs"] and iai.can_use_refs("gemini", cfg)
+    portrait = iai.sd_command(e, mp, "x", tmp_path / "o.png", "sd-gpu", 1, cfg={**cfg, "portrait": True})
+    assert "-W 512 -H 896" in " ".join(portrait)
+
+
+def test_extra_model_memory_check(monkeypatch):
+    monkeypatch.setattr(iai, "ram_free_gb", lambda: 3.0)
+    monkeypatch.setattr(iai, "vram_gb", lambda: (8.0, 7.5))
+    ok, why = iai.flux_fits({"sd_model": "z-image-turbo"}, "sd-gpu")
+    assert not ok and "Z-Image-Turbo" in why and "paměť počítače" in why
+    monkeypatch.setattr(iai, "ram_free_gb", lambda: 8.0)
+    assert iai.flux_fits({"sd_model": "flux2-klein-4b"}, "sd-gpu") == (True, "")
+    monkeypatch.setattr(iai, "vram_gb", lambda: (4.0, 3.5))
+    ok, why = iai.flux_fits({"sd_model": "flux2-klein-4b"}, "sd-gpu")
+    assert not ok and "FLUX.2 klein 4B" in why
+
+
+def test_download_sd_writes_version(tmp_path, monkeypatch):
+    """Stažení programu Stable Diffusion: soubor z první verze, která ho má, a verze.txt (dřív padalo chybou)."""
+    import json
+    import zipfile
+
+    import free_engines
+
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("sd-cli.exe", b"exe")
+    releases = [{"tag_name": "master-1353-new", "assets": []},
+                {"tag_name": "master-1352-400a530", "assets": [
+                    {"name": "sd-master-1352-400a530-bin-win-vulkan-x64.zip", "size": 1, "browser_download_url": "z"}]}]
+    monkeypatch.setattr(free_engines, "http_request",
+                        lambda url, **k: json.dumps(releases) if "api.github" in url else buf.getvalue())
+    exe = iai.download_sd("sd-gpu", log=lambda s: None)
+    assert exe.name == "sd-cli.exe" and (iai.sd_dir() / "sd-gpu" / "verze.txt").read_text() == "master-1352-400a530"
+    assert not iai.sd_too_old("sd-gpu")
+
+
+def test_klein_draws_with_each_card_as_reference(tmp_path, monkeypatch):
+    """FLUX.2 klein 4B: karty postav a míst jdou sd-cli každá jako -r, zadání říká, co je který obrázek."""
+    import subprocess
+
+    seen = {}
+
+    class Proc:
+        returncode = 0
+
+        def __init__(self, cmd, **k):
+            seen["cmd"] = cmd
+            seen["refs"] = [Path(cmd[i + 1]).read_bytes() for i, x in enumerate(cmd) if x == "-r"]
+            Path(cmd[cmd.index("-o") + 1]).write_bytes(png())
+            self.stdout = io.BytesIO(b"")
+
+        def poll(self):
+            return 0
+
+        def wait(self, timeout=None):
+            return 0
+
+        def kill(self):
+            pass
+
+    monkeypatch.setattr(subprocess, "Popen", Proc)
+    a, b = png((1, 2, 3)), png((4, 5, 6))
+    cfg = {"sd_model": "flux2-klein-4b", "refs": [("char", "Marie", a), ("place", "Kuchyně", b)]}
+    model = iai.model_path(cfg)
+    iai._sd_generate(tmp_path / "sd-cli.exe", model, "a woman cooking", "sd-gpu", lambda *_: None, None, 1, cfg)
+    assert seen["refs"] == [a, b]
+    prompt = seen["cmd"][seen["cmd"].index("-p") + 1]
+    assert "Image 1: character „Marie“" in prompt and "a woman cooking" in prompt
+    iai._sd_generate(tmp_path / "sd-cli.exe", model, "make the coat green", "sd-gpu", lambda *_: None, None, 1,
+                     {**cfg, "refs_edit": True})
+    assert seen["cmd"][seen["cmd"].index("-p") + 1] == "make the coat green"
