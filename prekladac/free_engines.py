@@ -1234,6 +1234,14 @@ class GeminiEngine(_LLMEngine):
         return self._blocks({"inline_data": {"mime_type": "application/pdf", "data": data}})
 
 
+# Psaní knihy modelem v počítači (Ollama, llama.cpp). Silný trest za opakování (1,1) v češtině škodí: koncovky
+# a krátká slova (se, a, na, že) se v ohebném jazyce opakují přirozeně, model je pak obchází a sahá po slovech,
+# která nedávají smysl („černá pouta, která někdy litovala“). Proto jen mírný trest a min_p, které odřízne
+# nepravděpodobná slova – text drží smysl, a přesto se neopakuje.
+CREATIVE_SAMPLING = {"repeat_penalty": 1.03, "min_p": 0.08, "top_p": 0.95}
+LOCAL_TEMPERATURE = 0.7  # menší model v počítači: o něco méně „fantazie“ než u velkých modelů (0,8)
+
+
 class OllamaEngine(_LLMEngine):
     name = "Ollama"
     workers = 1
@@ -1291,6 +1299,11 @@ class OllamaEngine(_LLMEngine):
                                 "u knih ale děj drží slaběji."),
         ("aya-expanse:8b", "5,1 GB", "Dělaný pro mnoho jazyků včetně češtiny. Celý se vejde do grafické karty "
                                      "s 8 GB (např. RTX 3050/3060/4060) – děj knihy drží lépe než gemma3:4b."),
+        ("hf.co/mradermacher/EuroLLM-9B-Instruct-2512-GGUF:Q4_K_M", "5,6 GB",
+         "EuroLLM 9B – evropský model, čeština mezi hlavními jazyky (licence Apache 2.0). Celý se vejde do grafické "
+         "karty s 8 GB – rychlý a přirozenější čeština."),
+        ("gemma4:12b", "7,6 GB", "Gemma 4 12B – nástupce gemma3:12b (licence Apache 2.0). S kartou 8 GB běží zčásti "
+                                 "na procesoru – pomalejší, ale nejlépe drží děj. Potřebuje novou Ollamu."),
         ("gemma3:12b", "8,1 GB", "Nejlepší čeština a děj, ale potřebuje grafickou kartu s 12 GB a víc – "
                                  "s 8 GB běží napůl na procesoru a je pomalý."),
     ]
@@ -1348,6 +1361,8 @@ class OllamaEngine(_LLMEngine):
             num_ctx = self._ctx
         self._ctx = num_ctx
         options = {"temperature": 0.2 if temperature is None else temperature, "num_ctx": num_ctx}
+        if temperature is not None and temperature >= 0.5:  # psaní knihy (ne překlad): viz CREATIVE_SAMPLING
+            options.update(CREATIVE_SAMPLING)
         if self.num_thread:
             options["num_thread"] = self.num_thread
         if max_tokens:
@@ -1601,9 +1616,10 @@ class LlamaCppEngine(OpenAICompatEngine):
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
                 "max_tokens": max_tokens or min(16384, max(1024, len(user) // 2 + 1024)),
                 # llama-server opakování ve výchozím stavu netrestá (Ollama ano) – menší model se pak u dlouhé
-                # kapitoly zacyklí a píše dokola stejné věty, dokud nenarazí na limit
-                "repeat_penalty": 1.1, "repeat_last_n": 256, "dry_multiplier": 0.8, "dry_base": 1.75,
-                "dry_allowed_length": 3}
+                # kapitoly zacyklí a píše dokola stejné věty; DRY trestá jen opakované delší úseky
+                "repeat_penalty": CREATIVE_SAMPLING["repeat_penalty"], "repeat_last_n": 256,
+                "dry_multiplier": 0.8, "dry_base": 1.75, "dry_allowed_length": 5,
+                "min_p": CREATIVE_SAMPLING["min_p"], "top_p": CREATIVE_SAMPLING["top_p"]}
         if temperature is not None:
             body["temperature"] = temperature
         try:

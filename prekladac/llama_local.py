@@ -36,6 +36,14 @@ VARIANTS = {
 HF = "https://huggingface.co/{repo}/resolve/main/{file}"
 # doporučené modely: klíč → (název v nabídce, repozitář HF, soubor, velikost GB, popis)
 MODELS = {
+    "gemma4-12b": ("Gemma 4 12B – novější, i komerčně (7,1 GB)", "unsloth/gemma-4-12b-it-GGUF",
+                   "gemma-4-12b-it-Q4_K_M.gguf", 7.1,
+                   "Nástupce Gemmy 3 12B (červen 2026), licence Apache 2.0. Do karty s 8 GB se vejde skoro celý, zbytek "
+                   "počítá procesor. Potřebuje novější llama.cpp – program ho při stažení modelu aktualizuje sám."),
+    "eurollm-9b": ("EuroLLM 9B – evropský, čeština mezi hlavními jazyky (5,6 GB)",
+                   "mradermacher/EuroLLM-9B-Instruct-2512-GGUF", "EuroLLM-9B-Instruct-2512.Q4_K_M.gguf", 5.6,
+                   "Evropský model učený hlavně na jazycích EU (čeština je mezi 35 oficiálními), licence Apache 2.0. "
+                   "Celý se vejde do karty s 8 GB – rychlý a často přirozenější čeština; děj drží o něco slaběji."),
     "gemma3-12b": ("Gemma 3 12B – nejlepší čeština (7,3 GB)", "unsloth/gemma-3-12b-it-GGUF",
                    "gemma-3-12b-it-Q4_K_M.gguf", 7.3,
                    "Nejlepší čeština a děj z modelů, které se vejdou do grafické karty s 8 GB (RTX 3050/3060/4060). "
@@ -211,8 +219,27 @@ def download_model(key: str = "", log=print, cancel=None) -> Path:
     return dst
 
 
+# nejstarší sestavení llama.cpp, které model umí (novější model starší llama.cpp nenačte – „unknown architecture“)
+MIN_BUILD = {"gemma4-12b": 9496}
+
+
+def server_build(var: str = "") -> int:
+    """Číslo staženého sestavení llama.cpp (z verze.txt, např. „b9496“); 0 = nevíme."""
+    try:
+        m = re.match(r"b(\d+)", (base_dir() / variant(var) / "verze.txt").read_text(encoding="utf-8").strip())
+    except OSError:
+        return 0
+    return int(m.group(1)) if m else 0
+
+
 def ensure_installed(log=print, cancel=None) -> tuple[Path, Path]:
-    exe = server_exe() or download_server("", log)
+    exe = server_exe()
+    need = 0 if SETTINGS.get("gguf") else MIN_BUILD.get(SETTINGS.get("model") or DEFAULT_MODEL, 0)
+    if exe and need and server_build() < need:
+        log(f"Aktualizuji llama.cpp – model {model_name()} potřebuje novější verzi…")
+        stop()  # běžící starý server drží soubory – jinak by se nepřepsaly
+        exe = None
+    exe = exe or download_server("", log)
     model = model_file()
     if not model.is_file():
         if SETTINGS.get("gguf"):
