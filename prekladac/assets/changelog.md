@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.382 (30. 12. 2026)**
 - 🌟 **Nové modely na kreslení v počítači** (🧩 Model… u kreslení nebo Nastavení → Stable Diffusion → „🌟 Další…“), oba s licencí Apache 2.0 – obrázky smíte použít i komerčně (prodej knih):
   - **Z-Image-Turbo** (Alibaba) – obálky a ilustrace, kvalitní obrázky za 8 kroků, asi 7 GB ke stažení.
   - **FLUX.2 klein 4B** (Black Forest Labs) – kreslí podle 🖼 karet postav a míst (každá karta zvlášť) a umí ✏ upravit hotovou kartu, 4 kroky; náhrada za FLUX.1 Kontext, který je jen nekomerční. Asi 7 GB ke stažení.
