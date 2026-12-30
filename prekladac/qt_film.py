@@ -185,7 +185,7 @@ class AiDraw:
         self.b_refs = QtWidgets.QPushButton(tr("🖼 Karty postav a míst…"))
         self.b_refs.setToolTip(tr("Postava se nakreslí jednou (zepředu, z boku, zezadu) a místo jednou (prázdné). "
                                   "Obrázky se pak kreslí podle těchto karet – postava i místnost zůstanou stejné, mění "
-                                  "se jen postoj a úhel pohledu. Umí Gemini a FLUX.1 Kontext."))
+                                  "se jen postoj a úhel pohledu. Umí Gemini, FLUX.2 klein a FLUX.1 Kontext."))
         self.b_refs.clicked.connect(self.open_refs)
         self.b_place_add = QtWidgets.QPushButton(tr("➕ Přidat místo"))
         self.b_place_add.setToolTip(tr("Hotová místa děje (byt, kancelář, restaurace, park…), byt nebo dům "
@@ -347,6 +347,12 @@ class AiDraw:
                                     "Pomalejší (asi 1–3 minuty na obrázek). Licence FLUX.1 [dev] Non-Commercial – "
                                     "jen pro nekomerční použití."))
             a_kontext.setEnabled(cfg.get("sd_model") != iai.KONTEXT_KEY)
+            extra = {}
+            for key, m in iai.EXTRA_MODELS.items():  # další modely (každý je jeden záznam v image_ai)
+                a = menu.addAction(tr(m["menu"]))
+                a.setToolTip(tr(m["tip"]))
+                a.setEnabled(cfg.get("sd_model") != key)
+                extra[a] = key
             menu.setToolTipsVisible(True)
             a_def = menu.addAction(tr("↺ Výchozí sd-turbo (rychlý)"))
             a_def.setEnabled(bool(cfg.get("sd_model")))
@@ -357,6 +363,8 @@ class AiDraw:
                 path = iai.FLUX_KEY
             elif act is a_kontext:
                 path = iai.KONTEXT_KEY
+            elif act in extra:
+                path = extra[act]
             elif act is a_file:
                 path, _f = QtWidgets.QFileDialog.getOpenFileName(
                     self, tr("Model Stable Diffusion"), str(Path(cfg.get("sd_model") or iai.sd_dir()).parent),
@@ -1089,7 +1097,7 @@ class AiDraw:
 
     def draw_ref(self, kind: str, name: str, done_cb=None, edit: str = ""):
         """🎨 Nakreslí kartu postavy (zepředu, z boku, zezadu) nebo místa – zvoleným způsobem kreslení.
-        edit = ✏ úprava hotové karty podle pokynu (jiné oblečení…); umí Gemini a FLUX.1 Kontext."""
+        edit = ✏ úprava hotové karty podle pokynu (jiné oblečení…); umí Gemini, FLUX.2 klein a FLUX.1 Kontext."""
         proj = self.project
         if self.busy or not proj:
             return False
@@ -1098,8 +1106,8 @@ class AiDraw:
         old = iai.ref_images(proj, [(kind, name)]) if edit else []
         if edit and not iai.can_use_refs(engine, cfg):
             QtWidgets.QMessageBox.information(self, tr("Upravit kartu"), tr(
-                "Upravit hotový obrázek umí jen Gemini a FLUX.1 Kontext – přepněte „Kreslit AI“ na Gemini, nebo "
-                "🧩 Model… → FLUX.1 Kontext. Kartu můžete také 💾 uložit, upravit v jiném programu a vložit zpět "
+                "Upravit hotový obrázek umí jen Gemini, FLUX.2 klein a FLUX.1 Kontext – přepněte „Kreslit AI“ na Gemini, "
+                "nebo 🧩 Model… → FLUX.2 klein 4B. Kartu můžete také 💾 uložit, upravit v jiném programu a vložit zpět "
                 "přes 📄 Ze souboru."))
             return False
         if not self._confirm_downloads(engine):
@@ -1514,7 +1522,10 @@ class AiDraw:
             need.append(tr("program Stable Diffusion (asi 20–30 MB)"))
         if not iai.model_ready(self.win.cfg):
             key = self.win.cfg.get("sd_model")
-            need.append(tr("model FLUX.1 Kontext (asi 7 GB, s kodéry až 12 GB, jednou; licence jen pro nekomerční "
+            ek = iai.extra_key(self.win.cfg)
+            need.append(tr("model {} (asi {} GB, jednou; licence {})").format(
+                iai.EXTRA_MODELS[ek]["name"], f"{iai.extra_download_gb(ek):.0f}", iai.EXTRA_MODELS[ek]["license"])
+                if ek else tr("model FLUX.1 Kontext (asi 7 GB, s kodéry až 12 GB, jednou; licence jen pro nekomerční "
                            "použití)") if key == iai.KONTEXT_KEY else
                         tr("model FLUX.1 schnell (asi 12 GB, jednou)") if key == iai.FLUX_KEY
                         else tr("model SD-Turbo (několik GB, jednou)"))
@@ -1998,7 +2009,7 @@ class PlacesDialog(QtWidgets.QDialog):
 
 class RefsDialog(QtWidgets.QDialog):
     """🖼 Karty postav a míst: jednou nakreslená postava (zepředu, z boku, zezadu) a prázdné místo. Obrázky komiksu
-    a filmu se pak kreslí podle nich (Gemini, FLUX.1 Kontext) – postava i místo zůstanou stejné."""
+    a filmu se pak kreslí podle nich (Gemini, FLUX.2 klein, FLUX.1 Kontext) – postava i místo zůstanou stejné."""
 
     ICON = QtCore.QSize(192, 108)
 
@@ -2012,7 +2023,7 @@ class RefsDialog(QtWidgets.QDialog):
             "Každá postava se nakreslí jednou – zepředu, z boku a zezadu – a každé místo jednou, prázdné. Když se "
             "karta líbí, nechte ji; když ne, nakreslete ji znovu nebo vložte vlastní obrázek. Obrázky se pak kreslí "
             "podle karet: postava i místnost zůstanou stejné, mění se postoj a úhel pohledu. Kreslit podle karet umí "
-            "Gemini a FLUX.1 Kontext (🧩 Model…); ostatní modely karty přeskočí."))
+            "Gemini, FLUX.2 klein a FLUX.1 Kontext (🧩 Model…); ostatní modely karty přeskočí."))
         info.setWordWrap(True)
         lay.addWidget(info)
         self.list = QtWidgets.QListWidget()
@@ -2030,7 +2041,7 @@ class RefsDialog(QtWidgets.QDialog):
         self.b_del.clicked.connect(self.remove)
         self.b_edit = QtWidgets.QPushButton(tr("✏ Upravit kartu…"))
         self.b_edit.setToolTip(tr("Napište, co na kartě změnit (např. „red winter coat instead of the dress“, "
-                                  "„short hair“) – AI upraví jen to, zbytek zůstane. Umí Gemini a FLUX.1 Kontext."))
+                                  "„short hair“) – AI upraví jen to, zbytek zůstane. Umí Gemini, FLUX.2 klein a FLUX.1 Kontext."))
         self.b_edit.clicked.connect(self.edit)
         self.b_save = QtWidgets.QPushButton(tr("💾 Uložit kartu…"))
         self.b_save.setToolTip(tr("Uloží kartu jako obrázek – můžete ji upravit v jiném programu a vložit zpět "

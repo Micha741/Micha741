@@ -49,9 +49,23 @@ class SdBox(QtWidgets.QGroupBox):
         self.b_flux.setToolTip("FLUX.1 schnell: kvalitnější obrázky, lépe drží popis i postavy, ale kreslí "
                                "pomaleji a stahuje se asi 12 GB (grafická karta s 8 GB, v počítači aspoň 16 GB paměti)")
         self.b_flux.clicked.connect(lambda: self.set_model(iai.FLUX_KEY))
+        self.b_more = QtWidgets.QToolButton()
+        self.b_more.setText("🌟 Další…")
+        self.b_more.setToolTip("Novější modely s licencí i pro komerční použití: Z-Image-Turbo (obálky a ilustrace) "
+                               "a FLUX.2 klein 4B (kreslí podle karet postav a míst)")
+        self.b_more.setPopupMode(QtWidgets.QToolButton.InstantPopup)
+        more = QtWidgets.QMenu(self.b_more)
+        more.setToolTipsVisible(True)
+        for key, m in iai.EXTRA_MODELS.items():  # každý model je jeden záznam v image_ai.EXTRA_MODELS
+            a = more.addAction(m["menu"])
+            a.setToolTip(m["tip"])
+            a.triggered.connect(lambda _c=False, k=key: self.set_model(k))
+        self.b_more.setMenu(more)
         mrow.addWidget(self.model_name, 1)
         mrow.addWidget(self.b_own)
         mrow.addWidget(self.b_flux)
+        if iai.EXTRA_MODELS:
+            mrow.addWidget(self.b_more)
         mrow.addWidget(self.b_default)
         g.addLayout(mrow, 3, 1)
         self.lite = QtWidgets.QCheckBox("úsporný FLUX – menší textový kodér (o 2 GB méně paměti počítače)")
@@ -113,7 +127,7 @@ class SdBox(QtWidgets.QGroupBox):
         self.auto.blockSignals(True)
         self.auto.setChecked(cfg.get("flux_auto", True))
         self.auto.blockSignals(False)
-        self.auto.setVisible(flux)
+        self.auto.setVisible(flux or bool(iai.extra_key(cfg)))
         if flux and not self.machine.text():
             self.machine.setText(iai.machine_note(cfg))
         self.machine.setVisible(flux and bool(self.machine.text()))

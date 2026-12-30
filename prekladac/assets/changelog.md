@@ -73,6 +73,13 @@
 # Historie verzí
 
 **Nová verze**
+- 🌟 **Nové modely na kreslení v počítači** (🧩 Model… u kreslení nebo Nastavení → Stable Diffusion → „🌟 Další…“), oba s licencí Apache 2.0 – obrázky smíte použít i komerčně (prodej knih):
+  - **Z-Image-Turbo** (Alibaba) – obálky a ilustrace, kvalitní obrázky za 8 kroků, asi 7 GB ke stažení.
+  - **FLUX.2 klein 4B** (Black Forest Labs) – kreslí podle 🖼 karet postav a míst (každá karta zvlášť) a umí ✏ upravit hotovou kartu, 4 kroky; náhrada za FLUX.1 Kontext, který je jen nekomerční. Asi 7 GB ke stažení.
+  - Soubory se stáhnou až při prvním použití; starší stažený program Stable Diffusion se sám aktualizuje. Když zrovna nestačí paměť, obrázek nakreslí sd-turbo.
+- 🛠 První stažení programu Stable Diffusion skončilo chybou (od verze 1.0.363), i když se program stáhl – opraveno.
+
+**1.0.380 (30. 12. 2026)**
 - 🔁 **Kontrola opakování** (Upravit knihu → 🧑‍🏫 Návrhy redaktora → „🔁 Najít opakování v celé knize“): bez AI a za pár sekund najde odstavce napsané dvakrát (i drobně pozměněné nebo v jiné kapitole) a zopakované věty uvnitř delšího odstavce. Jsou barevně v textu, „Přijmout“ smaže zopakovaný výskyt i s prázdným řádkem (první zůstane, Ctrl+Z vrátí). Po dopsání knihy se kontrola spustí sama a napíše, kolik toho našla.
 
 **1.0.376 (29. 12. 2026)**

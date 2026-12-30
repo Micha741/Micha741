@@ -109,6 +109,8 @@ def sd_exe(engine: str) -> Path | None:
 
 def model_path(cfg: dict | None = None) -> Path:
     own = (cfg or {}).get("sd_model")
+    if own in EXTRA_MODELS:
+        return extra_parts(own)["model"]
     if own == FLUX_KEY:
         return flux_dir() / FLUX_FILES["model"][0]
     if own == KONTEXT_KEY:
@@ -150,6 +152,90 @@ KONTEXT_STEPS = 20
 FLUX_T5_LITE = ("t5xxl-Q4_0.gguf",
                 ("https://huggingface.co/second-state/FLUX.1-schnell-GGUF/resolve/main/t5xxl-Q4_0.gguf",),
                 "úsporný textový kodér T5-XXL (asi 2,8 GB)")
+
+# ------------------------------------------------------------------ další modely (textový kodér Qwen3)
+HF = "https://huggingface.co/"
+# Každý model je JEDEN záznam: nabídky, stahování, kontrola paměti i kreslení se řídí jen tímto slovníkem –
+# kdyby bylo potřeba model z programu odebrat (licence, vydání), stačí smazat jeho záznam (a řádek v nápovědě).
+# Do instalátoru se nebalí: soubory se stáhnou až při prvním použití, licenci přijímá každý uživatel sám.
+# textové kodéry podle návodu stable-diffusion.cpp (docs/models/z_image.md, flux2.md); licence Apache 2.0
+QWEN3_4B_INSTRUCT = ("Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+                     HF + "unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+                     "textový kodér Qwen3 4B Instruct (asi 2,5 GB)")
+QWEN3_4B = ("Qwen3-4B-Q4_K_M.gguf", HF + "unsloth/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf",
+            "textový kodér Qwen3 4B (asi 2,5 GB)")
+EXTRA_MODELS = {
+    "z-image-turbo": {
+        "name": "Z-Image-Turbo",
+        "label": "Z-Image-Turbo (obálky a ilustrace, rychlý; licence Apache 2.0)",
+        "menu": "🌟 Z-Image-Turbo – obálky a ilustrace, rychlý (asi 7 GB, i komerčně)",
+        "tip": "Model Z-Image-Turbo (Alibaba Tongyi, 6 mld. parametrů): kvalitní obrázky za 8 kroků, vejde se do "
+               "grafiky s 8 GB. Licence Apache 2.0 – obrázky smíte použít i komerčně (prodej knih). Kreslí podle "
+               "popisu, karty postav nepoužívá.",
+        "license": "Apache 2.0 – i komerční použití obrázků",
+        "files": {"model": ("z_image_turbo-Q4_K.gguf", HF + "leejet/Z-Image-Turbo-GGUF/resolve/main/z_image_turbo-Q4_K.gguf",
+                            "model Z-Image-Turbo (asi 3,9 GB)"),
+                  "llm": QWEN3_4B_INSTRUCT,
+                  "vae": (FLUX_FILES["vae"][0], FLUX_FILES["vae"][1] + (
+                      HF + "Comfy-Org/Z-Image-Turbo/resolve/main/split_files/vae/ae.safetensors",), FLUX_FILES["vae"][2])},  # stejný dekodér jako FLUX.1 – je-li stažený, použije se
+        "args": ["--cfg-scale", "1.0", "--steps", "8"],
+        "refs": False,
+        "vram": 6.0,  # GB grafiky na model, kodér a výpočet (méně → části se přelijí do paměti počítače)
+        "ram": 5.0,   # GB volné paměti počítače
+    },
+    "flux2-klein-4b": {
+        "name": "FLUX.2 klein 4B",
+        "label": "FLUX.2 klein 4B (kreslí podle karet postav a míst; licence Apache 2.0)",
+        "menu": "🖼 FLUX.2 klein 4B – kreslí podle karet postav a míst (asi 7 GB, i komerčně)",
+        "tip": "Model FLUX.2 klein 4B (Black Forest Labs): kreslí podle 🖼 karet postav a míst (každá karta zvlášť) "
+               "a umí ✏ upravit hotovou kartu; 4 kroky, rychlý. Licence Apache 2.0 – obrázky smíte použít i "
+               "komerčně (na rozdíl od FLUX.1 Kontext). Text v obrázku kreslí hůř.",
+        "license": "Apache 2.0 – i komerční použití obrázků",
+        "files": {"model": ("flux-2-klein-4b-Q8_0.gguf", HF + "leejet/FLUX.2-klein-4B-GGUF/resolve/main/flux-2-klein-4b-Q8_0.gguf",
+                            "model FLUX.2 klein 4B (asi 4,3 GB)"),
+                  "llm": QWEN3_4B,
+                  "vae": ("flux2-vae.safetensors",
+                          HF + "Comfy-Org/Flux-2-Klein-4B/resolve/main/split_files/vae/flux2-vae.safetensors",
+                          "dekodér obrázku FLUX.2 (asi 0,3 GB)")},
+        "args": ["--cfg-scale", "1.0", "--steps", "4"],
+        "refs": True,
+        "vram": 6.0,
+        "ram": 5.0,
+    },
+}
+
+
+def extra_key(cfg_or_path) -> str | None:
+    """Klíč modelu z EXTRA_MODELS: z nastavení (sd_model) nebo podle názvu souboru modelu."""
+    if isinstance(cfg_or_path, Path):
+        return next((k for k, m in EXTRA_MODELS.items() if m["files"]["model"][0] == cfg_or_path.name), None)
+    key = (cfg_or_path or {}).get("sd_model")
+    return key if key in EXTRA_MODELS else None
+
+
+def extra_dir() -> Path:
+    return sd_dir() / "models" / "extra"  # sdílená složka: stejný kodér Qwen3 se stáhne jen jednou
+
+
+def extra_parts(key: str) -> dict[str, Path]:
+    """Soubory modelu (model, llm, vae) – dekodér FLUX.1 se vezme i ze složky FLUX, když už je stažený."""
+    out = {}
+    for role, (name, _url, _what) in EXTRA_MODELS[key]["files"].items():
+        p = extra_dir() / name
+        if not p.is_file() and (flux_dir() / name).is_file():
+            p = flux_dir() / name
+        out[role] = p
+    return out
+
+
+def extra_download_gb(key: str) -> float:
+    """Kolik zbývá stáhnout (GB, podle popisů souborů)."""
+    total = 0.0
+    for role, (name, _u, what) in EXTRA_MODELS[key]["files"].items():
+        if not extra_parts(key)[role].is_file():
+            m = re.search(r"asi ([\d,]+) GB", what)
+            total += float(m.group(1).replace(",", ".")) if m else 0
+    return total
 
 
 def ram_gb() -> float | None:
@@ -213,19 +299,25 @@ FLUX_RAM_EXTRA = 1.5      # GB paměti počítače navíc k textovému kodéru (
 
 
 def flux_fits(cfg: dict | None, engine: str) -> tuple[bool, str]:
-    """Vejde se teď FLUX do paměti? (ano/ne, důvod). Co nejde zjistit, se bere jako v pořádku."""
-    need_ram = (2.8 if flux_lite(cfg) else 4.9) + FLUX_RAM_EXTRA + (6.8 if engine == "sd-cpu" else 0)
+    """Vejde se teď FLUX (nebo model z EXTRA_MODELS) do paměti? (ano/ne, důvod). Co nejde zjistit, je v pořádku."""
+    key = extra_key(cfg)
+    name = EXTRA_MODELS[key]["name"] if key else "FLUX"
+    if key:  # kodér a model se střídají v grafice (--offload-to-cpu), v paměti počítače čekají oba
+        need_ram, need_vram = EXTRA_MODELS[key]["ram"] + (6 if engine == "sd-cpu" else 0), EXTRA_MODELS[key]["vram"]
+    else:
+        need_ram = (2.8 if flux_lite(cfg) else 4.9) + FLUX_RAM_EXTRA + (6.8 if engine == "sd-cpu" else 0)
+        need_vram = FLUX_VRAM
     free_ram = ram_free_gb()
     gb = lambda v: f"{v:.1f}".replace(".", ",")  # noqa: E731
     if free_ram is not None and free_ram < need_ram:
-        return False, f"na FLUX teď nestačí paměť počítače (volno {gb(free_ram)} GB, potřeba asi {gb(need_ram)} GB)"
+        return False, f"na {name} teď nestačí paměť počítače (volno {gb(free_ram)} GB, potřeba asi {gb(need_ram)} GB)"
     if engine == "sd-gpu":
         total, free = vram_gb()
-        if total is not None and total < FLUX_VRAM + 0.5:
-            return False, f"grafická karta má jen {gb(total)} GB paměti (FLUX potřebuje 8 GB)"
-        if free is not None and free < FLUX_VRAM:
-            return False, (f"v grafické kartě je teď volno jen {gb(free)} GB (FLUX potřebuje asi {gb(FLUX_VRAM)} GB) "
-                           "– grafiku používá jiný program")
+        if total is not None and total < need_vram + 0.5:
+            return False, f"grafická karta má jen {gb(total)} GB paměti ({name} potřebuje asi {gb(need_vram)} GB)"
+        if free is not None and free < need_vram:
+            return False, (f"v grafické kartě je teď volno jen {gb(free)} GB ({name} potřebuje asi {gb(need_vram)} GB)"
+                           " – grafiku používá jiný program")
     return True, ""
 
 
@@ -251,8 +343,9 @@ def flux_dir() -> Path:
 
 
 def is_flux(path: Path) -> bool:
-    """Model FLUX (vestavěný FLUX.1 schnell nebo vlastní soubor s „flux“ v názvu)."""
-    return "flux" in path.name.lower()
+    """Model FLUX.1 (vestavěný FLUX.1 schnell / Kontext nebo vlastní soubor s „flux“ v názvu) – kodéry CLIP + T5.
+    FLUX.2 klein z EXTRA_MODELS sem nepatří (má kodér Qwen3)."""
+    return "flux" in path.name.lower() and extra_key(path) is None
 
 
 def flux_parts(model: Path, cfg: dict | None = None) -> dict[str, Path]:
@@ -268,6 +361,9 @@ def flux_parts(model: Path, cfg: dict | None = None) -> dict[str, Path]:
 
 def model_ready(cfg: dict | None = None) -> bool:
     """Je model (u FLUX i všechny jeho soubory) stažený?"""
+    key = extra_key(cfg)
+    if key:
+        return all(p.is_file() for p in extra_parts(key).values())
     m = model_path(cfg)
     if not m.is_file():
         return False
@@ -307,6 +403,8 @@ def model_label(cfg: dict | None = None) -> str:
         return "FLUX.1 schnell (kvalitnější, pomalejší)"
     if own == KONTEXT_KEY:
         return "FLUX.1 Kontext (kreslí podle karet postav a míst, nekomerční licence)"
+    if own in EXTRA_MODELS:
+        return EXTRA_MODELS[own]["label"]
     return Path(own).name if own else "sd-turbo (výchozí, rychlý)"
 
 
@@ -323,7 +421,16 @@ def sd_status(cfg: dict | None = None) -> str:
         else:
             progs.append(f"{name} – nestaženo")
     m = model_path(cfg)
-    if is_flux(m):
+    key = extra_key(cfg)
+    if key:
+        files = list(extra_parts(key).values())
+        have = [f for f in files if f.is_file()]
+        size = f"{sum(f.stat().st_size for f in have) / 1e9:.1f}".replace(".", ",")
+        left = f"{extra_download_gb(key):.0f}"
+        model = (f"{model_label(cfg)} ✓ ({size} GB)" if len(have) == len(files) else
+                 f"{model_label(cfg)} – staženo {len(have)} ze {len(files)} souborů (zbývá asi {left} GB, "
+                 "stáhne se jednou)")
+    elif is_flux(m):
         files = [m] + list(flux_parts(m, cfg).values())
         have = [f for f in files if f.is_file()]
         size = f"{sum(f.stat().st_size for f in have) / 1e9:.1f}".replace(".", ",")
@@ -334,7 +441,7 @@ def sd_status(cfg: dict | None = None) -> str:
     elif m.is_file():
         size = f"{m.stat().st_size / 1e9:.1f}".replace(".", ",")
         model = f"{model_label(cfg)} ✓ ({size} GB)"
-    elif (cfg or {}).get("sd_model") and (cfg or {}).get("sd_model") != FLUX_KEY:
+    elif (cfg or {}).get("sd_model") and (cfg or {}).get("sd_model") not in (FLUX_KEY, KONTEXT_KEY):
         model = f"{model_label(cfg)} – soubor nenalezen"
     else:
         model = f"{model_label(cfg)} – nestažený (několik GB, stáhne se jednou)"
@@ -406,8 +513,8 @@ def download_sd(engine: str, log=print) -> Path:
     releases = json.loads(http_request(SD_REPO_API, timeout=60, service="Stable Diffusion", retries=2))
     if isinstance(releases, dict):
         releases = [releases]
-    asset = next((a for r in releases if not r.get("draft") for a in r.get("assets") or []
-                  if a.get("name", "").endswith(SD_ASSET[engine])), None)
+    info, asset = next(((r, a) for r in releases if not r.get("draft") for a in r.get("assets") or []
+                        if a.get("name", "").endswith(SD_ASSET[engine])), ({}, None))
     if not asset:
         raise ImageError("Na GitHubu není sestavení Stable Diffusion pro Windows – zkuste to později.")
     log(f"Stahuji program Stable Diffusion ({asset['name']}, asi {asset.get('size', 0) // 1_000_000} MB)…")
@@ -427,10 +534,51 @@ def download_sd(engine: str, log=print) -> Path:
     return exe
 
 
+def _download_any(url, dst: Path, name: str, what: str, log, cancel):
+    """Stáhne soubor z první fungující adresy (url = adresa nebo n-tice záložních kopií)."""
+    log(f"Stahuji {what} – jednou, může to trvat i dlouho…")
+    urls = (url,) if isinstance(url, str) else tuple(url)
+    for k, u in enumerate(urls):
+        try:
+            download_file(u, dst, log, cancel, what)
+            return
+        except ImageError as e:
+            if "Zastaveno" in str(e):
+                raise
+            if k + 1 < len(urls):  # další kopie souboru
+                log(f"  ⚠ {e} – zkouším jiný zdroj…")
+                continue
+            raise ImageError(f"{e} Soubor {name} můžete stáhnout i ručně z {urls[0]} a dát ho do složky "
+                             f"{dst.parent}.") from e
+
+
+EXTRA_SINCE = 1769904000  # 1. 2. 2026: stable-diffusion.cpp umí Z-Image (12/2025) i FLUX.2 klein (18. 1. 2026)
+
+
+def sd_too_old(engine: str) -> bool:
+    """Stažený program Stable Diffusion je starší, než podpora nových modelů (podle data stažení)."""
+    exe = sd_exe(engine)
+    try:
+        return exe is None or exe.stat().st_mtime < EXTRA_SINCE
+    except OSError:
+        return True
+
+
 def ensure_sd(engine: str, cfg: dict | None, log=print, cancel=None) -> tuple[Path, Path]:
     """(sd-cli.exe, model) – co chybí, stáhne."""
     exe = sd_exe(engine) or download_sd(engine, log)
     model = model_path(cfg)
+    key = extra_key(cfg)
+    if key:
+        if sd_too_old(engine):  # starší program Stable Diffusion nový model nezná
+            log(f"Aktualizuji program Stable Diffusion – {EXTRA_MODELS[key]['name']} potřebuje novější verzi…")
+            exe = download_sd(engine, log)
+        parts = extra_parts(key)
+        for role, (name, url, what) in EXTRA_MODELS[key]["files"].items():
+            if not parts[role].is_file():
+                _download_any(url, extra_dir() / name, name, what, log, cancel)
+        log(f"  ✓ {EXTRA_MODELS[key]['name']} je připravený")
+        return exe, extra_parts(key)["model"]
     if is_flux(model):
         builtin = (cfg or {}).get("sd_model") in (FLUX_KEY, KONTEXT_KEY)
         for role, (name, url, what) in flux_files(cfg).items():
@@ -439,20 +587,7 @@ def ensure_sd(engine: str, cfg: dict | None, log=print, cancel=None) -> tuple[Pa
                 continue
             if role == "model" and not builtin:
                 raise ImageError(f"Vlastní model nenalezen: {model}")
-            log(f"Stahuji {what} – jednou, může to trvat i dlouho…")
-            urls = (url,) if isinstance(url, str) else tuple(url)
-            for k, u in enumerate(urls):
-                try:
-                    download_file(u, dst, log, cancel, what)
-                    break
-                except ImageError as e:
-                    if "Zastaveno" in str(e):
-                        raise
-                    if k + 1 < len(urls):  # další kopie souboru
-                        log(f"  ⚠ {e} – zkouším jiný zdroj…")
-                        continue
-                    raise ImageError(f"{e} Soubor {name} můžete stáhnout i ručně z {urls[0]} a dát ho do složky "
-                                     f"{dst.parent}.") from e
+            _download_any(url, dst, name, what, log, cancel)
         log("  ✓ FLUX je připravený")
         return exe, model
     if not model.is_file():
@@ -466,6 +601,19 @@ def ensure_sd(engine: str, cfg: dict | None, log=print, cancel=None) -> tuple[Pa
 
 def sd_command(exe: Path, model: Path, prompt: str, out: Path, engine: str, seed: int,
                size: tuple[int, int] | None = None, cfg: dict | None = None) -> list[str]:
+    key = extra_key(model)
+    if key:
+        m = EXTRA_MODELS[key]
+        parts = extra_parts(key)
+        size = size or (FLUX_SIZE[::-1] if (cfg or {}).get("portrait") else FLUX_SIZE)
+        cmd = [str(exe), "--diffusion-model", str(model), "--vae", str(parts["vae"]), "--llm", str(parts["llm"]),
+               "-p", prompt, "-W", str(size[0]), "-H", str(size[1]), *m["args"], "--sampling-method", "euler",
+               "--offload-to-cpu", "--vae-tiling", "-s", str(seed), "-o", str(out)]
+        for ref in (cfg or {}).get("ref_paths") or []:  # 🖼 karty postav a míst – každá zvlášť
+            cmd += ["-r", str(ref)]
+        if engine == "sd-cpu":
+            cmd += ["-t", str(max(1, (os.cpu_count() or 2) - 1))]
+        return cmd
     if is_flux(model):
         parts = flux_parts(model, cfg)
         size = size or (FLUX_SIZE[::-1] if (cfg or {}).get("portrait") else FLUX_SIZE)
@@ -566,7 +714,7 @@ def sd_generate(prompt: str, engine: str, cfg: dict | None = None, log=print, ca
 
         if llama_local.stop() and log:  # model llama.cpp drží grafickou kartu – při dalším psaní se zase spustí
             log("   🧹 Uvolňuji grafickou kartu pro kreslení: llama.cpp ukončen (při psaní se sám spustí znovu)")
-        if is_flux(model) and (cfg or {}).get("flux_auto", True):
+        if (is_flux(model) or extra_key(model)) and (cfg or {}).get("flux_auto", True):
             ok, why = flux_fits(cfg, engine)
             if not ok:  # raději sd-turbo než zaseknutý počítač
                 log(f"   ⚠ {why} – aby se počítač nezasekl, tento obrázek nakreslí sd-turbo "
@@ -590,7 +738,18 @@ def _sd_generate(exe: Path, model: Path, prompt: str, engine: str, log, cancel, 
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "obrazek.png"
         imgs = (cfg or {}).get("refs") or []
-        if imgs and is_kontext(model):
+        key = extra_key(model)
+        if imgs and key and EXTRA_MODELS[key]["refs"]:  # FLUX.2 klein: každá karta jako samostatný obrázek
+            paths = []
+            for i, (_k, _n, data) in enumerate(imgs, 1):
+                ref = Path(tmp) / f"karta{i}.png"
+                ref.write_bytes(data)
+                paths.append(str(ref))
+            cfg = {**cfg, "ref_paths": paths}
+            log("   🖼 kreslím podle karet: " + ", ".join(n for _k, n, _d in imgs))
+            if not cfg.get("refs_edit"):
+                prompt = gemini_refs_prompt(prompt, imgs)
+        elif imgs and is_kontext(model):
             ref = Path(tmp) / "karty.png"
             ref.write_bytes(stitch_refs([d for *_x, d in imgs]))
             cfg = {**cfg, "ref_path": str(ref)}
@@ -598,7 +757,8 @@ def _sd_generate(exe: Path, model: Path, prompt: str, engine: str, log, cancel, 
             if not cfg.get("refs_edit"):
                 prompt = kontext_prompt(prompt, imgs)
         elif imgs:
-            log("   ℹ karty postav a míst umí jen FLUX.1 Kontext (🧩 Model…) a Gemini – kreslím podle popisu")
+            log("   ℹ karty postav a míst umí jen FLUX.2 klein, FLUX.1 Kontext (🧩 Model…) a Gemini – kreslím podle "
+                "popisu")
         cmd = sd_command(exe, model, prompt, out, engine, seed, cfg=cfg)
         proc = subprocess.Popen(cmd, cwd=str(exe.parent), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 creationflags=_NO_WINDOW)
@@ -1670,6 +1830,8 @@ def ref_edit_prompt(instruction: str, kind: str) -> str:
 
 def can_use_refs(engine: str, cfg: dict | None) -> bool:
     """Umí zvolený způsob kreslení kreslit podle karet (referenčních obrázků)?"""
+    if engine != "gemini" and extra_key(cfg):
+        return engine in SD_ASSET and EXTRA_MODELS[extra_key(cfg)]["refs"]
     return engine == "gemini" or (engine in SD_ASSET and is_kontext(model_path(cfg)))
 
 
