@@ -4813,3 +4813,44 @@ def test_service_key_is_saved_right_after_pasting(qapp, monkeypatch, tmp_path):
     assert core.load_config()["engines"]["azure_speech"]["api_key"] == "abc123klic"
     assert "abc123klic" not in core.config_path().read_text(encoding="utf-8")  # uložený zašifrovaně / zakódovaně
     win.close()
+
+
+def test_repeated_paragraph_found_and_deleted_in_editor(qapp, tmp_path):
+    """🔁 Najít opakování: odstavec napsaný dvakrát (i v jiné kapitole) se označí; Přijmout smaže druhý výskyt
+    i s prázdným řádkem, první zůstane; Ctrl+Z vrátí."""
+    from qt_editor import BookEditor
+    from qt_review import ReviewDialog
+
+    a = "Anna vyšla z domu a zamířila k přístavu, kde na ni čekal Petr s lodí. Moře bylo klidné."
+    b = "Vítr se zvedl a racci křičeli nad hlavou, když loď vyplouvala z přístavu ven na moře."
+    proj = {"language": "čeština", "outline": {"title": "T", "chapters": [{"title": "A"}, {"title": "B"}]},
+            "chapters": [{"text": f"{a}\n\n{b}\n\n{a}\n\nKonec první.", "summary": "a"},
+                         {"text": f"Začátek druhé kapitoly je tady a je dost dlouhý na odstavec.\n\n{b}",
+                          "summary": "b"}]}
+    p = tmp_path / "r.kniha.json"
+    bw.save_project(p, proj)
+    ed = BookEditor(proj, p, None, text_assist={}, save_options=lambda: None, app_cfg={"engines": {}})
+    ed.show()
+    dlg = ReviewDialog(ed)
+    dlg.show()
+    dlg.find_repeats()
+    assert "2×" in dlg.status.text() and "1, 2" in dlg.status.text()
+    assert dlg.list.count() == 1 and "smazat" in dlg.list.item(0).text()
+    text = ed.text.toPlainText()
+    sels = ed.text.extraSelections()
+    assert sels[0].cursor.selectionStart() == text.index(a, 1)            # označený je DRUHÝ výskyt
+    assert dlg.accept_current()
+    assert ed.text.toPlainText().count(a) == 1 and "\n\n\n" not in ed.text.toPlainText()
+    assert ed.text.toPlainText().split("\n") == [a, b, "Konec první."]
+    ed.text.undo()
+    assert ed.text.toPlainText().count(a) == 2
+    dlg.find_repeats()                                                    # znovu se nepřidá
+    assert sum(1 for s in proj["chapters"][0]["review"]["suggestions"] if s["kind"] == "opakování") == 1
+    ed.chapters.setCurrentRow(1)
+    qapp.processEvents()
+    assert dlg.list.count() == 1 and "kapitole 1" in dlg.list.item(0).text()
+    dlg.accept_all()
+    assert b not in ed.text.toPlainText()
+    dlg.close()
+    ed.dirty = False
+    ed.close()

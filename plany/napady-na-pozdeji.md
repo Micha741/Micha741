@@ -153,3 +153,9 @@ Potíže, které by bylo potřeba vyřešit:
   - *Podklady pro výpis (listing):* popis knihy pro Amazon (HTML, max. 4000 znaků), 7 klíčových slov (do 50 znaků), návrh 3 kategorií, podtitul – AI z osnovy.
   - *Rozbor trhu (ručně, bez stahování z Amazonu – zakazují to podmínky):* uživatel vloží text recenzí konkurenčních knih → AI shrne „co čtenářům chybělo“ a navrhne, co do osnovy přidat. Kalkulačka honoráře (60 % u tisku minus tisk, 35/70 % e‑kniha) a orientace podle BSR.
   - *Kontrola před nahráním:* prohlášení o obsahu z AI (KDP se ptá), počet stran, kontrola obrázků 300 DPI.
+
+- **Qwen-Image-2.1 jako další model na kreslení (alternativa k FLUX, návrh uživatele 30. 12. 2026):** https://huggingface.co/Qwen/Qwen-Image-2.1 – kreslicí část má jen **7 mld. parametrů** (32 vrstev DiT); soubory v BF16: model 14,2 GB, textový kodér 17,5 GB (4 části), dekodér 1,35 GB. Zmenšené verze (Q4) by měly mít asi 4 GB model + asi 5 GB kodér – podobně jako FLUX, tedy by šel i na RTX 3050 8 GB / 12 GB RAM (s úsporným kodérem). Umí kreslení i úpravy podle až 10 referenčních obrázků (karty postav jako FLUX Kontext), průhledné pozadí (RGBA), lepší text v obrázku. Před přidáním ověřit:
+  - *Licence:* „Qwen Research License“ – nejspíš jen nekomerční (jako FLUX Kontext), přečíst LICENSE a uvést u volby.
+  - *Podpora ve stable-diffusion.cpp:* 2.1 má novou architekturu (vlastní QwenImage21Pipeline v diffusers) – je potřeba, aby ji sd.cpp uměl; na Hugging Face je přes 200 zmenšených verzí, vybrat GGUF, která v sd.cpp běží.
+  - *Rozlišení:* model je dělaný na 2048×2048 – pro rychlost kreslit menší (jako FLUX 896×512) a ověřit kvalitu.
+  - Jako FLUX: kontrola paměti před kreslením a záloha sd-turbo, modely si uživatel stáhne sám (nebalit do instalátoru).

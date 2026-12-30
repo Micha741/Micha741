@@ -524,6 +524,11 @@ class BookWriter:
             save_project(project_path, project)
             self.log(f"  ✓ hotovo ({len(project['chapters'][idx]['text'].split()):,} slov)".replace(",", " "))
             progress(chapters_written(project) / n)
+        found = add_repeat_suggestions(project)
+        if found:  # model po částech občas napíše odstavec dvakrát – nabídnout ke smazání
+            save_project(project_path, project)
+            self.log(f"🔁 V knize je {found}× zopakovaný text (odstavec napsaný dvakrát) – ✏ Upravit knihu → "
+                     "🧑‍🏫 Návrhy redaktora: je barevně v textu, „Přijmout“ ho smaže.")
         if failed:
             raise BookError(f"Kapitoly {', '.join(map(str, failed))} se nepodařilo napsat ani po opakovaných "
                             "pokusech. Ostatní kapitoly jsou hotové a uložené – kliknutím na „2. Napsat knihu“ "
@@ -928,6 +933,9 @@ def review_chapter(backend, project: dict, idx: int, mode: str = "fix", language
 def apply_review(project: dict, idx: int, res: dict, by: str) -> dict:
     """Výsledek kontroly do kapitoly: opravený text (původní zůstane v „original“ – jde vrátit), připomínky."""
     ch = project["chapters"][idx]
+    old_repeats = [] if res.get("text") else [  # opravený text: staré citace už nemusí sedět
+        sg for sg in (ch.get("review") or {}).get("suggestions") or []
+        if sg.get("kind") == "opakování" and sg.get("status") == "open" and "occurrence" in sg]
     if res.get("text"):
         ch.setdefault("original", ch.get("text") or "")
         ch["text"] = res["text"]
@@ -935,7 +943,98 @@ def apply_review(project: dict, idx: int, res: dict, by: str) -> dict:
     ch["review"] = {"by": by, "mode": mode, "notes": list(res.get("notes") or [])}
     if mode == "suggest":
         ch["review"]["suggestions"] = [dict(s, status=s.get("status", "open")) for s in res["suggestions"]]
+    if old_repeats:  # nalezená opakování (kontrola bez AI) zůstanou i po nové kontrole redaktorem
+        ch["review"].setdefault("suggestions", [])[:0] = old_repeats
     return res
+
+
+REPEAT_MIN_WORDS = 8  # kratší odstavce (krátké repliky v dialogu) se za opakování nepovažují
+REPEAT_SAME = 0.8  # tolik společných čtveřic slov = stejný odstavec (i s drobnými rozdíly)
+REPEAT_BY = "🔁 kontrola opakování"
+_SENT_RE = re.compile(r"[^.!?…]+[.!?…]+[“”\"»«)]*\s*|[^.!?…]+$")
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"\w+", text.lower())
+
+
+def _shingles(words: list[str], n: int = 4) -> set:
+    return {tuple(words[i:i + n]) for i in range(max(1, len(words) - n + 1))}
+
+
+def find_repeats(project: dict) -> list[dict]:
+    """Odstavce napsané v knize dvakrát (model po částech často zopakuje celý odstavec), bez AI.
+    Vrátí návrhy {chapter, quote, occurrence, reason}: smazat pozdější výskyt – celý odstavec, nebo jen zopakované
+    věty, když k nim model připsal i něco nového. Porovnává i mezi kapitolami."""
+    paras = []  # (kapitola, pořadí odstavce, text, čtveřice slov)
+    for ci, ch in enumerate(project.get("chapters") or []):
+        if ch.get("pending"):
+            continue
+        for pi, para in enumerate(p.strip() for p in re.split(r"\n\s*\n", ch.get("text") or "")):
+            w = _words(para)
+            if len(w) >= REPEAT_MIN_WORDS:
+                paras.append((ci, pi, para, _shingles(w)))
+    index: dict[tuple, list[int]] = {}
+    out, seen_in = [], {}
+    for k, (ci, pi, para, sh) in enumerate(paras):
+        counts: dict[int, int] = {}
+        for x in sh:
+            for j in index.get(x, ()):
+                counts[j] = counts.get(j, 0) + 1
+        best = max(counts, key=lambda j: counts[j] / min(len(sh), len(paras[j][3])), default=None)
+        dup = None
+        if best is not None:
+            shared, other = counts[best], paras[best]
+            if shared / len(sh) >= REPEAT_SAME:  # celý odstavec už v knize je (případně uvnitř delšího)
+                dup = para
+            elif shared / len(other[3]) >= REPEAT_SAME:  # zopakovaný odstavec + něco nového: jen zopakované věty
+                old = {" ".join(_words(t)) for t in _SENT_RE.findall(other[2])}
+                run, runs = [], []
+                for t in _SENT_RE.findall(para):
+                    if " ".join(_words(t)) in old and _words(t):
+                        run.append(t)
+                    elif run:
+                        runs.append(run)
+                        run = []
+                if run:
+                    runs.append(run)
+                runs = [r for r in runs if sum(len(_words(t)) for t in r) >= REPEAT_MIN_WORDS]
+                dup = "".join(max(runs, key=len)).strip() if runs else None
+        if dup:
+            oc, op = paras[best][0], paras[best][1]
+            d = pi - op
+            where = (f"o {d} {'odstavce' if d < 5 else 'odstavců'} výš" if d > 1 else "hned nad ním") if oc == ci \
+                else f"v kapitole {oc + 1}"
+            what = "Stejný odstavec už je" if dup == para else "Stejné věty už jsou"
+            text = project["chapters"][ci].get("text") or ""
+            pos = sum(len(x) for x in re.split(r"(\n\s*\n)", text)[:pi * 2])  # začátek odstavce v textu kapitoly
+            occurrence = text[:pos].count(dup)
+            key = (ci, dup, occurrence)
+            if key not in seen_in:
+                seen_in[key] = True
+                out.append({"chapter": ci, "quote": dup, "occurrence": occurrence,
+                            "reason": f"{what} {where} – model text napsal dvakrát. Přijmout = smazat tento výskyt."})
+            continue  # zopakovaný odstavec se do rejstříku nepřidává – další opakování se porovná s původním
+        for x in sh:
+            index.setdefault(x, []).append(k)
+    return out
+
+
+def add_repeat_suggestions(project: dict) -> int:
+    """Nalezená opakování jako návrhy redaktora (okno knihy → 🧑‍🏫 Návrhy redaktora: barevně v textu, přijmout =
+    smazat). Už jednou nabídnutá opakování se nepřidávají znovu. Vrátí počet nových."""
+    n = 0
+    for r in find_repeats(project):
+        ch = project["chapters"][r["chapter"]]
+        rv = ch.setdefault("review", {"by": REPEAT_BY, "mode": "suggest", "notes": []})
+        sgs = rv.setdefault("suggestions", [])
+        if any(s.get("kind") == "opakování" and s.get("quote") == r["quote"]
+               and s.get("occurrence", 0) == r["occurrence"] for s in sgs):
+            continue
+        sgs.append({"kind": "opakování", "quote": r["quote"], "replacement": "", "reason": r["reason"],
+                    "occurrence": r["occurrence"], "status": "open"})
+        n += 1
+    return n
 
 
 def open_suggestions(project: dict) -> int:

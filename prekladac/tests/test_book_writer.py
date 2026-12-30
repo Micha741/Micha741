@@ -513,6 +513,7 @@ class FakeReviewer:
 
 
 def test_reviewer_fixes_each_written_chapter(monkeypatch, tmp_path):
+    monkeypatch.setattr(bw, "add_repeat_suggestions", lambda p: 0)  # zkušební model píše všude stejný text
     fake = FakeClaude()
     w = make_writer(monkeypatch, fake)
     rev = FakeReviewer()
@@ -560,6 +561,7 @@ def test_review_book_notes_and_only_unreviewed(tmp_path):
 
 def test_reviewer_suggestions_do_not_change_text(monkeypatch, tmp_path):
     """Režim návrhů: text zůstane, návrhy s citací z textu se uloží ke schválení (vymyšlené citace se zahodí)."""
+    monkeypatch.setattr(bw, "add_repeat_suggestions", lambda p: 0)  # zkušební model píše všude stejný text
     w = make_writer(monkeypatch, FakeClaude())
     w.reviewer, w.review_mode = FakeReviewer(), "suggest"
     project = {"language": "čeština", "words": 1500, "outline": OUTLINE, "chapters": []}
@@ -711,3 +713,26 @@ def test_small_context_recommends_bigger_one(tmp_path):
         assert any("doporučuji 8192" in m for m in msgs)
     finally:
         llama_local.SETTINGS["ctx"] = "8192"
+
+
+def test_find_repeats_whole_and_partial_paragraphs():
+    a = "Anna vyšla z domu a zamířila k přístavu, kde na ni čekal Petr s lodí. Moře bylo klidné."
+    b = "Vítr se zvedl a racci křičeli nad hlavou, když loď vyplouvala z přístavu ven na moře."
+    c = "Petr mlčel. Díval se k obzoru a přemýšlel o tom, co mu otec řekl před odjezdem domů."
+    new = "Pak přišla bouře a všechno se změnilo, nikdo nevěděl, co bude dál."
+    proj = {"chapters": [
+        {"text": f"{a}\n\n{b}\n\n{a.replace('klidné', 'klidné, skoro hladké')}\n\n„Ano.“\n\n„Ano.“"},
+        {"text": f"{c}\n\n{b} {new}\n\n{c}"},
+        {"text": a, "pending": True}]}
+    found = bw.find_repeats(proj)
+    assert [(r["chapter"], r["occurrence"]) for r in found] == [(0, 0), (1, 0), (1, 1)]
+    assert "klidné, skoro hladké" in found[0]["quote"]                    # drobně pozměněný odstavec se pozná
+    assert found[1]["quote"] == b and new not in found[1]["quote"]         # nové věty zůstanou
+    assert "v kapitole 1" in found[1]["reason"] and "o 2 odstavce výš" in found[2]["reason"]
+    assert bw.add_repeat_suggestions(proj) == 3 and bw.add_repeat_suggestions(proj) == 0
+    sg = proj["chapters"][1]["review"]["suggestions"][0]
+    assert sg["kind"] == "opakování" and sg["replacement"] == "" and sg["status"] == "open"
+    # nová kontrola redaktorem nálezy opakování nesmaže
+    bw.apply_review(proj, 1, {"suggestions": [{"kind": "překlep", "quote": "x", "replacement": "y"}], "notes": []}, "G")
+    kinds = [s["kind"] for s in proj["chapters"][1]["review"]["suggestions"]]
+    assert kinds.count("opakování") == 2 and "překlep" in kinds
