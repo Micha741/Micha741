@@ -2331,6 +2331,9 @@ class SettingsPage(QtWidgets.QWidget):
             btns.addWidget(tb)
             btns.addStretch(1)
             g.addLayout(btns, r, 0, 1, 2)
+            picker = self.fields[name].get("model")
+            if hasattr(picker, "console"):  # Ollama, llama.cpp: výpis stahování pod tlačítky (qt_models)
+                g.addWidget(picker.console, r + 1, 0, 1, 2)
             if name == "libre":
                 self.libre_log = LogView()
                 self.libre_log.setMaximumHeight(130)

@@ -1,7 +1,7 @@
 """Modely AI v počítači – jeden společný systém pro Ollamu i llama.cpp.
 
 Obě služby mají stejný výběr (rozbalovací seznam: ✓ stažené, ⬇ ke stažení) a stejné okno stahování
-(příkazová řádka, po stažení se samo zavře). Nový model = záznam v OllamaEngine.RECOMMENDED nebo
+(výpis jako příkazový řádek pod tlačítky, po stažení se schová). Nový model = záznam v OllamaEngine.RECOMMENDED nebo
 llama_local.MODELS; tady se z nich jen skládá společný seznam.
 """
 from __future__ import annotations
@@ -81,16 +81,18 @@ def label(e: dict) -> str:
 
 def download(svc: str, model: str, cfg: dict, log: Callable[[str], None],
              progress: Callable[[float | None], None], cancel: threading.Event) -> None:
-    """Stáhne model (llama.cpp i program llama-server, chybí-li nebo je moc starý pro model)."""
+    """Stáhne model (llama.cpp i program llama-server, chybí-li nebo je moc starý pro model, a na zkoušku ho
+    spustí)."""
     if svc == "ollama":
         from free_engines import ollama_pull
 
-        last = [""]
+        last = ["", -1]
 
         def prog(status: str, frac: float | None):
-            if status != last[0]:  # každý krok jen jednou, průběh ukazuje proužek
-                last[0] = status
-                log(f"   {status}")
+            pct = int(frac * 100) // 10 * 10 if frac is not None else -1
+            if status != last[0] or pct != last[1]:  # každý krok jednou, průběh po 10 %
+                last[0], last[1] = status, pct
+                log(f"   {status}" + (f" ({pct} %)" if pct >= 0 else ""))
             progress(frac)
 
         log(f"> ollama pull {model}")
@@ -102,4 +104,4 @@ def download(svc: str, model: str, cfg: dict, log: Callable[[str], None],
     llama_local.configure(sect)
     log(f"> llama.cpp: {llama_local.MODELS[model][0] if model in llama_local.MODELS else model}")
     progress(None)
-    llama_local.ensure_installed(log, cancel)
+    llama_local.ensure_running(log, cancel)  # stáhne, co chybí, a na zkoušku spustí (jako dřív)

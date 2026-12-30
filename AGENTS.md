@@ -10,5 +10,5 @@ Read the exact versioned docs at https://docs.expo.dev/versions/v57.0.0/ before 
 # Modely AI v počítači – jednotně (přání uživatele, platí i do budoucna)
 
 - Ollama, llama.cpp i každá další služba s modely v počítači mají **stejný systém**: rozbalovací seznam modelů (`✓` stažený, `⬇` ke stažení) + tlačítko **⬇ Stáhnout** (`prekladac/qt_models.py` `ModelPicker`).
-- Stahování ukazuje **jedno společné okno jako příkazový řádek** (`DownloadConsole`), které se po úspěšném stažení samo zavře a při chybě zůstane otevřené.
+- Stahování ukazuje **stejný výpis jako příkazový řádek přímo v Nastavení pod tlačítky služby** (`DownloadConsole`, ne zvláštní okno) – ukáže se při stahování, po úspěšném stažení se zase schová, při chybě zůstane.
 - Nový model = jen záznam v `OllamaEngine.RECOMMENDED` / `llama_local.MODELS`; společný seznam skládá `prekladac/local_models.py`. Žádná vlastní okna ani tlačítka stahování pro jednotlivé služby.

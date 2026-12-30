@@ -1,7 +1,8 @@
 """Jednotný výběr a stahování modelů v počítači (Ollama i llama.cpp) – viz local_models.
 
 ModelPicker: rozbalovací seznam (✓ stažené, ⬇ ke stažení) + „⬇ Stáhnout“.
-DownloadConsole: okno jako příkazová řádka; po úspěšném stažení se samo zavře.
+DownloadConsole: výpis jako příkazový řádek přímo v Nastavení pod tlačítky; ukáže se při stahování
+a po úspěšném stažení se zase schová (při chybě zůstane).
 """
 from __future__ import annotations
 
@@ -12,40 +13,48 @@ from PySide6 import QtCore, QtGui, QtWidgets
 import local_models as lm
 from qt_common import bridge, run_bg
 
-CLOSE_AFTER_MS = 1500  # po stažení okno chvíli ukáže „✓“, pak se zavře
+HIDE_AFTER_MS = 3000  # po stažení výpis krátce ukáže „✓“, pak zmizí
 
 
-class DownloadConsole(QtWidgets.QDialog):
-    """Průběh stažení jako v příkazové řádce. Úspěch → zavře se samo; chyba → zůstane otevřené."""
+class DownloadConsole(QtWidgets.QWidget):
+    """Průběh stažení jako v příkazovém řádku (stejný pro Ollamu i llama.cpp)."""
 
     finished_ok = QtCore.Signal(str)
 
-    def __init__(self, svc: str, model: str, cfg: dict, parent=None):
+    def __init__(self, parent=None):
         super().__init__(parent)
-        self.svc, self.model, self.cfg = svc, model, cfg
         self.ok = False
+        self.busy = False
         self.cancel = threading.Event()
-        self.setWindowTitle(f"Stahování modelu – {lm.TITLES[svc]}")
         lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
         self.out = QtWidgets.QPlainTextEdit()
         self.out.setReadOnly(True)
         self.out.setMaximumBlockCount(3000)
         self.out.setFont(QtGui.QFont("Consolas", 9))
-        self.out.setStyleSheet("QPlainTextEdit { background: #0c0c0c; color: #d8d8d8; border: 1px solid #333; }")
-        lay.addWidget(self.out, 1)
+        self.out.setMaximumHeight(130)
+        lay.addWidget(self.out)
+        row = QtWidgets.QHBoxLayout()
         self.bar = QtWidgets.QProgressBar()
         self.bar.setRange(0, 0)
-        lay.addWidget(self.bar)
-        row = QtWidgets.QHBoxLayout()
-        row.addStretch(1)
+        self.bar.setMaximumHeight(14)
+        row.addWidget(self.bar, 1)
         self.b_stop = QtWidgets.QPushButton("■ Zastavit")
         self.b_stop.clicked.connect(self.stop)
         row.addWidget(self.b_stop)
         lay.addLayout(row)
-        self.resize(620, 320)
+        self._hide = QtCore.QTimer(self)
+        self._hide.setSingleShot(True)
+        self._hide.timeout.connect(self.hide)
+        self.hide()
+
+    def _later(self, fn) -> None:
+        from shiboken6 import isValid
+
+        bridge().later(lambda: fn() if isValid(self) and isValid(self.out) else None)  # Nastavení už zavřené
 
     def log(self, text: str) -> None:
-        bridge().later(lambda: (self.out.appendPlainText(text), self.out.ensureCursorVisible()))
+        self._later(lambda: (self.out.appendPlainText(text), self.out.ensureCursorVisible()))
 
     def progress(self, frac: float | None) -> None:
         def show():
@@ -54,34 +63,41 @@ class DownloadConsole(QtWidgets.QDialog):
             else:
                 self.bar.setRange(0, 1000)
                 self.bar.setValue(int(frac * 1000))
-        bridge().later(show)
+        self._later(show)
 
     def stop(self):
-        if self.b_stop.text().startswith("■"):
+        if self.busy:
             self.cancel.set()
             self.log("Zastavuji… (přerušené stahování příště naváže)")
         else:
-            self.reject()
+            self.hide()
 
-    def reject(self):
-        self.cancel.set()
-        super().reject()
+    def start(self, svc: str, model: str, cfg: dict):
+        self._hide.stop()
+        self.ok, self.busy = False, True
+        self.cancel = threading.Event()
+        cancel = cancel_ev = self.cancel
+        self.out.clear()
+        self.bar.show()
+        self.bar.setRange(0, 0)
+        self.b_stop.setText("■ Zastavit")
+        self.show()
 
-    def start(self):
         def done(_res, err):
+            self.busy = False
             self.bar.setRange(0, 1000)
             if err is not None:
-                self.log("" if self.cancel.is_set() else f"✗ {err}")
+                self.log("" if cancel_ev.is_set() else f"✗ {err}")
                 self.b_stop.setText("Zavřít")
                 return
             self.ok = True
             self.bar.setValue(1000)
-            self.log(f"✓ {self.model} je stažený.")
-            self.finished_ok.emit(self.model)
-            QtCore.QTimer.singleShot(CLOSE_AFTER_MS, self.accept)
+            self.log(f"✓ {model} je připravený.")
+            self.b_stop.setText("Zavřít")
+            self.finished_ok.emit(model)
+            self._hide.start(HIDE_AFTER_MS)
 
-        run_bg(lambda: lm.download(self.svc, self.model, self.cfg, self.log, self.progress, self.cancel), done,
-               owner=self)
+        run_bg(lambda: lm.download(svc, model, cfg, self.log, self.progress, cancel), done, owner=self)
 
 
 class ModelPicker(QtWidgets.QWidget):
@@ -102,9 +118,11 @@ class ModelPicker(QtWidgets.QWidget):
         self.combo.setToolTip("✓ = stažený, ⬇ = stáhne se tlačítkem ⬇ Stáhnout (nebo sám při prvním použití).")
         lay.addWidget(self.combo, 1)
         self.b_dl = QtWidgets.QPushButton("⬇ Stáhnout")
-        self.b_dl.setToolTip("Stáhne vybraný model – průběh ukáže okno jako příkazová řádka, po stažení se zavře.")
+        self.b_dl.setToolTip("Stáhne vybraný model – průběh ukáže výpis pod tlačítky, po stažení se zase schová.")
         self.b_dl.clicked.connect(self.download)
         lay.addWidget(self.b_dl)
+        self.console = DownloadConsole()  # umístí ho Nastavení pod tlačítka služby
+        self.console.finished_ok.connect(lambda m: (self._mark(m), self.changed.emit(m)))
         self.fill(value or lm.default(svc))
         self.combo.activated.connect(lambda _i: self._changed())
         if self.combo.isEditable():
@@ -185,12 +203,8 @@ class ModelPicker(QtWidgets.QWidget):
 
     # -------------------------------------------------------------- stažení
     def download(self) -> DownloadConsole:
-        model = self.value()
-        dlg = DownloadConsole(self.svc, model, self.cfg(), self.window())
-        dlg.finished_ok.connect(lambda m: (self._mark(m), self.changed.emit(m)))
-        dlg.start()
-        dlg.show()
-        return dlg
+        self.console.start(self.svc, self.value(), self.cfg())
+        return self.console
 
     def _mark(self, model: str):
         self._have = list(self._have or []) + [model]

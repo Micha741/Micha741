@@ -4851,13 +4851,13 @@ def test_local_models_same_picker_for_ollama_and_llamacpp(qapp, monkeypatch):
 
 
 def test_download_console_closes_after_success(qapp, monkeypatch):
-    """⬇ Stáhnout: okno jako příkazová řádka s průběhem; po stažení se samo zavře a model je ✓ a nastavený.
-    Při chybě zůstane otevřené s chybou."""
+    """⬇ Stáhnout: výpis jako příkazový řádek pod tlačítky v Nastavení; po stažení se schová a model je ✓
+    a nastavený. Při chybě zůstane s chybou."""
     import free_engines
     import qt_main
     import qt_models
 
-    monkeypatch.setattr(qt_models, "CLOSE_AFTER_MS", 10)
+    monkeypatch.setattr(qt_models, "HIDE_AFTER_MS", 10)
     monkeypatch.setattr(free_engines, "ollama_models", lambda url: [])
     pulled = []
 
@@ -4872,9 +4872,11 @@ def test_download_console_closes_after_success(qapp, monkeypatch):
     po.refresh()
     po.set_value("gemma4:12b")
     dlg = po.download()
-    assert _wait(qapp, lambda: not dlg.isVisible())
+    assert not dlg.isHidden() and dlg.window() is w.settings.window()        # v Nastavení, ne zvláštní okno
+    assert _wait(qapp, lambda: dlg.isHidden())
     out = dlg.out.toPlainText()
-    assert "> ollama pull gemma4:12b" in out and out.count("pulling abc") == 1 and "✓ gemma4:12b" in out
+    assert "> ollama pull gemma4:12b" in out and "pulling abc (50 %)" in out and "pulling abc (100 %)" in out
+    assert "✓ gemma4:12b" in out
     assert pulled == ["gemma4:12b"] and dlg.ok and w.cfg["engines"]["ollama"]["model"] == "gemma4:12b"
     assert po.b_dl.text() == "✓ Staženo"
 
@@ -4885,6 +4887,7 @@ def test_download_console_closes_after_success(qapp, monkeypatch):
     po.set_value("gemma3:4b")
     dlg = po.download()
     assert _wait(qapp, lambda: "✗" in dlg.out.toPlainText())
-    assert dlg.isVisible() and dlg.b_stop.text() == "Zavřít" and not dlg.ok
+    qapp.processEvents()
+    assert not dlg.isHidden() and dlg.b_stop.text() == "Zavřít" and not dlg.ok
     dlg.b_stop.click()
-    assert not dlg.isVisible()
+    assert dlg.isHidden()
