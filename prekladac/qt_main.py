@@ -2607,7 +2607,7 @@ class SettingsPage(QtWidgets.QWidget):
             group.addButton(rb, i)
             lay.addWidget(rb)
             lay.addWidget(label(note, "Hint"))
-            if name == "aya-expanse:8b":  # doporučený pro grafické karty s 8 GB
+            if name.startswith("hf.co/mradermacher/EuroLLM"):  # 8 GB karta, čeština, i komerčně
                 rb.setChecked(True)
         status = label("", "Hint")
         bar = QtWidgets.QProgressBar()

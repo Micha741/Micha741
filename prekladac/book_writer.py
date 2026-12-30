@@ -235,11 +235,17 @@ class EngineBackend:
             raise Cancelled()
         try:
             return self.engine._complete_json(system, [{"text": user}], schema, max_tokens=max_tokens,
-                                              temperature=0.8)
+                                              temperature=self._temperature())
         except (BadResponse, json.JSONDecodeError, KeyError, TypeError) as e:
             err = ModelError(str(e))
             err.partial = getattr(e, "partial", "")  # co model stihl napsat, než se usekl / zacyklil
             raise err from e
+
+    def _temperature(self) -> float:
+        """Menší model v počítači (Ollama, llama.cpp) píše s nižší teplotou – méně nesmyslných slovních spojení."""
+        from free_engines import LOCAL_TEMPERATURE, LlamaCppEngine, OllamaEngine
+
+        return LOCAL_TEMPERATURE if isinstance(self.engine, (OllamaEngine, LlamaCppEngine)) else 0.8
 
     def price_note(self, in_tokens: float, out_tokens: float) -> str:
         from free_engines import GeminiEngine, LlamaCppEngine, OllamaEngine

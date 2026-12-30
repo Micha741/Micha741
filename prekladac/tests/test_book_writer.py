@@ -736,3 +736,29 @@ def test_find_repeats_whole_and_partial_paragraphs():
     bw.apply_review(proj, 1, {"suggestions": [{"kind": "překlep", "quote": "x", "replacement": "y"}], "notes": []}, "G")
     kinds = [s["kind"] for s in proj["chapters"][1]["review"]["suggestions"]]
     assert kinds.count("opakování") == 2 and "překlep" in kinds
+
+
+def test_local_models_write_with_gentle_sampling(tmp_path, monkeypatch):
+    """Ollama / llama.cpp při psaní knihy: teplota 0,7, mírný trest za opakování a min_p (silný trest v češtině
+    vede k nesmyslným slovním spojením); překlad zůstává s teplotou 0,2 bez těchto voleb."""
+    import free_engines as fe
+
+    bodies = []
+
+    def lines(url, data, **kw):
+        bodies.append(data)
+        return iter([{"message": {"content": json.dumps({"text": "Kapitola.", "summary": "S."})},
+                      "done_reason": "stop", "done": True}])
+
+    monkeypatch.setattr(fe, "http_json_lines", lines)
+    monkeypatch.setattr(fe, "http_json", lambda *a, **k: {"models": []})
+    eng = fe.OllamaEngine("čeština")
+    eng._ok = True
+    be = bw.EngineBackend(eng)
+    be.complete("sys", "Napiš kapitolu.", {"type": "object"}, 2000)
+    opts = bodies[-1]["options"]
+    assert opts["temperature"] == fe.LOCAL_TEMPERATURE == 0.7
+    assert opts["repeat_penalty"] == 1.03 and opts["min_p"] > 0
+    eng._complete_once("sys", [{"text": "Přelož."}], {"type": "object"}, 500)
+    assert bodies[-1]["options"]["temperature"] == 0.2 and "min_p" not in bodies[-1]["options"]
+    assert bw.EngineBackend(fe.GeminiEngine("čeština", "k"))._temperature() == 0.8

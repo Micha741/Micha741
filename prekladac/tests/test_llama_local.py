@@ -187,3 +187,36 @@ def test_cut_off_answer_keeps_written_text_and_says_why(monkeypatch):
     assert sent[0]["repeat_penalty"] > 1 and sent[0]["dry_multiplier"] > 0
     with pytest.raises(fe.BadResponse, match="zacyklil"):
         eng._ask("sys", [{"text": "x"}], {"type": "object"}, 2000, None)
+
+
+def test_new_model_updates_old_llama_cpp(monkeypatch):
+    """Gemma 4 potřebuje novější llama.cpp: staré sestavení (verze.txt) se před spuštěním stáhne znovu;
+    u ostatních modelů a u vlastního GGUF se nic nestahuje."""
+    d = ll.base_dir() / "cpu"
+    d.mkdir(parents=True)
+    (d / "llama-server.exe").write_bytes(b"")
+    (d / "verze.txt").write_text("b8000", encoding="utf-8")
+    ll.SETTINGS.update(variant="cpu", model="eurollm-9b")
+    for key in ("eurollm-9b", "gemma4-12b"):
+        f = ll.models_dir() / ll.MODELS[key][2]
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"gguf")
+    fresh = []
+
+    def download(var, log):
+        fresh.append(var)
+        (d / "verze.txt").write_text("b9600", encoding="utf-8")
+        return d / "llama-server.exe"
+
+    monkeypatch.setattr(ll, "download_server", download)
+    assert ll.server_build() == 8000
+    ll.ensure_installed(log=lambda *_: None)
+    assert fresh == []                                                  # EuroLLM umí i starší llama.cpp
+    ll.SETTINGS["model"] = "gemma4-12b"
+    exe, model = ll.ensure_installed(log=lambda *_: None)
+    assert fresh == [""] and model.name == "gemma-4-12b-it-Q4_K_M.gguf" and ll.server_build() == 9600
+    ll.ensure_installed(log=lambda *_: None)
+    assert fresh == [""]                                                # už aktuální
+    assert all("Apache 2.0" in ll.MODELS[k][4] for k in ("gemma4-12b", "eurollm-9b"))
+    names = [n for n, _s, _d in fe.OllamaEngine.RECOMMENDED]
+    assert "gemma4:12b" in names and any("EuroLLM" in n for n in names)

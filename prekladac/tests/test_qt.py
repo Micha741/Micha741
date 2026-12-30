@@ -2604,6 +2604,7 @@ def test_ollama_download_dialog(qapp, monkeypatch):
     monkeypatch.setattr(free_engines, "ollama_models", lambda url: ["gemma3:4b"])
     monkeypatch.setattr(free_engines, "ollama_pull", lambda url, m, prog, cancel=None: prog("success", None))
     seen = {}
+    euro = "hf.co/mradermacher/EuroLLM-9B-Instruct-2512-GGUF:Q4_K_M"   # předvybraný: 8 GB, i komerčně
 
     def run(dlg):
         texts = [b.text() for b in dlg.findChildren(QtWidgets.QRadioButton)]
@@ -2612,7 +2613,7 @@ def test_ollama_download_dialog(qapp, monkeypatch):
         go.click()
         for _ in range(50):
             qapp.processEvents()
-            if w.cfg["engines"].get("ollama", {}).get("model") == "aya-expanse:8b":
+            if w.cfg["engines"].get("ollama", {}).get("model") == euro:
                 break
             import time
             time.sleep(0.02)
@@ -2621,8 +2622,8 @@ def test_ollama_download_dialog(qapp, monkeypatch):
     monkeypatch.setattr(QtWidgets.QDialog, "exec", lambda dlg: run(dlg))
     w.settings.ollama_download(w.settings.fields["ollama"]["model"])
     assert any("gemma3:4b" in t and "už staženo" in t for t in seen["texts"])
-    assert w.settings.fields["ollama"]["model"].text() == "aya-expanse:8b"
-    assert w.cfg["engines"]["ollama"]["model"] == "aya-expanse:8b"
+    assert w.settings.fields["ollama"]["model"].text() == euro
+    assert w.cfg["engines"]["ollama"]["model"] == euro
 
 
 def test_settings_stable_diffusion_box(qapp, monkeypatch, tmp_path):
