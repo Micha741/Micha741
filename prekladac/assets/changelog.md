@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.384 (30. 12. 2026)**
 - 🧠 Nové modely na psaní knih v počítači, oba s licencí Apache 2.0 (i komerčně):
   - **EuroLLM 9B** – evropský model, čeština mezi hlavními jazyky; celý se vejde do grafické karty s 8 GB. V Ollamě je teď předvybraný (📥 Stáhnout model…), v llama.cpp je v nabídce modelů.
   - **Gemma 4 12B** – nástupce Gemmy 3 12B (llama.cpp i Ollama). llama.cpp se pro něj při spuštění sám aktualizuje; Ollama musí být nová.
