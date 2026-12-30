@@ -73,6 +73,9 @@
 # Historie verzí
 
 **Nová verze**
+- 🧩 **Jednotné stahování modelů pro Ollamu i llama.cpp:** v Nastavení je u obou stejný rozbalovací seznam Model (✓ stažený, ⬇ ke stažení; u Ollamy i modely stažené příkazem, např. hf.co/…) a tlačítko ⬇ Stáhnout. Průběh ukáže výpis jako příkazový řádek přímo pod tlačítky (u obou stejný), který se po stažení zase schová; při chybě zůstane. llama.cpp model po stažení na zkoušku spustí jako dřív. Místo dřívějších tlačítek 📥 Stáhnout model…, 📋 Vybrat stažený… a ⬇ Stáhnout llama.cpp a model.
+
+**1.0.384 (30. 12. 2026)**
 - 🧠 Nové modely na psaní knih v počítači, oba s licencí Apache 2.0 (i komerčně):
   - **EuroLLM 9B** – evropský model, čeština mezi hlavními jazyky; celý se vejde do grafické karty s 8 GB. V Ollamě je teď předvybraný (📥 Stáhnout model…), v llama.cpp je v nabídce modelů.
   - **Gemma 4 12B** – nástupce Gemmy 3 12B (llama.cpp i Ollama). llama.cpp se pro něj při spuštění sám aktualizuje; Ollama musí být nová.

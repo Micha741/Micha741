@@ -49,7 +49,7 @@ SERVICES = {
     "gemini": ("Google Gemini", [("api_key", "API klíč", True, "", None),
                                  ("model", "Model", False, GeminiEngine.DEFAULT_MODEL, None)]),
     "ollama": ("Ollama (AI v počítači)", [("url", "Adresa", False, "http://localhost:11434", None),
-                                          ("model", "Model", False, OllamaEngine.DEFAULT_MODEL, None),
+                                          ("model", "Model", False, OllamaEngine.DEFAULT_MODEL, "local_models"),
                                           ("batch", "Velikost dávky překladu", False, "auto",
                                            list(OllamaEngine.BATCHES.items())),
                                           ("threads", "Procesor pro Ollamu", False, "auto",
@@ -59,7 +59,7 @@ SERVICES = {
                                             ("off", "Ne – Ollamu spouštím sám (ikona u hodin)")]),
                                           ("exe", "Cesta k ollama.exe (prázdné = najít samo)", False, "", None)]),
     "llamacpp": ("llama.cpp (AI v počítači – program stáhne a spustí sám)", [
-        ("model", "Model", False, "gemma3-12b", "llama_models"),
+        ("model", "Model", False, "gemma3-12b", "local_models"),
         ("variant", "Sestavení", False, "auto", [("auto", "Automaticky (NVIDIA → CUDA, jinak Vulkan)"),
                                                   ("cuda", "Grafická karta NVIDIA (CUDA) – nejrychlejší"),
                                                   ("vulkan", "Grafická karta AMD / Intel / NVIDIA (Vulkan)"),
@@ -139,10 +139,11 @@ SERVICE_HELP = {
                    "Text-to-Speech API.", "https://console.cloud.google.com/apis/library/texttospeech.googleapis.com"),
     "gemini": ("Bezplatná úroveň s limity. Klíč: aistudio.google.com → Get API key.",
                "https://aistudio.google.com/apikey"),
-    "ollama": ("Offline, zdarma. Nainstalujte Ollama a stáhněte model: ollama pull gemma3:12b", "https://ollama.com"),
+    "ollama": ("Offline, zdarma. Nainstalujte Ollamu, pak v seznamu Model vyberte model (✓ stažený, ⬇ ke stažení) "
+               "a klikněte ⬇ Stáhnout.", "https://ollama.com"),
     "llamacpp": ("Offline, zdarma, bez instalace Ollamy: program si stáhne llama.cpp (pro grafiku NVIDIA verzi CUDA) "
-                 "a vybraný model z Hugging Face, spouští ho skrytě podle potřeby a po zavření ukončí. Tlačítko "
-                 "⬇ Stáhnout llama.cpp a model připraví vše předem (model 2,5–7,3 GB).",
+                 "a vybraný model z Hugging Face, spouští ho skrytě podle potřeby a po zavření ukončí. Model "
+                 "vyberte v seznamu (✓ stažený, ⬇ ke stažení) a klikněte ⬇ Stáhnout (model 2,5–7,3 GB).",
                  "https://github.com/ggml-org/llama.cpp"),
     "libre": ("Pro pokročilé: vlastní překladový server (v tomto počítači, na jiném počítači nebo NAS v síti). Pro "
               "jeden počítač je jednodušší „Offline v počítači“ – stejné modely bez serveru. Máte-li Python, tlačítko "

@@ -1293,7 +1293,7 @@ class OllamaEngine(_LLMEngine):
         m = re.search(r"(\d+(?:\.\d+)?)b\b", model.lower())
         return 2000 if m and float(m.group(1)) >= 10 else 4000
 
-    # doporučené modely (název, velikost ke stažení, popis) – Nastavení → Ollama → 📥 Stáhnout model…
+    # doporučené modely (název, velikost ke stažení, popis) – Nastavení → Ollama → seznam Model (local_models)
     RECOMMENDED = [
         ("gemma3:4b", "3,3 GB", "Malý a rychlý – celý se vejde i do grafické karty se 6 GB. Čeština dobrá, "
                                 "u knih ale děj drží slaběji."),
