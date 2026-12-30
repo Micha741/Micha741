@@ -170,7 +170,8 @@ NEJDŘÍV: zvládne to váš počítač?
    instalace), napište cestu k ollama.exe do pole „Cesta k ollama.exe“.
 2. V příkazovém řádku (Win+R → cmd) stáhněte model:
       ollama pull gemma3:12b        (nebo:  ollama pull aya-expanse:8b  /  ollama pull gemma3:4b)
-   Jednodušší: tady v Nastavení → Ollama → 📥 Stáhnout model… – stáhne doporučený model bez příkazového řádku.
+   Jednodušší: tady v Nastavení → Ollama vyberte model v seznamu Model (✓ stažený, ⬇ ke stažení) a klikněte
+   ⬇ Stáhnout – průběh ukáže okno jako příkazový řádek a po stažení se samo zavře.
 3. Kontrola: příkaz  ollama list  vypíše stažené modely. V prohlížeči adresa
    http://localhost:11434 musí ukázat „Ollama is running“.
 4. Tady nechte v poli „Adresa“ http://localhost:11434, do pole „Model“ napište přesný název
@@ -200,7 +201,8 @@ Co to je: program, který spouští jazykové modely (Gemma, Qwen, Aya…) pří
    • Gemma 3 4B (2,5 GB) – pro slabší počítač nebo kartu se 4–6 GB.
 2. Sestavení nechte Automaticky – s kartou NVIDIA se stáhne verze CUDA (nejrychlejší), jinak Vulkan
    (AMD, Intel). „Jen procesor“ funguje všude, ale je pomalé.
-3. Klikněte ⬇ Stáhnout llama.cpp a model. Stáhne se program (CUDA asi 600 MB) a model do složky
+3. Vyberte model v seznamu Model (✓ stažený, ⬇ ke stažení) a klikněte ⬇ Stáhnout – stejně jako u Ollamy.
+   Okno jako příkazový řádek ukáže průběh a po stažení se samo zavře. Stáhne se program (CUDA asi 600 MB) a model do složky
    %APPDATA%\\Prekladac\\llama.cpp. Přerušené stahování příště naváže. Model se dá stáhnout i později –
    program ho stáhne sám při prvním použití.
 4. Vyberte llama.cpp jako službu: v překladu, v Napsat knihu, u redaktora nebo v přepisu kapitol.

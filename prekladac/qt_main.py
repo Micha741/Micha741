@@ -1356,9 +1356,9 @@ class BookPage(QtWidgets.QWidget):
         self.flash_info()
 
     MODEL_SUGGESTIONS = {"gemini": [GeminiEngine.DEFAULT_MODEL],
-                         "ollama": [OllamaEngine.DEFAULT_MODEL, "aya-expanse:8b", "gemma3:4b"],
+                         "ollama": [OllamaEngine.DEFAULT_MODEL] + [n for n, _s, _d in OllamaEngine.RECOMMENDED],
                          "openai": ["deepseek-chat", "gpt-4o-mini", "mistral-large-latest"],
-                         "llamacpp": ["gemma3-12b", "qwen3-8b", "aya-8b", "gemma3-4b"]}
+                         "llamacpp": list(__import__("llama_local").MODELS)}
     MODEL_NAMES = {"claude": "Claude", "gemini": "Gemini", "ollama": "Ollama", "openai": "služby",
                    "llamacpp": "llama.cpp"}
 
@@ -1415,7 +1415,7 @@ class BookPage(QtWidgets.QWidget):
             return
         self.win.cfg["engines"].setdefault(svc, {})["model"] = new
         field = getattr(getattr(self.win, "settings", None), "fields", {}).get(svc, {}).get("model")
-        if isinstance(field, QtWidgets.QLineEdit):  # Nastavení ukazuje totéž (a při uložení to nepřepíše)
+        if hasattr(field, "setText"):  # Nastavení ukazuje totéž (a při uložení to nepřepíše)
             field.setText(new)
         self.win.save_cfg()
         self.on_service()
@@ -2257,14 +2257,11 @@ class SettingsPage(QtWidgets.QWidget):
                     for t, mid in MODELS.items():
                         w.addItem(t, mid)
                     w.setCurrentIndex(max(0, w.findData(val or DEFAULT_MODEL)))
-                elif choices == "llama_models":
-                    import llama_local
+                elif choices == "local_models":  # Ollama i llama.cpp: stejný výběr a stahování (qt_models)
+                    from qt_models import ModelPicker
 
-                    w = QtWidgets.QComboBox()
-                    for mid, (t, _r, _f, _g, tip) in llama_local.MODELS.items():
-                        w.addItem(t, mid)
-                        w.setItemData(w.count() - 1, tip, Qt.ToolTipRole)
-                    w.setCurrentIndex(max(0, w.findData(val or llama_local.DEFAULT_MODEL)))
+                    w = ModelPicker(name, lambda: self.win.cfg, val)
+                    w.changed.connect(lambda m, n=name: self.local_model_changed(n, m))
                 elif isinstance(choices, (list, tuple)):  # nabídka (hodnota, text)
                     w = QtWidgets.QComboBox()
                     for v, t in choices:
@@ -2318,12 +2315,6 @@ class SettingsPage(QtWidgets.QWidget):
                 mb.setToolTip("Seznam modelů zdarma na OpenRouteru (končí „:free“) – vybraný se nastaví jako Model.")
                 mb.clicked.connect(lambda _c=False, b=mb: self.openrouter_pick_model(b))
                 btns.addWidget(mb)
-            if name == "llamacpp":  # stáhne llama-server a model předem (jinak při prvním použití)
-                self.b_llama = QtWidgets.QPushButton("⬇ Stáhnout llama.cpp a model")
-                self.b_llama.setToolTip("Stáhne llama-server z GitHubu (pro NVIDIA verzi CUDA) a vybraný model "
-                                        "z Hugging Face, pak ho na zkoušku spustí. Přerušené stahování příště naváže.")
-                self.b_llama.clicked.connect(self.install_llama)
-                btns.addWidget(self.b_llama)
             if name == "libre":  # Python v počítači → LibreTranslate do složky programu, spustit
                 self.b_libre = QtWidgets.QPushButton("⬇ Nainstalovat a spustit")
                 self.b_libre.setToolTip("Najde Python v počítači, nainstaluje LibreTranslate do složky programu "
@@ -2340,12 +2331,6 @@ class SettingsPage(QtWidgets.QWidget):
             btns.addWidget(tb)
             btns.addStretch(1)
             g.addLayout(btns, r, 0, 1, 2)
-            if name == "llamacpp":
-                self.llama_log = LogView()
-                self.llama_log.setMaximumHeight(130)
-                self.llama_log.hide()
-                self.llama_log.appended.connect(lambda _t: self.llama_log.show())
-                g.addWidget(self.llama_log, r + 1, 0, 1, 2)
             if name == "libre":
                 self.libre_log = LogView()
                 self.libre_log.setMaximumHeight(130)
@@ -2380,20 +2365,6 @@ class SettingsPage(QtWidgets.QWidget):
             b.clicked.connect(lambda _c=False, btn=b: self.gemini_pick_model(btn))
             row = QtWidgets.QHBoxLayout()
             row.addWidget(b)
-            row.addStretch(1)
-            g.addLayout(row, r, 1)
-            r += 1
-        if (name, key) == ("ollama", "model"):
-            b = QtWidgets.QPushButton("📥 Stáhnout model…")
-            b.setToolTip("Doporučené modely (např. aya-expanse:8b) – stáhne je přímo do Ollamy, bez příkazového řádku")
-            b.clicked.connect(lambda _c=False, e=w: self.ollama_download(e))
-            b2 = QtWidgets.QPushButton("📋 Vybrat stažený…")
-            b2.setToolTip("Modely, které už máte v Ollamě stažené (jako „ollama list“) – i ty stažené příkazem, "
-                          "např. hf.co/…")
-            b2.clicked.connect(lambda _c=False, e=w, btn=b2: self.ollama_pick_installed(e, btn))
-            row = QtWidgets.QHBoxLayout()
-            row.addWidget(b)
-            row.addWidget(b2)
             row.addStretch(1)
             g.addLayout(row, r, 1)
             r += 1
@@ -2554,112 +2525,17 @@ class SettingsPage(QtWidgets.QWidget):
                                           "→ Settings → Privacy (📘 Návod).")
         return act.data()
 
-    def ollama_pick_installed(self, model_edit: QtWidgets.QLineEdit, btn=None, models: list | None = None):
-        """📋 Vybrat stažený…: nabídka modelů stažených v Ollamě; vybraný se nastaví a uloží."""
-        from free_engines import ollama_models
-
-        if models is None:
-            url = (self.fields["ollama"]["url"].text().strip() or "http://localhost:11434")
-            try:
-                models = ollama_models(url)
-            except Exception as e:  # noqa: BLE001
-                QtWidgets.QMessageBox.warning(self, "Ollama", f"{e}\n\nJe Ollama spuštěná?")
-                return None
-        if not models:
-            QtWidgets.QMessageBox.information(self, "Ollama", "V Ollamě zatím není stažený žádný model – použijte "
-                                                              "📥 Stáhnout model…")
-            return None
-        menu = QtWidgets.QMenu(self)
-        for m in models:
-            menu.addAction(m)
-        anchor = btn or model_edit
-        act = self._exec_menu(menu, anchor.mapToGlobal(anchor.rect().bottomLeft()))
-        if act is None:
-            return None
-        model_edit.setText(act.text())
-        self.win.cfg["engines"].setdefault("ollama", {})["model"] = act.text()
-        self.win.save_cfg()
-        if hasattr(self.win.book, "_ollama_installed"):
-            self.win.book._ollama_installed = None  # nabídka u knihy se načte znovu
-        return act.text()
-
-    def ollama_download(self, model_edit: QtWidgets.QLineEdit):
-        """Výběr doporučeného modelu a jeho stažení do Ollamy (s průběhem); po stažení se nastaví jako model."""
-        from free_engines import ollama_models, ollama_pull
-
-        url = (self.fields["ollama"]["url"].text().strip() or "http://localhost:11434")
-        try:
-            have = set(ollama_models(url))
-        except Exception as e:  # noqa: BLE001
-            QtWidgets.QMessageBox.warning(self, "Ollama", f"{e}\n\nNejdřív nainstalujte a spusťte Ollamu "
-                                                          "(📘 Návod).")
+    def local_model_changed(self, svc: str, model: str):
+        """Model Ollamy / llama.cpp vybraný v seznamu (nebo právě stažený) se hned uloží a ukáže i u knihy."""
+        if not model:
             return
-        dlg = QtWidgets.QDialog(self)
-        dlg.setWindowTitle("Stáhnout model do Ollamy")
-        lay = QtWidgets.QVBoxLayout(dlg)
-        lay.addWidget(label("Vyberte model. Program ho stáhne do Ollamy a nastaví jako model pro překlad i psaní "
-                            "knihy. Stahování trvá podle rychlosti internetu i desítky minut."))
-        group = QtWidgets.QButtonGroup(dlg)
-        for i, (name, size, note) in enumerate(OllamaEngine.RECOMMENDED):
-            inst = name in have or f"{name}:latest" in have
-            rb = QtWidgets.QRadioButton(f"{name}  ({size}){' – ✓ už staženo' if inst else ''}")
-            rb.setProperty("model", name)
-            group.addButton(rb, i)
-            lay.addWidget(rb)
-            lay.addWidget(label(note, "Hint"))
-            if name.startswith("hf.co/mradermacher/EuroLLM"):  # 8 GB karta, čeština, i komerčně
-                rb.setChecked(True)
-        status = label("", "Hint")
-        bar = QtWidgets.QProgressBar()
-        bar.setRange(0, 1000)
-        bar.hide()
-        lay.addWidget(status)
-        lay.addWidget(bar)
-        bb = QtWidgets.QDialogButtonBox()
-        b_go = bb.addButton("📥 Stáhnout a použít", QtWidgets.QDialogButtonBox.AcceptRole)
-        b_close = bb.addButton("Zavřít", QtWidgets.QDialogButtonBox.RejectRole)
-        lay.addWidget(bb)
-        cancel = threading.Event()
-        b_close.clicked.connect(lambda: (cancel.set(), dlg.reject()))
-        dlg.rejected.connect(cancel.set)
-
-        def go():
-            rb = group.checkedButton()
-            if rb is None:
-                return
-            model = rb.property("model")
-            b_go.setEnabled(False)
-            bar.show()
-            status.setText(f"Stahuji {model}…")
-
-            def prog(st, f):
-                def show():
-                    if f is None:
-                        bar.setRange(0, 0)
-                    else:
-                        bar.setRange(0, 1000)
-                        bar.setValue(int(f * 1000))
-                    status.setText(f"{model}: {st}" + (f" – {int(f * 100)} %" if f is not None else ""))
-                bridge().later(show)
-
-            def done(_res, err):
-                b_go.setEnabled(True)
-                bar.setRange(0, 1000)
-                if err is not None:
-                    if not cancel.is_set():
-                        status.setText(f"✗ {err}")
-                    return
-                bar.setValue(1000)
-                model_edit.setText(model)
-                self.win.cfg["engines"].setdefault("ollama", {})["model"] = model
-                self.win.save_cfg()
-                status.setText(f"✓ {model} je stažený a nastavený. Zkontrolujte ho tlačítkem ✔ Otestovat.")
-
-            run_bg(lambda: ollama_pull(url, model, prog, cancel), done, owner=dlg)
-
-        b_go.clicked.connect(go)
-        dlg.resize(560, dlg.sizeHint().height())
-        dlg.exec()
+        self.win.cfg["engines"].setdefault(svc, {})["model"] = model
+        self.win.save_cfg()
+        book = getattr(self.win, "book", None)
+        if book is not None:
+            book._ollama_installed = None  # nabídka u knihy se načte znovu
+            if book.service.currentData() == svc:
+                book.on_service()
 
     def collect(self):
         import inputs
@@ -2759,39 +2635,6 @@ class SettingsPage(QtWidgets.QWidget):
         else:
             self.libre_log.log("Jazyky uloženy: " + ll.langs() + " – stáhnou se při dalším spuštění serveru "
                                "(⬇ Nainstalovat a spustit, nebo samy při překladu).")
-
-    def install_llama(self):
-        """⬇ Stáhnout llama.cpp a model: llama-server + vybraný model GGUF, pak zkušební spuštění."""
-        import llama_local
-
-        self.collect()
-        sect = self.win.cfg["engines"].setdefault("llamacpp", {})
-        llama_local.configure(sect)
-        model = llama_local.model_file()
-        if not model.is_file() and not sect.get("gguf"):
-            size = llama_local.MODELS.get(sect.get("model") or llama_local.DEFAULT_MODEL,
-                                          llama_local.MODELS[llama_local.DEFAULT_MODEL])[3]
-            if QtWidgets.QMessageBox.question(
-                    self, "llama.cpp", f"Stáhnout model {model.name} ({size:.1f} GB) a llama.cpp "
-                    f"({llama_local.variant()})?\n\nUloží se do {llama_local.base_dir()}. Stahování může trvat "
-                    "desítky minut; přerušené příště naváže.") != QtWidgets.QMessageBox.Yes:
-                return
-        self.b_llama.setEnabled(False)
-        self.llama_cancel = threading.Event()
-        log = self.llama_log.log
-
-        def job():
-            llama_local.ensure_running(log, self.llama_cancel)
-            return llama_local.status()
-
-        def done(res, err):
-            self.b_llama.setEnabled(True)
-            if err:
-                log(f"✗ {err}")
-                return
-            log(f"✓ {res} – llama.cpp běží. Zvolte ho jako službu (překlad, Napsat knihu, redaktor).")
-
-        run_bg(job, done, owner=self)
 
     def install_libre(self):
         """⬇ Nainstalovat a spustit: Python v počítači → LibreTranslate (jen když ještě není) → spustit server."""

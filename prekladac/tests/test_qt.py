@@ -2595,37 +2595,6 @@ def test_close_while_working_asks_and_stops_everything(qapp, monkeypatch):
     assert w.close() and w.book.cancel.is_set() and w.translate.cancel.is_set() and unloaded
 
 
-def test_ollama_download_dialog(qapp, monkeypatch):
-    """Nastavení → Ollama → 📥 Stáhnout model…: stáhne vybraný model a nastaví ho."""
-    import free_engines
-    import qt_main
-
-    w = qt_main.MainWindow()
-    monkeypatch.setattr(free_engines, "ollama_models", lambda url: ["gemma3:4b"])
-    monkeypatch.setattr(free_engines, "ollama_pull", lambda url, m, prog, cancel=None: prog("success", None))
-    seen = {}
-    euro = "hf.co/mradermacher/EuroLLM-9B-Instruct-2512-GGUF:Q4_K_M"   # předvybraný: 8 GB, i komerčně
-
-    def run(dlg):
-        texts = [b.text() for b in dlg.findChildren(QtWidgets.QRadioButton)]
-        seen["texts"] = texts
-        go = next(b for b in dlg.findChildren(QtWidgets.QPushButton) if "Stáhnout a použít" in b.text())
-        go.click()
-        for _ in range(50):
-            qapp.processEvents()
-            if w.cfg["engines"].get("ollama", {}).get("model") == euro:
-                break
-            import time
-            time.sleep(0.02)
-        dlg.reject()
-
-    monkeypatch.setattr(QtWidgets.QDialog, "exec", lambda dlg: run(dlg))
-    w.settings.ollama_download(w.settings.fields["ollama"]["model"])
-    assert any("gemma3:4b" in t and "už staženo" in t for t in seen["texts"])
-    assert w.settings.fields["ollama"]["model"].text() == euro
-    assert w.cfg["engines"]["ollama"]["model"] == euro
-
-
 def test_settings_stable_diffusion_box(qapp, monkeypatch, tmp_path):
     """Nastavení → Součásti → Stable Diffusion: stav, vlastní model, zkouška kreslení s výpisem grafické karty."""
     import image_ai
@@ -2681,33 +2650,6 @@ def test_settings_stable_diffusion_box(qapp, monkeypatch, tmp_path):
     box._test_dialog.reject()
     box.set_model("")
     assert "sd_model" not in w.cfg
-
-
-def test_pick_installed_ollama_model(qapp, monkeypatch):
-    """Nastavení → Ollama → 📋 Vybrat stažený…: model stažený příkazem (hf.co/…) jde vybrat a uloží se;
-    u Psaní knihy je v nabídce modelů."""
-    import free_engines
-    import qt_main
-
-    w = qt_main.MainWindow()
-    q3 = "hf.co/unsloth/gemma-3-12b-it-GGUF:Q3_K_M"
-    monkeypatch.setattr(free_engines, "ollama_models", lambda url: ["aya-expanse:8b", q3])
-    monkeypatch.setattr(qt_main.SettingsPage, "_exec_menu",
-                        staticmethod(lambda menu, pos: next(x for x in menu.actions() if x.text() == q3)))
-    edit = w.settings.fields["ollama"]["model"]
-    assert w.settings.ollama_pick_installed(edit) == q3
-    assert edit.text() == q3 and w.cfg["engines"]["ollama"]["model"] == q3
-
-    w.book._ollama_installed = None
-    w.book.show_model_row("ollama", q3)
-    import time
-    for _ in range(100):
-        qapp.processEvents()
-        items = [w.book.omodel.itemText(i) for i in range(w.book.omodel.count())]
-        if "aya-expanse:8b" in items and w.book._ollama_installed:
-            break
-        time.sleep(0.02)
-    assert q3 in items and "aya-expanse:8b" in items and w.book.omodel.currentText() == q3
 
 
 def test_work_panel_gpu_indicator(qapp, monkeypatch):
@@ -4855,3 +4797,94 @@ def test_repeated_paragraph_found_and_deleted_in_editor(qapp, tmp_path):
     dlg.close()
     ed.dirty = False
     ed.close()
+
+
+def _wait(qapp, cond, n=200):
+    import time
+    for _ in range(n):
+        qapp.processEvents()
+        if cond():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def test_local_models_same_picker_for_ollama_and_llamacpp(qapp, monkeypatch):
+    """Ollama i llama.cpp: stejný rozbalovací seznam (✓ stažené, ⬇ ke stažení) a ⬇ Stáhnout; Ollama ukáže
+    i modely stažené příkazem (hf.co/…) a seznam kvůli tomu Ollamu nespouští."""
+    import free_engines
+    import llama_local
+    import qt_main
+    from qt_models import ModelPicker
+
+    q3 = "hf.co/unsloth/gemma-3-12b-it-GGUF:Q3_K_M"
+    monkeypatch.setattr(free_engines, "ollama_models", lambda url: ["gemma3:4b", q3])
+    w = qt_main.MainWindow()
+    po, pl = w.settings.fields["ollama"]["model"], w.settings.fields["llamacpp"]["model"]
+    assert isinstance(po, ModelPicker) and isinstance(pl, ModelPicker)
+    po.refresh()
+    assert _wait(qapp, lambda: po.combo.findData(q3) >= 0)
+    texts = [po.combo.itemText(i) for i in range(po.combo.count())]
+    assert "✓ gemma3:4b" in texts and any(t.startswith("⬇ gemma4:12b") for t in texts)
+    po.combo.setCurrentIndex(po.combo.findData(q3))
+    po.combo.activated.emit(po.combo.currentIndex())
+    assert w.cfg["engines"]["ollama"]["model"] == q3 and po.b_dl.text() == "✓ Staženo"
+    po.combo.setEditText("muj-model:7b")                                 # vlastní název jde napsat
+    po.combo.lineEdit().editingFinished.emit()
+    assert w.cfg["engines"]["ollama"]["model"] == "muj-model:7b"
+    w.settings.collect()
+    assert w.cfg["engines"]["ollama"]["model"] == "muj-model:7b"
+    # llama.cpp: stažený soubor = ✓
+    f = llama_local.models_dir() / llama_local.MODELS["qwen3-8b"][2]
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_bytes(b"x")
+    pl.refresh()
+    i = pl.combo.findData("qwen3-8b")
+    assert pl.combo.itemText(i).startswith("✓") and pl.combo.itemText(pl.combo.findData("eurollm-9b")).startswith("⬇")
+    pl.combo.setCurrentIndex(i)
+    pl.combo.activated.emit(i)
+    assert w.cfg["engines"]["llamacpp"]["model"] == "qwen3-8b" and not pl.b_dl.isEnabled()
+    # Psaní knihy: stejný model
+    b = w.book
+    b.service.setCurrentIndex(b.service.findData("llamacpp"))
+    assert b.omodel.currentText() == "qwen3-8b"
+
+
+def test_download_console_closes_after_success(qapp, monkeypatch):
+    """⬇ Stáhnout: okno jako příkazová řádka s průběhem; po stažení se samo zavře a model je ✓ a nastavený.
+    Při chybě zůstane otevřené s chybou."""
+    import free_engines
+    import qt_main
+    import qt_models
+
+    monkeypatch.setattr(qt_models, "CLOSE_AFTER_MS", 10)
+    monkeypatch.setattr(free_engines, "ollama_models", lambda url: [])
+    pulled = []
+
+    def pull(url, m, prog, cancel=None):
+        pulled.append(m)
+        for st, f in (("pulling manifest", None), ("pulling abc", 0.5), ("pulling abc", 1.0), ("success", None)):
+            prog(st, f)
+
+    monkeypatch.setattr(free_engines, "ollama_pull", pull)
+    w = qt_main.MainWindow()
+    po = w.settings.fields["ollama"]["model"]
+    po.refresh()
+    po.set_value("gemma4:12b")
+    dlg = po.download()
+    assert _wait(qapp, lambda: not dlg.isVisible())
+    out = dlg.out.toPlainText()
+    assert "> ollama pull gemma4:12b" in out and out.count("pulling abc") == 1 and "✓ gemma4:12b" in out
+    assert pulled == ["gemma4:12b"] and dlg.ok and w.cfg["engines"]["ollama"]["model"] == "gemma4:12b"
+    assert po.b_dl.text() == "✓ Staženo"
+
+    def broken(url, m, prog, cancel=None):
+        raise free_engines.EngineError("Ollama: model nenalezen")
+
+    monkeypatch.setattr(free_engines, "ollama_pull", broken)
+    po.set_value("gemma3:4b")
+    dlg = po.download()
+    assert _wait(qapp, lambda: "✗" in dlg.out.toPlainText())
+    assert dlg.isVisible() and dlg.b_stop.text() == "Zavřít" and not dlg.ok
+    dlg.b_stop.click()
+    assert not dlg.isVisible()
