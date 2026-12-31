@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🇨🇿 Psaní knihy: menší modely (např. Gemma 4 v Ollamě) občas sklouzly do slovenštiny („Koleso sa traslo po … ceste“). Zadání teď výslovně říká psát česky, ne slovensky, a program slovensky napsanou kapitolu (slova jako sa, ako, ktorý, keď, koncovky -ej, písmena ä ô ľ) pozná a napíše ji znovu česky.
 
 **1.0.386 (30. 12. 2026)**
 - 🧩 **Jednotné stahování modelů pro Ollamu i llama.cpp:** v Nastavení je u obou stejný rozbalovací seznam Model (✓ stažený, ⬇ ke stažení; u Ollamy i modely stažené příkazem, např. hf.co/…) a tlačítko ⬇ Stáhnout. Průběh ukáže výpis jako příkazový řádek přímo pod tlačítky (u obou stejný), který se po stažení zase schová; při chybě zůstane. llama.cpp model po stažení na zkoušku spustí jako dřív. Místo dřívějších tlačítek 📥 Stáhnout model…, 📋 Vybrat stažený… a ⬇ Stáhnout llama.cpp a model.
