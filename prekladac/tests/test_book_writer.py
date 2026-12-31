@@ -762,3 +762,33 @@ def test_local_models_write_with_gentle_sampling(tmp_path, monkeypatch):
     eng._complete_once("sys", [{"text": "Přelož."}], {"type": "object"}, 500)
     assert bodies[-1]["options"]["temperature"] == 0.2 and "min_p" not in bodies[-1]["options"]
     assert bw.EngineBackend(fe.GeminiEngine("čeština", "k"))._temperature() == 0.8
+
+
+def test_slovak_chapter_rewritten_in_czech(monkeypatch, tmp_path):
+    """Menší model občas sklouzne do slovenštiny: zadání výslovně říká česky, ne slovensky; slovenskou kapitolu
+    program napíše znovu česky."""
+    sk = "Mária išla do lesa. Bola veľmi unavená, pretože celú noc nespala. Keď prišla domov, nikto tam nebol. "
+    cz = "Marie šla do lesa. Byla velmi unavená, protože celou noc nespala. Když přišla domů, nikdo tam nebyl. "
+    calls = []
+
+    def fake(system, content, schema, max_tokens=32000):
+        calls.append((system, content[0]["text"], schema))
+        if schema is bw.OUTLINE_SCHEMA:
+            return OUTLINE
+        n = sum(1 for c in calls if c[2] is bw.CHAPTER_SCHEMA)
+        return {"text": (sk if n == 1 else cz) * 60, "summary": "S."}
+
+    msgs = []
+    w = make_writer(monkeypatch, fake)
+    w.log = msgs.append
+    monkeypatch.setattr(bw, "add_repeat_suggestions", lambda p: 0)
+    proj = {"description": "x", "words": 1000, "outline": w.make_outline("Popis.", 2, 1000), "chapters": []}
+    assert "ne slovensky" in str(calls[0][0]) and "never in Slovak" in str(calls[0][0])
+    w.write(proj, tmp_path / "k.kniha.json", progress=lambda f: None)
+    chapter_calls = [c for c in calls if c[2] is bw.CHAPTER_SCHEMA]
+    assert "ne slovensky" in str(chapter_calls[0][0])
+    assert "NE SLOVENSKY" in chapter_calls[1][1] and any("slovensky" in m and "znovu česky" in m for m in msgs)
+    assert all(bw.slovak_share(c["text"]) == 0 for c in proj["chapters"])
+    assert bw.slovak_share(cz) == 0 and bw.slovak_share(sk) > bw.SLOVAK_MAX
+    assert bw.slovak_share("Koleso sa traslo po šotvoštenej ceste.") > bw.SLOVAK_MAX     # z knihy od Gemmy 4
+    assert "po slovensky" in bw.language_rule("slovenčina") and "ne slovensky" not in bw.language_rule("angličtina")

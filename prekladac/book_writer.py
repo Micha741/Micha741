@@ -48,6 +48,7 @@ CHAPTER_SCHEMA = {
 PROJECT_SUFFIX = ".kniha.json"
 TOKENS_PER_WORD = 2.6  # orientačně pro češtinu
 CHAPTER_TRIES = 3  # pokusy na kapitolu, když model vrátí useknutou / neplatnou odpověď
+SLOVAK_MAX = 0.03  # víc než 3 % jen slovenských slov = model sklouzl do slovenštiny
 PART_WORDS = 1000  # Ollama (menší modely v počítači): delší kapitola se píše po částech asi tak dlouhých
 PART_SCHEMA = {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"],
                "additionalProperties": False}
@@ -59,6 +60,37 @@ TAIL_WORDS = 1200  # kolik slov konce předchozí kapitoly dostane model pro ply
 FACTS_SCHEMA = {"type": "object", "properties": {"facts": {"type": "string"}}, "required": ["facts"],
                 "additionalProperties": False}
 FACTS_CHARS = 3000  # seznam postav a faktů (Ollama) – nejvýš tolik znaků, ať nezabírá kontext
+
+
+# Čeština a slovenština si jsou blízké – menší model (Gemma, Qwen) občas sklouzne do slovenštiny. Slova a písmena,
+# která jsou jen slovenská (v české knize je model nenapíše):
+SLOVAK_WORDS = frozenset("ako alebo ktorý ktorá ktoré ktorí ktorého ktorú som sme ste nie veľmi keď pretože môže môj "
+                         "moja ešte teraz tiež hovoril hovorila povedal povedala sa".split())  # „sa“ = české „se“
+SLOVAK_LETTERS = set("äôľĺŕ")
+
+
+def slovak_share(text: str) -> float:
+    """Podíl slov, která jsou jen slovenská (0–1)."""
+    words = re.findall(r"\w+", text.lower())
+    if not words:
+        return 0.0
+    # + slovenská koncovka -ej („po rozbitej ceste“ – česky „po rozbité cestě“)
+    return sum(1 for w in words if w in SLOVAK_WORDS or SLOVAK_LETTERS & set(w)
+               or (len(w) >= 5 and w.endswith("ej"))) / len(words)
+
+
+def is_czech(language: str) -> bool:
+    return language.strip().lower().startswith(("češ", "ces", "čes", "czech", "cs"))
+
+
+def language_rule(language: str) -> str:
+    """Věta do zadání: psát jen v cílovém jazyce (u češtiny výslovně ne slovensky)."""
+    if is_czech(language):
+        return (" Piš výhradně česky (spisovná čeština) – nikdy ne slovensky ani jiným jazykem; "
+                "Write only in Czech, never in Slovak.")
+    if language.strip().lower().startswith(("slov", "sk")) and "slovin" not in language.lower():
+        return " Píš výhradne po slovensky – nie po česky."
+    return f" Piš výhradně v jazyce {language}, nepřecházej do jiného jazyka."
 
 
 def clean_model_text(text: str) -> str:
@@ -308,7 +340,7 @@ class BookWriter:
             "hlavní postavy (jméno a krátký popis: věk, povaha, role v příběhu) a přesně "
             f"{chapters} kapitol. U každé kapitoly uveď název a 2–4 věty, co se v ní stane. "
             "Děj musí mít jasný vývoj, napětí a uspokojivé zakončení; kapitoly na sebe logicky navazují. "
-            "Vše piš v zadaném jazyce."
+            "Vše piš v zadaném jazyce." + language_rule(self.language)
         )
         user = f"ZADÁNÍ KNIHY:\n{description.strip()}\n\nPočet kapitol: {chapters}\nDélka kapitoly: asi {words} slov"
         if style.strip():
@@ -331,7 +363,7 @@ class BookWriter:
             "v pozdějších kapitolách. Neopakuj stále stejné obraty. "
             "Text kapitoly piš jako souvislou prózu v odstavcích oddělených prázdným řádkem, bez nadpisu "
             "kapitoly, bez Markdownu a bez komentářů pro autora. Kromě textu vrať i " + self._summary_rule()
-            + " – slouží k navázání dalších kapitol."
+            + " – slouží k navázání dalších kapitol." + language_rule(self.language)
         )
         if project.get("style"):
             text += f"\n\nŽánr a styl: {project['style']}"
@@ -643,6 +675,14 @@ class BookWriter:
                 text = clean_model_text(res["text"])
                 if not text:
                     raise ModelError("model vrátil prázdný text")
+                if is_czech(self.language) and slovak_share(text) > SLOVAK_MAX and attempt < CHAPTER_TRIES:
+                    self.log(f"  ⚠ model psal kapitolu {idx + 1} slovensky – píšu ji znovu česky "
+                             f"(pokus {attempt + 1} z {CHAPTER_TRIES})…")
+                    if "NE SLOVENSKY" not in prompt:
+                        prompt += ("\n\nPOZOR: předchozí verze byla napsaná slovensky. Piš ČESKY, NE SLOVENSKY – "
+                                   "česká slova a pravopis (který, jako, nebo, jsem, není, velmi, když, protože).")
+                    restart()
+                    continue
                 return {"text": text, "summary": (res.get("summary") or "").strip()}
             except ModelError as e:
                 rescued = to_sentence_end(clean_model_text(getattr(e, "partial", "")))
@@ -667,7 +707,7 @@ class BookWriter:
         old = (project.get("facts") or "").strip()
         try:
             res = self.backend.complete(
-                f"Jsi pečlivý redaktor knihy. Piš v jazyce: {self.language}.",
+                f"Jsi pečlivý redaktor knihy. Piš v jazyce: {self.language}." + language_rule(self.language),
                 "Veď stručný seznam postav a faktů knihy, aby se v dalších kapitolách nic nepopletlo. Uprav "
                 "dosavadní seznam podle nové kapitoly: postavy (jméno, kdo to je, vztahy, kde je a v jakém stavu, "
                 "co ví), důležité předměty, místa, sliby a nevyřešené dějové linky. Jen fakta, krátké řádky "
@@ -693,7 +733,7 @@ class BookWriter:
             engine.on_partial = None
         try:
             res = self.backend.complete(
-                f"Jsi redaktor. Piš v jazyce: {self.language}.",
+                f"Jsi redaktor. Piš v jazyce: {self.language}." + language_rule(self.language),
                 f"Napiš {self._summary_rule()} této kapitoly knihy.\n\n"
                 + text[-self._text_room(300):], SUMMARY_SCHEMA, max_tokens=1500)
             return (res.get("summary") or "").strip() or fallback
