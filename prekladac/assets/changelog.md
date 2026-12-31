@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.388 (31. 12. 2026)**
 - 🇨🇿 Psaní knihy: menší modely (např. Gemma 4 v Ollamě) občas sklouzly do slovenštiny („Koleso sa traslo po … ceste“). Zadání teď výslovně říká psát česky, ne slovensky, a program slovensky napsanou kapitolu (slova jako sa, ako, ktorý, keď, koncovky -ej, písmena ä ô ľ) pozná a napíše ji znovu česky.
 
 **1.0.386 (30. 12. 2026)**
