@@ -838,3 +838,32 @@ def test_worn_phrase_banned_and_looping_chapter_rewritten(monkeypatch, tmp_path)
     assert "NEPOUŽÍVEJ" in prompt and "nejhodnější popis" in prompt
     names = [c["name"] for c in OUTLINE["characters"]]
     assert all(n in prompt for n in names) and "jiné nevymýšlej" in prompt
+
+
+def test_ollama_stricter_after_loop(monkeypatch):
+    """EuroLLM v Ollamě se opakovaně zacyklil: po zacyklení další pokus s přísnějším trestem za opakování,
+    po úspěšných odpovědích se trest zase povolí."""
+    import free_engines as fe
+
+    bodies, answers = [], []
+    loop = "Šli lesem a šli lesem a šli lesem. " * 40
+
+    def lines(url, data, **kw):
+        bodies.append(data["options"])
+        full = json.dumps({"text": answers.pop(0), "summary": "S."}, ensure_ascii=False)
+        chunks = [{"message": {"content": full[i:i + 100]}} for i in range(0, len(full), 100)]
+        chunks[-1].update(done_reason="stop", done=True)
+        return iter(chunks)
+
+    monkeypatch.setattr(fe, "http_json_lines", lines)
+    monkeypatch.setattr(fe, "http_json", lambda *a, **k: {"models": []})
+    eng = fe.OllamaEngine("čeština")
+    eng._ok = True
+    answers += [loop, "Kapitola.", "Kapitola."]
+    with pytest.raises(fe.BadResponse, match="zacyklil"):
+        eng._complete_json("sys", [{"text": "x"}], {"type": "object"}, 2000, 0.7)
+    eng._complete_json("sys", [{"text": "x"}], {"type": "object"}, 2000, 0.7)
+    assert bodies[0]["repeat_penalty"] == 1.06 and bodies[1]["repeat_penalty"] == 1.1
+    assert bodies[1]["presence_penalty"] > bodies[0]["presence_penalty"]
+    eng._complete_json("sys", [{"text": "x"}], {"type": "object"}, 2000, 0.7)
+    assert bodies[2]["repeat_penalty"] == 1.06

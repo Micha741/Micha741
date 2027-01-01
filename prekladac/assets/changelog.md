@@ -78,6 +78,7 @@
   - Obraty, které se v knize už opakují, dostane model u dalších kapitol výslovně zakázané.
   - Připomínka na konci zadání vyjmenuje postavy z osnovy – jiné pojmenované postavy nevymýšlet.
   - Ollama (nemá ochranu proti opakovaným úsekům jako llama.cpp): o něco silnější trest za opakování, delší „paměť“ na opakování a trest za slova, která už v textu jsou.
+  - Když se model v Ollamě zacyklí (např. EuroLLM 9B), další pokus píše s přísnějším trestem za opakování (postupně až 1,18); po povedených odpovědích se trest zase povolí.
 
 **1.0.392 (1. 1. 2027)**
 - ✍️ Ručně upravená osnova: když obsah kapitoly (nebo popis postavy) rozepíšete na víc řádků, další řádky se dřív tiše zahodily a AI je při psaní vůbec nedostala. Teď patří ke své kapitole / postavě.

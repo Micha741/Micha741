@@ -1241,6 +1241,7 @@ class GeminiEngine(_LLMEngine):
 CREATIVE_SAMPLING = {"repeat_penalty": 1.03, "min_p": 0.08, "top_p": 0.95}
 # Ollama nemá DRY (trest za opakované delší úseky) – místo něj o něco silnější trest, delší okno a trest za
 # slova, která už v textu jsou (menší model jinak omílá stejnou větu v jiných souvislostech)
+LOOP_BOOST_MAX = 3  # po zacyklení až o 0,12 silnější trest za opakování (1,06 → 1,18)
 OLLAMA_CREATIVE = {**CREATIVE_SAMPLING, "repeat_penalty": 1.06, "repeat_last_n": 1024, "presence_penalty": 0.3}
 LOCAL_TEMPERATURE = 0.7  # menší model v počítači: o něco méně „fantazie“ než u velkých modelů (0,8)
 
@@ -1366,6 +1367,10 @@ class OllamaEngine(_LLMEngine):
         options = {"temperature": 0.2 if temperature is None else temperature, "num_ctx": num_ctx}
         if temperature is not None and temperature >= 0.5:  # psaní knihy (ne překlad): viz CREATIVE_SAMPLING
             options.update(OLLAMA_CREATIVE)
+            boost = getattr(self, "_loop_boost", 0)  # model se nedávno zacyklil → přísnější trest za opakování
+            if boost:
+                options["repeat_penalty"] = round(OLLAMA_CREATIVE["repeat_penalty"] + 0.04 * boost, 2)
+                options["presence_penalty"] = round(OLLAMA_CREATIVE["presence_penalty"] + 0.2 * boost, 2)
         if self.num_thread:
             options["num_thread"] = self.num_thread
         if max_tokens:
@@ -1427,8 +1432,11 @@ class OllamaEngine(_LLMEngine):
         self._add_usage(data.get("prompt_eval_count"), data.get("eval_count"))
         content = data["message"]["content"]
         if data.get("done_reason") == "repetition":
+            self._loop_boost = min(LOOP_BOOST_MAX, getattr(self, "_loop_boost", 0) + 1)
             raise BadResponse(f"model „{self.model}“ se zacyklil (opakoval stejný text) – zastaveno",
                               partial=partial_json_string(content))
+        if data.get("done_reason") != "length" and getattr(self, "_loop_boost", 0):
+            self._loop_boost -= 1  # povedlo se – trest zase pomalu povolit
         if data.get("done_reason") == "length":
             raise BadResponse(f"odpověď modelu „{self.model}“ se usekla – narazila na limit délky (model se mohl "
                               "zacyklit a opakovat stejný text)", partial=partial_json_string(content))
