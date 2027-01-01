@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.395 (1. 1. 2027)**
 - 🔁 Psaní knihy v počítači (hlavně Gemma 4): model omílal stejnou větu v různých souvislostech („…, to byl nejhodnější popis, jaký jsem našla…“) a vymýšlel postavy, které v osnově nejsou.
   - Program pozná obrat opakovaný v kapitole aspoň 3× a kapitolu napíše znovu s pokynem ho nepoužívat.
   - Obraty, které se v knize už opakují, dostane model u dalších kapitol výslovně zakázané.
