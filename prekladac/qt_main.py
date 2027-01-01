@@ -790,6 +790,10 @@ class TranslatePage(QtWidgets.QWidget):
         except Exception as ex:  # noqa: BLE001
             QtWidgets.QMessageBox.critical(self, core.APP_NAME, str(ex))
             return
+        if not translate:  # jinak to vypadá, že překladač nefunguje – soubor má jen „(přepis)“ v původním jazyce
+            self.logv.log(f"ℹ Zvoleno „{self.mode_convert.text()}“ – text se NEPŘEKLÁDÁ, překladač "
+                          f"({self.engine.currentText().split(' – ')[0]}) se nepoužije. Přeložit: karta Překlad → "
+                          "„Přeložit“.")
         self.start_btn.setEnabled(False)
         self.stop_btn.setEnabled(True)
         self.bar.setValue(0)
