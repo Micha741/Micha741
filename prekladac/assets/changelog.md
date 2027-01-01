@@ -73,6 +73,10 @@
 # Historie verzí
 
 **Nová verze**
+- 📊 Ukazatel průběhu psaní knihy: počítal podle pořadí kapitoly, ne podle toho, kolik je opravdu napsané – po přeskočené kapitole tak u poslední kapitoly ukázal přes 90 % a při dopisování přeskočené spadl zpátky na 50 %. Teď ukazuje hotové kapitoly + rozepsanou, takže jen roste a 100 % je, až je kniha celá.
+- ✍️ Záznam psaní knihy: místo matoucího „✓ hotovo“ teď „✓ kapitola N hotová“ a před dopisováním kapitol, které se napoprvé nepovedly, řádek „Kniha ještě není celá: dopisuji … přeskočenou kapitolu (3)…“ – hotová poslední kapitola už nevypadá jako hotová kniha.
+
+**1.0.397 (1. 1. 2027)**
 - 🧑‍🏫 **Redaktor pozná, kdo knihu napsal:**
   - Kniha načtená ze souboru (váš vlastní text) → redaktor pracuje jako **korektor**: opravuje jen skutečné chyby (pravopis, gramatika, interpunkce, překlepy, shoda, zjevné rozpory), váš styl, slovník, hovorovou řeč v dialozích ani záměrné obraty nemění a text projde větu po větě, aby chyba neunikla. „Opravy“, které nic nemění, se zahodí. V záznamu: „📖 Text autora – korektor opravuje jen skutečné chyby“.
   - Kniha napsaná AI → redaktor jako dřív (opraví i strojové a nepřirozené obraty).

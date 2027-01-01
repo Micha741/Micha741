@@ -332,6 +332,8 @@ def test_failing_chapter_is_skipped_and_written_at_the_end(tmp_path):
     w.write(proj, tmp_path / "k.kniha.json")
     assert len(proj["chapters"]) == n and not bw.pending_chapters(proj) and proj["chapters"][1]["text"]
     assert any("přeskakuji" in m for m in msgs) and any("Dopisuji přeskočenou kapitolu 2" in m for m in msgs)
+    assert any(m.startswith("Kniha ještě není celá: dopisuji 1 přeskočenou kapitolu (2)") for m in msgs)
+    assert any("✓ kapitola 1 hotová" in m for m in msgs)
     assert any("pokus 2 z 3" in m for m in msgs)
     # kapitola 3 se psala bez konce kapitoly 2 (ta ještě nebyla) a dopisovaná kapitola 2 vidí jen kapitolu 1
     k3 = next(p for p in be.prompts if "Napiš kapitolu 3 " in p)
@@ -896,3 +898,31 @@ def test_reviewer_is_strict_corrector_for_author_text(monkeypatch):
     bw.review_chapter(be, proj, 0, "suggest")
     assert "model AI" in seen[-1][0] and seen[-1][2] == bw.REVIEW_TEMPERATURE
     assert len(bw.review_chapter(be, proj, 0, "suggest")["suggestions"]) == 2
+
+
+def test_progress_bar_counts_only_written_chapters(tmp_path):
+    """Po přeskočené kapitole lišta neukazuje víc, než je opravdu napsané (dřív kapitola 4 ze 4 = 97 %,
+    i když kapitola 3 ještě chyběla)."""
+    class Eng:
+        on_partial = None
+        expect_chars = 0
+
+    class Live(FlakyBackend):
+        def __init__(self, bad):
+            super().__init__(bad)
+            self.engine = Eng()
+
+        def complete(self, system, user, schema, max_tokens, cache=False):
+            if self.engine.on_partial:
+                self.engine.on_partial(0.9)
+            return super().complete(system, user, schema, max_tokens, cache)
+
+    n = len(OUTLINE["chapters"])
+    seen = []
+    be = Live(bad=bw.CHAPTER_TRIES)
+    w = bw.BookWriter(be, "čeština", log=lambda *_: None)
+    proj = {"description": "x", "words": 1000, "outline": OUTLINE, "chapters": []}
+    w.write(proj, tmp_path / "k.kniha.json", progress=lambda f: seen.append((f, bw.chapters_written(proj))))
+    assert all(f <= (written + 1) / n + 1e-9 for f, written in seen)   # nanejvýš rozepsaná kapitola navíc
+    assert any(written == n - 1 and f > 0.5 for f, written in seen)     # ale rozepsaná se do lišty počítá
+    assert seen[-1][0] == 1.0

@@ -550,11 +550,15 @@ class BookWriter:
                 self._update_facts(project, idx, engine)
             save_project(project_path, project)
             if not ch.get("pending"):
-                self.log(f"  ✓ hotovo ({len(ch['text'].split()):,} slov) – {self.backend.cost_summary()}"
+                self.log(f"  ✓ kapitola {idx + 1} hotová ({len(ch['text'].split()):,} slov) – {self.backend.cost_summary()}"
                          .replace(",", " "))
             progress(chapters_written(project) / n)  # přeskočené se nepočítají – lišta neukáže 100 %, dokud se dopisuje
         failed = []
-        for idx in pending_chapters(project):
+        todo = pending_chapters(project)
+        if todo:  # „hotová“ poslední kapitola ≠ hotová kniha – říct, co ještě zbývá
+            self.log(f"Kniha ještě není celá: dopisuji {len(todo)} přeskočen{'ou kapitolu' if len(todo) == 1 else 'é kapitoly'}"
+                     f" ({', '.join(str(i + 1) for i in todo)}), které se napoprvé nepovedly…")
+        for idx in todo:
             self.log(f"Dopisuji přeskočenou kapitolu {idx + 1}/{n}: {chapters[idx]['title']}…")
             try:
                 project["chapters"][idx] = self._write_one(project, idx, system, engine, progress,
@@ -573,7 +577,8 @@ class BookWriter:
             self._review(project, idx)
             self._update_facts(project, idx, engine)
             save_project(project_path, project)
-            self.log(f"  ✓ hotovo ({len(project['chapters'][idx]['text'].split()):,} slov)".replace(",", " "))
+            self.log(f"  ✓ kapitola {idx + 1} hotová ({len(project['chapters'][idx]['text'].split()):,} slov)"
+                     .replace(",", " "))
             progress(chapters_written(project) / n)
         found = add_repeat_suggestions(project)
         if found:  # model po částech občas napíše odstavec dvakrát – nabídnout ke smazání
@@ -611,7 +616,8 @@ class BookWriter:
 
             def part(f):
                 done = (p + f) / nparts
-                progress((idx + done) / n)
+                # hotové kapitoly + rozepsaná (ne pořadí kapitoly – po přeskočené by lišta ukazovala víc, než je)
+                progress(min(0.999, (chapters_written(project) + done) / n))
                 pct = int(done * 100) // 10 * 10
                 if shown[0] < pct < 100:
                     shown[0] = pct
