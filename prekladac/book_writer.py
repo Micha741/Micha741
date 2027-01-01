@@ -616,7 +616,8 @@ class BookWriter:
 
             def part(f):
                 done = (p + f) / nparts
-                progress((idx + done) / n)
+                # hotové kapitoly + rozepsaná (ne pořadí kapitoly – po přeskočené by lišta ukazovala víc, než je)
+                progress(min(0.999, (chapters_written(project) + done) / n))
                 pct = int(done * 100) // 10 * 10
                 if shown[0] < pct < 100:
                     shown[0] = pct
