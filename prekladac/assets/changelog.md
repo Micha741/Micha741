@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.397 (1. 1. 2027)**
 - 🧑‍🏫 **Redaktor pozná, kdo knihu napsal:**
   - Kniha načtená ze souboru (váš vlastní text) → redaktor pracuje jako **korektor**: opravuje jen skutečné chyby (pravopis, gramatika, interpunkce, překlepy, shoda, zjevné rozpory), váš styl, slovník, hovorovou řeč v dialozích ani záměrné obraty nemění a text projde větu po větě, aby chyba neunikla. „Opravy“, které nic nemění, se zahodí. V záznamu: „📖 Text autora – korektor opravuje jen skutečné chyby“.
   - Kniha napsaná AI → redaktor jako dřív (opraví i strojové a nepřirozené obraty).
