@@ -244,3 +244,27 @@ def test_template_grammar_error_falls_back_without_grammar(monkeypatch):
         sent[1]["messages"][1]["content"]
     eng._ask("sys", [{"text": "y"}], {"type": "object"}, 500, 0.7)
     assert len(sent) == 3 and "response_format" not in sent[2]
+
+
+def test_llamacpp_stricter_after_loop(monkeypatch):
+    """llama.cpp: po zacyklení (useknutá odpověď, kontext nedošel) přísnější DRY a trest za opakování,
+    po povedené odpovědi se zase povolí."""
+    import llama_local
+
+    sent, finish = [], ["length", "stop", "stop"]
+
+    def fake(url, data=None, **kw):
+        sent.append(data)
+        return {"usage": {"prompt_tokens": 500, "completion_tokens": 2000},
+                "choices": [{"finish_reason": finish.pop(0), "message": {"content": '{"text": "Bylo nebylo."}'}}]}
+
+    monkeypatch.setattr(fe, "http_json", fake)
+    monkeypatch.setitem(llama_local.SETTINGS, "ctx", "16384")
+    eng = fe.LlamaCppEngine("čeština", "", {})
+    with pytest.raises(fe.BadResponse, match="zacyklil"):
+        eng._ask("sys", [{"text": "x"}], {"type": "object"}, 500, 0.7)
+    eng._ask("sys", [{"text": "x"}], {"type": "object"}, 500, 0.7)
+    eng._ask("sys", [{"text": "x"}], {"type": "object"}, 500, 0.7)
+    assert sent[0]["dry_multiplier"] == 0.8 and "presence_penalty" not in sent[0]
+    assert sent[1]["dry_multiplier"] == 1.0 and sent[1]["repeat_penalty"] == 1.06 and sent[1]["presence_penalty"] == 0.2
+    assert sent[2]["dry_multiplier"] == 0.8 and "presence_penalty" not in sent[2]

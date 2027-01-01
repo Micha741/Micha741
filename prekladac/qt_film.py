@@ -19,6 +19,7 @@ import cast as cs
 import film
 import image_ai as iai
 from i18n import tr
+import qt_power
 import qt_ribbon as rb
 from qt_common import GpuLine, bridge, label, run_bg
 
@@ -988,6 +989,7 @@ class AiDraw:
         row = QtWidgets.QWidget()
         hl = QtWidgets.QHBoxLayout(row)
         hl.setContentsMargins(0, 0, 0, 0)
+        hl.addWidget(qt_power.ShutdownBox())
         hl.addStretch(1)
         hl.addWidget(self.save_state)
         return row
@@ -1688,6 +1690,7 @@ class AiDraw:
         def done(_res, err):
             self._busy(False)
             self.append("✗ " + str(err) if err else tr("✓ Obrázky jsou hotové."))
+            qt_power.finished(self, not err, tr("Obrázky"), self.append)
 
         self._follow_row = self._draw_current()  # seznam jde za právě dokresleným obrázkem (viz _follow)
         run_bg(work, done, owner=self)
@@ -2474,6 +2477,7 @@ class PhotoFilmBox(PhotoFolderMixin, QtWidgets.QGroupBox):
         self.bar.setVisible(False)
         lay.addWidget(self.bar)
         lay.addWidget(GpuLine(self.bar))  # využití grafické karty při práci
+        lay.addWidget(qt_power.ShutdownBox())
         self.log = QtWidgets.QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMinimumHeight(80)
@@ -2543,6 +2547,8 @@ class PhotoFilmBox(PhotoFolderMixin, QtWidgets.QGroupBox):
 
         def done(files, err):
             self._busy(False)
+            if qt_power.finished(self, not err, tr("Film z fotek"), self.log.appendPlainText):
+                return
             if err:
                 self.log.appendPlainText("✗ " + str(err))
                 return
@@ -2893,9 +2899,12 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
                 if any(film.short_partial(proj, c) for c in chapters):
                     self.log.appendPlainText(tr("ℹ Hotové části zkrácení zůstaly uložené – 🤖 Zkrátit text "
                                                 "příště pokračuje od místa, kde se skončilo."))
+                qt_power.finished(self, False, tr("Zkrácení textu"), self.append)
                 return
             if then is not None:
                 then()
+            else:
+                qt_power.finished(self, True, tr("Zkrácení textu"), self.append)
 
         run_bg(work, done, owner=self)
 
@@ -3220,6 +3229,8 @@ class FilmPage(AiDraw, ItemEditMixin, QtWidgets.QWidget):
 
         def done(files, err):
             self._busy(False)
+            if qt_power.finished(self, not err, tr("Film"), self.log.appendPlainText):
+                return
             if err:
                 self.log.appendPlainText("✗ " + str(err))
                 return
