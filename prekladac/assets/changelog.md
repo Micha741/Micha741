@@ -73,6 +73,11 @@
 # Historie verzí
 
 **Nová verze**
+- 🔁 Psaní knihy v počítači (hlavně Gemma 4): model omílal stejnou větu v různých souvislostech („…, to byl nejhodnější popis, jaký jsem našla…“) a vymýšlel postavy, které v osnově nejsou.
+  - Program pozná obrat opakovaný v kapitole aspoň 3× a kapitolu napíše znovu s pokynem ho nepoužívat.
+  - Obraty, které se v knize už opakují, dostane model u dalších kapitol výslovně zakázané.
+  - Připomínka na konci zadání vyjmenuje postavy z osnovy – jiné pojmenované postavy nevymýšlet.
+  - Ollama (nemá ochranu proti opakovaným úsekům jako llama.cpp): o něco silnější trest za opakování, delší „paměť“ na opakování a trest za slova, která už v textu jsou.
 
 **1.0.392 (1. 1. 2027)**
 - ✍️ Ručně upravená osnova: když obsah kapitoly (nebo popis postavy) rozepíšete na víc řádků, další řádky se dřív tiše zahodily a AI je při psaní vůbec nedostala. Teď patří ke své kapitole / postavě.

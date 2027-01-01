@@ -448,7 +448,14 @@ class BookWriter:
                 rem.append(f"- Další kapitola („{nxt['title']}“) bude o: {nxt.get('summary') or nxt['title']} – "
                            "to ještě NEPIŠ, jen k tomu děj směřuj.")
             rem.append("- Zachovej jména, povahy a vztahy postav i to, co už se stalo; nic si neprotiřeč.")
+            names = [c.get("name", "").strip() for c in project["outline"].get("characters") or [] if c.get("name")]
+            if names:
+                rem.append("- Postavy se jménem jsou jen: " + ", ".join(names) + " – jiné nevymýšlej.")
             parts += rem
+        worn = overused_phrases([c.get("text") or "" for c in done] + [written])
+        if worn:  # obraty, které model v knize omílá – výslovně zakázat (menší model je jinak opakuje dál)
+            parts.append("- NEPOUŽÍVEJ tyto obraty, v knize už jsou mnohokrát: " + "; ".join(f"„{p}…“" for p in worn)
+                         + ". Piš jinými slovy a posouvej děj podle osnovy.")
         text = "\n".join(parts)
         tail = locals().get("tail", "")
         written = written[-12000:]
@@ -679,6 +686,14 @@ class BookWriter:
                 text = clean_model_text(res["text"])
                 if not text:
                     raise ModelError("model vrátil prázdný text")
+                loops = overused_phrases([text])
+                if loops and attempt < CHAPTER_TRIES:
+                    self.log(f"  ⚠ model v kapitole {idx + 1} omílá stále stejný obrat („{loops[0]}…“) – píšu ji "
+                             f"znovu (pokus {attempt + 1} z {CHAPTER_TRIES})…")
+                    prompt += ("\n\nPOZOR: předchozí verze pořád opakovala tyto obraty: "
+                               + "; ".join(f"„{p}…“" for p in loops) + ". Nepoužívej je, piš jinými slovy.")
+                    restart()
+                    continue
                 if is_czech(self.language) and slovak_share(text) > SLOVAK_MAX and attempt < CHAPTER_TRIES:
                     self.log(f"  ⚠ model psal kapitolu {idx + 1} slovensky – píšu ji znovu česky "
                              f"(pokus {attempt + 1} z {CHAPTER_TRIES})…")
@@ -1002,6 +1017,30 @@ REPEAT_MIN_WORDS = 8  # kratší odstavce (krátké repliky v dialogu) se za opa
 REPEAT_SAME = 0.8  # tolik společných čtveřic slov = stejný odstavec (i s drobnými rozdíly)
 REPEAT_BY = "🔁 kontrola opakování"
 _SENT_RE = re.compile(r"[^.!?…]+[.!?…]+[“”\"»«)]*\s*|[^.!?…]+$")
+
+
+def overused_phrases(texts: list[str], n: int = 6, min_count: int = 3, limit: int = 6) -> list[str]:
+    """Obraty (n slov za sebou), které se v textech opakují aspoň min_count×, nejčastější první; překrývající se
+    se berou jednou. Menší model omílá stejnou větu v jiných souvislostech („X, to byl nejhodnější popis, jaký jsem
+    našla…“) – takové obraty dostane v zadání se zákazem."""
+    counts: dict[tuple, int] = {}
+    shown: dict[tuple, str] = {}
+    for t in texts:
+        orig = re.findall(r"\w+", t or "")
+        low = [w.lower() for w in orig]
+        for i in range(len(low) - n + 1):
+            k = tuple(low[i:i + n])
+            counts[k] = counts.get(k, 0) + 1
+            shown.setdefault(k, " ".join(orig[i:i + n]))
+    chosen: list[tuple] = []
+    for k in sorted((k for k, c in counts.items() if c >= min_count), key=lambda k: -counts[k]):
+        tri = set(zip(k, k[1:], k[2:]))
+        if any(tri & set(zip(c, c[1:], c[2:])) for c in chosen):
+            continue
+        chosen.append(k)
+        if len(chosen) >= limit:
+            break
+    return [shown[k] for k in chosen]
 
 
 def _words(text: str) -> list[str]:

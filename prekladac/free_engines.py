@@ -1239,6 +1239,9 @@ class GeminiEngine(_LLMEngine):
 # která nedávají smysl („černá pouta, která někdy litovala“). Proto jen mírný trest a min_p, které odřízne
 # nepravděpodobná slova – text drží smysl, a přesto se neopakuje.
 CREATIVE_SAMPLING = {"repeat_penalty": 1.03, "min_p": 0.08, "top_p": 0.95}
+# Ollama nemá DRY (trest za opakované delší úseky) – místo něj o něco silnější trest, delší okno a trest za
+# slova, která už v textu jsou (menší model jinak omílá stejnou větu v jiných souvislostech)
+OLLAMA_CREATIVE = {**CREATIVE_SAMPLING, "repeat_penalty": 1.06, "repeat_last_n": 1024, "presence_penalty": 0.3}
 LOCAL_TEMPERATURE = 0.7  # menší model v počítači: o něco méně „fantazie“ než u velkých modelů (0,8)
 
 
@@ -1362,7 +1365,7 @@ class OllamaEngine(_LLMEngine):
         self._ctx = num_ctx
         options = {"temperature": 0.2 if temperature is None else temperature, "num_ctx": num_ctx}
         if temperature is not None and temperature >= 0.5:  # psaní knihy (ne překlad): viz CREATIVE_SAMPLING
-            options.update(CREATIVE_SAMPLING)
+            options.update(OLLAMA_CREATIVE)
         if self.num_thread:
             options["num_thread"] = self.num_thread
         if max_tokens:

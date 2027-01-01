@@ -758,7 +758,7 @@ def test_local_models_write_with_gentle_sampling(tmp_path, monkeypatch):
     be.complete("sys", "Napiš kapitolu.", {"type": "object"}, 2000)
     opts = bodies[-1]["options"]
     assert opts["temperature"] == fe.LOCAL_TEMPERATURE == 0.7
-    assert opts["repeat_penalty"] == 1.03 and opts["min_p"] > 0
+    assert opts["repeat_penalty"] == 1.06 and opts["min_p"] > 0 and opts["presence_penalty"] > 0
     eng._complete_once("sys", [{"text": "Přelož."}], {"type": "object"}, 500)
     assert bodies[-1]["options"]["temperature"] == 0.2 and "min_p" not in bodies[-1]["options"]
     assert bw.EngineBackend(fe.GeminiEngine("čeština", "k"))._temperature() == 0.8
@@ -802,3 +802,39 @@ def test_outline_multiline_chapter_kept():
     assert o["chapters"][0]["summary"] == "Marie zapálí světlo. Loď se blíží ke skalám."
     assert o["chapters"][1] == {"title": "Ráno", "summary": "Na břehu leží trosky."}
     assert o["characters"][0]["description"] == "strážkyně majáku, bojí se tmy"
+
+
+def test_worn_phrase_banned_and_looping_chapter_rewritten(monkeypatch, tmp_path):
+    """Gemma 4 omílala stejnou větu v jiných souvislostech: obrat opakovaný 3× se najde; kapitola, která ho omílá,
+    se napíše znovu a další kapitoly ho mají v zadání zakázaný; zadání jmenuje postavy z osnovy."""
+    worn = "Škarebna, to byl nejhodnější popis, jaký jsem našla pro tuto oblast."
+    found = bw.overused_phrases([f"{worn} Les. {worn.replace('Škarebna', 'Mlha')} Voda. {worn}"])
+    assert found[0] == "to byl nejhodnější popis jaký jsem" and len(found) <= 2
+    assert bw.overused_phrases(["Marie šla domů. Petr spal. Venku pršelo a foukal vítr."]) == []
+    calls, msgs = [], []
+
+    def fake(system, content, schema, max_tokens=32000):
+        calls.append((system, content[0]["text"], schema))
+        if schema is bw.OUTLINE_SCHEMA:
+            return OUTLINE
+        n = sum(1 for c in calls if c[2] is bw.CHAPTER_SCHEMA)
+        body = " ".join(f"slovo{n}x{i}" for i in range(900))
+        if n == 1:  # první pokus omílá obrat
+            body += (" " + worn) * 4
+        return {"text": body, "summary": "S."}
+
+    w = make_writer(monkeypatch, fake)
+    w.log = msgs.append
+    monkeypatch.setattr(bw, "add_repeat_suggestions", lambda p: 0)
+    proj = {"description": "x", "words": 1000, "outline": w.make_outline("Popis.", 2, 1000), "chapters": []}
+    w.write(proj, tmp_path / "k.kniha.json", progress=lambda f: None)
+    ch = [c for c in calls if c[2] is bw.CHAPTER_SCHEMA]
+    assert any("omílá" in m for m in msgs) and "nejhodnější popis" in ch[1][1] and "Nepoužívej" in ch[1][1]
+    assert "nejhodnější" not in proj["chapters"][0]["text"]
+    # do zadání další kapitoly: obraty z dosavadní knihy a jména postav (menší modely v počítači)
+    proj["chapters"][0]["text"] = (worn + " ") * 3
+    monkeypatch.setattr(w, "_part_words", lambda: 400)
+    prompt = w._chapter_prompt(proj, 1, (0, 2, 400))
+    assert "NEPOUŽÍVEJ" in prompt and "nejhodnější popis" in prompt
+    names = [c["name"] for c in OUTLINE["characters"]]
+    assert all(n in prompt for n in names) and "jiné nevymýšlej" in prompt
