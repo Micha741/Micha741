@@ -867,3 +867,32 @@ def test_ollama_stricter_after_loop(monkeypatch):
     assert bodies[1]["presence_penalty"] > bodies[0]["presence_penalty"]
     eng._complete_json("sys", [{"text": "x"}], {"type": "object"}, 2000, 0.7)
     assert bodies[2]["repeat_penalty"] == 1.06
+
+
+def test_reviewer_is_strict_corrector_for_author_text(monkeypatch):
+    """Kniha načtená ze souboru (text člověka): redaktor je korektor – jen skutečné chyby, styl autora nechá;
+    u knihy od AI zůstává redaktor. Redaktor vždy s nízkou teplotou."""
+    import free_engines as fe
+
+    seen = []
+
+    def fake_json(system, parts, schema, max_tokens=None, temperature=None):
+        seen.append((system, parts[0]["text"], temperature))
+        return {"suggestions": [
+            {"kind": "překlep", "quote": "Marie šla", "replacement": "Marie šla", "reason": "nic"},
+            {"kind": "gramatika", "quote": "byli jsme", "replacement": "byly jsme", "reason": "shoda"}]}
+
+    eng = fe.OllamaEngine("čeština")
+    monkeypatch.setattr(eng, "_complete_json", fake_json)
+    be = bw.EngineBackend(eng)
+    proj = {"language": "čeština", "imported_from": "moje_kniha.docx", "outline": {"title": "T", "chapters": [
+        {"title": "A", "summary": ""}]}, "chapters": [{"text": "Marie šla domů. Holky, byli jsme tam."}]}
+    res = bw.review_chapter(be, proj, 0, "suggest")
+    system, user, temp = seen[-1]
+    assert "korektor" in system and "NEMĚŇ" in system and "model AI" not in system and temp == bw.REVIEW_TEMPERATURE
+    assert "jen pro slovo v chybném" in user
+    assert [s["quote"] for s in res["suggestions"]] == ["byli jsme"]          # „oprava“ beze změny se zahodí
+    del proj["imported_from"]
+    bw.review_chapter(be, proj, 0, "suggest")
+    assert "model AI" in seen[-1][0] and seen[-1][2] == bw.REVIEW_TEMPERATURE
+    assert len(bw.review_chapter(be, proj, 0, "suggest")["suggestions"]) == 2
