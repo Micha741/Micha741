@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.404 (1. 1. 2027)**
 - ℹ Překlad: když je zvoleno „Jen převést formát / přepsat text z obrázku“, záznam to hned na začátku řekne („text se NEPŘEKLÁDÁ, překladač se nepoužije“) – dřív to vypadalo, že nefunguje překladač (např. LibreTranslate).
 
 **1.0.402 (1. 1. 2027)**
