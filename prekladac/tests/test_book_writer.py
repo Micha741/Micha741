@@ -332,6 +332,8 @@ def test_failing_chapter_is_skipped_and_written_at_the_end(tmp_path):
     w.write(proj, tmp_path / "k.kniha.json")
     assert len(proj["chapters"]) == n and not bw.pending_chapters(proj) and proj["chapters"][1]["text"]
     assert any("přeskakuji" in m for m in msgs) and any("Dopisuji přeskočenou kapitolu 2" in m for m in msgs)
+    assert any(m.startswith("Kniha ještě není celá: dopisuji 1 přeskočenou kapitolu (2)") for m in msgs)
+    assert any("✓ kapitola 1 hotová" in m for m in msgs)
     assert any("pokus 2 z 3" in m for m in msgs)
     # kapitola 3 se psala bez konce kapitoly 2 (ta ještě nebyla) a dopisovaná kapitola 2 vidí jen kapitolu 1
     k3 = next(p for p in be.prompts if "Napiš kapitolu 3 " in p)

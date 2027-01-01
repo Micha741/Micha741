@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- ✍️ Záznam psaní knihy: místo matoucího „✓ hotovo“ teď „✓ kapitola N hotová“ a před dopisováním kapitol, které se napoprvé nepovedly, řádek „Kniha ještě není celá: dopisuji … přeskočenou kapitolu (3)…“ – hotová poslední kapitola už nevypadá jako hotová kniha.
 
 **1.0.397 (1. 1. 2027)**
 - 🧑‍🏫 **Redaktor pozná, kdo knihu napsal:**
