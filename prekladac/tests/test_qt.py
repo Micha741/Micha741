@@ -1891,8 +1891,9 @@ def test_book_model_row_follows_service(qapp):
     assert b.model_label.text() == "Model Claude:" and b.model_stack.currentWidget() is b.model
     b.service.setCurrentIndex(b.service.findData("ollama"))
     assert b.model_label.text() == "Model Ollama:" and b.model_stack.currentWidget() is b.omodel
-    assert b.omodel.currentText() == qt_main.OllamaEngine.DEFAULT_MODEL
-    b.omodel.setCurrentText("gemma3:4b")
+    assert b.omodel.currentData() == qt_main.OllamaEngine.DEFAULT_MODEL
+    assert b.omodel.currentText().startswith("⬇ ")                          # jako v Nastavení
+    b.omodel.setCurrentText("gemma3:4b")                                   # vlastní název jde napsat
     b.on_other_model()
     assert win.cfg["engines"]["ollama"]["model"] == "gemma3:4b"
     assert win.settings.fields["ollama"]["model"].text() == "gemma3:4b"   # Nastavení ukazuje totéž
@@ -4847,7 +4848,12 @@ def test_local_models_same_picker_for_ollama_and_llamacpp(qapp, monkeypatch):
     # Psaní knihy: stejný model
     b = w.book
     b.service.setCurrentIndex(b.service.findData("llamacpp"))
-    assert b.omodel.currentText() == "qwen3-8b"
+    assert b.omodel.currentData() == "qwen3-8b" and b.omodel.currentText().startswith("✓ Qwen 3 8B")
+    i = b.omodel.findData("eurollm-9b")                                    # EuroLLM jde vybrat i u psaní knihy
+    assert b.omodel.itemText(i).startswith("⬇ EuroLLM 9B")
+    b.omodel.setCurrentIndex(i)
+    b.omodel.activated.emit(i)
+    assert w.cfg["engines"]["llamacpp"]["model"] == "eurollm-9b" and pl.value() == "eurollm-9b"
 
 
 def test_download_console_closes_after_success(qapp, monkeypatch):

@@ -180,6 +180,8 @@ def text_to_outline(text: str) -> dict:
         m = re.match(r"^\s*[-•*]\s*([^:]+):\s*(.+)$", line)
         if m:
             characters.append({"name": m.group(1).strip(), "description": m.group(2).strip()})
+        elif line.strip() and characters:  # popis postavy na dalším řádku – nesmí se ztratit
+            characters[-1]["description"] = (characters[-1]["description"] + " " + line.strip()).strip()
     chapters = []
     for line in parts.get("KAPITOLY", "").splitlines():
         m = re.match(r"^\s*\d+[.)]\s*(.+?)\s+[—–-]\s+(.+)$", line)
@@ -188,6 +190,8 @@ def text_to_outline(text: str) -> dict:
         elif re.match(r"^\s*\d+[.)]\s*\S", line):
             title, summary = re.sub(r"^\s*\d+[.)]\s*", "", line), ""
         else:
+            if line.strip() and chapters:  # obsah kapitoly rozepsaný na víc řádků – patří k ní
+                chapters[-1]["summary"] = (chapters[-1]["summary"] + " " + line.strip().lstrip("—–- ")).strip()
             continue
         title, words = split_words(title)
         ch = {"title": title, "summary": summary}
