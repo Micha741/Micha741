@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- ✍️ Ručně upravená osnova: když obsah kapitoly (nebo popis postavy) rozepíšete na víc řádků, další řádky se dřív tiše zahodily a AI je při psaní vůbec nedostala. Teď patří ke své kapitole / postavě.
 - 🧩 Napsat knihu: seznam Model u Ollamy a llama.cpp je teď stejný jako v Nastavení – s názvy modelů a značkou ✓ stažený / ⬇ ke stažení (dřív jen technické zkratky jako „eurollm-9b“, takže EuroLLM 9B a Gemma 4 nebyly na první pohled poznat).
 - 🛠 llama.cpp s modelem Gemma 4 hlásil „HTTP 400 … Unexpected empty grammar stack after accepting piece: assistant“ a nic nenapsal. Šablona rozhovoru Gemmy 4 se nesnese s „gramatikou“, kterou program hlídá tvar odpovědi. Program teď při této chybě pošle dotaz bez gramatiky (tvar odpovědi jen v pokynech, bez přemýšlení modelu) a u tohoto modelu tak pokračuje.
 

@@ -792,3 +792,13 @@ def test_slovak_chapter_rewritten_in_czech(monkeypatch, tmp_path):
     assert bw.slovak_share(cz) == 0 and bw.slovak_share(sk) > bw.SLOVAK_MAX
     assert bw.slovak_share("Koleso sa traslo po šotvoštenej ceste.") > bw.SLOVAK_MAX     # z knihy od Gemmy 4
     assert "po slovensky" in bw.language_rule("slovenčina") and "ne slovensky" not in bw.language_rule("angličtina")
+
+
+def test_outline_multiline_chapter_kept():
+    """Ručně upravená osnova: obsah kapitoly nebo popis postavy na víc řádcích se neztratí."""
+    o = bw.text_to_outline("NÁZEV: Maják\n\nPOSTAVY:\n- Marie: strážkyně majáku,\n  bojí se tmy\n\nKAPITOLY:\n"
+                           "1. Bouře — Marie zapálí světlo.\n   Loď se blíží ke skalám.\n\n"
+                           "2. Ráno\n   Na břehu leží trosky.\n")
+    assert o["chapters"][0]["summary"] == "Marie zapálí světlo. Loď se blíží ke skalám."
+    assert o["chapters"][1] == {"title": "Ráno", "summary": "Na břehu leží trosky."}
+    assert o["characters"][0]["description"] == "strážkyně majáku, bojí se tmy"
