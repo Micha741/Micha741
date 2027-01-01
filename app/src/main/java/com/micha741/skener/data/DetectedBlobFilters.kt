@@ -34,6 +34,21 @@ fun looksLikeStraightEdge(box: Rect, width: Int, height: Int): Boolean {
 }
 
 /**
+ * True when [box] covers almost the *entire* photo on both axes at once - reported directly: a
+ * photo of a few bolts loose in an open metal bin had FastSAM's top detection (0.88 confidence)
+ * be a box spanning 100% of the width and 97% of the height, i.e. the bin/background itself, not
+ * any one bolt. [looksLikeStraightEdge] doesn't catch this - that filter only fires on a box
+ * that's *both* elongated *and* wide/tall, and this one was roughly square (the earlier fix to
+ * [com.micha741.skener.data.fastsam.FastSamDetector]'s NMS keeps it from swallowing the real
+ * bolts inside it, but does nothing to stop the background box itself being kept and counted as
+ * a piece). A real counted piece is never photographed edge-to-edge with zero margin on every
+ * side, so a box filling both dimensions this completely is the background/container, not a
+ * piece, regardless of its own shape.
+ */
+fun fillsWholePhoto(box: Rect, width: Int, height: Int): Boolean =
+    box.width() >= width * WHOLE_PHOTO_SPAN_FRACTION && box.height() >= height * WHOLE_PHOTO_SPAN_FRACTION
+
+/**
  * Auto mode only (no reference piece): a stray false detection (a
  * reflection, a sliver of background) sitting apart from the real
  * pieces isn't caught by the detector's own NMS, since it doesn't
@@ -125,6 +140,7 @@ fun classifyShape(box: Rect): PieceShape {
 
 private const val MIN_EDGE_ASPECT_RATIO = 3.0
 private const val EDGE_PHOTO_SPAN_FRACTION = 0.6
+private const val WHOLE_PHOTO_SPAN_FRACTION = 0.9
 private const val MIN_SAMPLES_FOR_SIZE_FILTER = 3
 private const val MIN_SIZE_RATIO_TO_MEDIAN = 0.25
 private const val MAX_SIZE_RATIO_TO_MEDIAN = 3.0

@@ -148,6 +148,22 @@ natrénovaný **FastSAM** model (TFLite, AGPL-3.0 — viz sekce Funkce níže).
     dřívějších problematických fotkách (kříž šroubů, dlažba) — beze změny,
     tahle oprava se uplatní jen při extrémním rozdílu velikostí, ne při
     běžném dotýkání kusů podobné velikosti
+  - **Bug (opraveno)**: i po opravě výše appka na jiné fotce (pár šroubů
+    volně v kovové nádobě) pořád přidávala jeden kus navíc. Příčina tentokrát
+    nebyla sloučení, ale přímo **ta samá nádoba/pozadí přežila jako vlastní
+    detekce** (0,88 jistoty) — `looksLikeStraightEdge()` ji nezachytil, protože
+    ten filtr hlídá jen *protáhlé* čáry přes celou fotku (zárubeň, spára), a
+    tenhle box vyšel téměř čtvercový (šířka/výška poměr 1,19), přesto
+    pokrýval 100 % šířky a 97 % výšky celé fotky. `fillsWholePhoto()`
+    (nová funkce v `DetectedBlobFilters.kt`) proto nezávisle na poměru stran
+    zahodí box, který zabírá skoro celou fotku na *obou* osách zároveň —
+    žádný reálně počítaný kus takhle fotku nevyplní (vždycky zůstane aspoň
+    trochu okraje kolem). Ověřeno na 4 dřívějších testovacích fotkách
+    najednou: na nádobě se šrouby spraví přesně tenhle nově objevený
+    případ, na kříži šroubů navíc odhalí a odstraní i jinou bogus detekci
+    (stín/oblečení v pozadí, 99 %×96 % fotky) a na zbylých dvou (kýbl,
+    dlažba) se nic nemění — žádná z jejich skutečných detekcí takhle
+    extrémně velká nebyla
   - **Univerzální = počítá skutečně cokoliv, ne jen to, co má na fotce
     fotograf na mysli**: FastSAM nerozlišuje kategorie, takže v
     automatickém režimu (bez klepnutí na referenční kus) spočítá úplně

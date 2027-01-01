@@ -32,8 +32,8 @@ data class ShapeCountGroup(val shape: PieceShape, val blobs: List<DetectedBlob>)
  * not one tuned to recognize a handful of common categories. That's what a
  * genuinely universal piece counter needs: it doesn't have to know *what*
  * something is to find it. [LiveFrameAnalyzer] runs the same model for the
- * live camera; the filters below ([looksLikeStraightEdge], [rejectSizeOutliers])
- * are shared between both in `DetectedBlobFilters.kt`.
+ * live camera; the filters below ([looksLikeStraightEdge], [fillsWholePhoto],
+ * [rejectSizeOutliers]) are shared between both in `DetectedBlobFilters.kt`.
  *
  * [GridDetector]/[subdivideGrids] (splitting one blob that's really a
  * keyboard/tiled floor into its individual keys/tiles) is *not* run here
@@ -79,8 +79,12 @@ data class ShapeCountGroup(val shape: PieceShape, val blobs: List<DetectedBlob>)
  * the live ROI over to the captured photo this way).
  * Otherwise every detected object counts, minus anything
  * [rejectSizeOutliers] throws out as an implausibly small stray detection,
- * and anything [looksLikeStraightEdge] throws out as a straight
- * architectural line (a door frame, a wall seam) rather than a piece. In
+ * anything [looksLikeStraightEdge] throws out as a straight
+ * architectural line (a door frame, a wall seam) rather than a piece, and
+ * anything [fillsWholePhoto] throws out as the background/container itself
+ * (a bin the pieces are sitting in can be the single most visually salient
+ * thing in the frame - more so than any one piece - so a plain edge-count
+ * filter isn't enough on its own). In
  * this no-reference case, everything kept is also split by [classifyShape]
  * *before* [rejectSizeOutliers] runs, and run separately per shape (see
  * [CountResult.shapeGroups]) - a photo with both screws and nuts on it has
@@ -117,7 +121,7 @@ class ObjectCounter(context: Context) {
             val width = bitmap.width
             val height = bitmap.height
             var allBlobs = detector.detect(bitmap)
-            allBlobs = allBlobs.filterNot { looksLikeStraightEdge(it.box, width, height) }
+            allBlobs = allBlobs.filterNot { looksLikeStraightEdge(it.box, width, height) || fillsWholePhoto(it.box, width, height) }
             bitmap.recycle()
             suggestRoi(allBlobs, width, height)
         }
@@ -166,7 +170,7 @@ class ObjectCounter(context: Context) {
         val inverseScale = photo.trueWidth.toFloat() / bitmap.width
 
         var allBlobs = detector.detect(bitmap)
-        allBlobs = allBlobs.filterNot { looksLikeStraightEdge(it.box, bitmap.width, bitmap.height) }
+        allBlobs = allBlobs.filterNot { looksLikeStraightEdge(it.box, bitmap.width, bitmap.height) || fillsWholePhoto(it.box, bitmap.width, bitmap.height) }
         if (roi != null) {
             val bitmapRoi = Rect(
                 (roi.left * bitmap.width).roundToInt(),

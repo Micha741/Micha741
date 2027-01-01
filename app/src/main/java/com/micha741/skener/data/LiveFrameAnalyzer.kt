@@ -142,7 +142,7 @@ class LiveFrameAnalyzer(
             val height = bitmap.height
 
             var allBlobs = detector.detect(bitmap)
-            allBlobs = allBlobs.filterNot { looksLikeStraightEdge(it.box, width, height) }
+            allBlobs = allBlobs.filterNot { looksLikeStraightEdge(it.box, width, height) || fillsWholePhoto(it.box, width, height) }
             lastRawBlobs = allBlobs
             lastFrameSize = intArrayOf(width, height)
 
