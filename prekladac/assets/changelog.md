@@ -73,6 +73,14 @@
 # Historie verzí
 
 **Nová verze**
+- 🔁 Psaní knihy v počítači (hlavně Gemma 4): model omílal stejnou větu v různých souvislostech („…, to byl nejhodnější popis, jaký jsem našla…“) a vymýšlel postavy, které v osnově nejsou.
+  - Program pozná obrat opakovaný v kapitole aspoň 3× a kapitolu napíše znovu s pokynem ho nepoužívat.
+  - Obraty, které se v knize už opakují, dostane model u dalších kapitol výslovně zakázané.
+  - Připomínka na konci zadání vyjmenuje postavy z osnovy – jiné pojmenované postavy nevymýšlet.
+  - Ollama (nemá ochranu proti opakovaným úsekům jako llama.cpp): o něco silnější trest za opakování, delší „paměť“ na opakování a trest za slova, která už v textu jsou.
+  - Když se model v Ollamě zacyklí (např. EuroLLM 9B), další pokus píše s přísnějším trestem za opakování (postupně až 1,18); po povedených odpovědích se trest zase povolí.
+
+**1.0.392 (1. 1. 2027)**
 - ✍️ Ručně upravená osnova: když obsah kapitoly (nebo popis postavy) rozepíšete na víc řádků, další řádky se dřív tiše zahodily a AI je při psaní vůbec nedostala. Teď patří ke své kapitole / postavě.
 - 🧩 Napsat knihu: seznam Model u Ollamy a llama.cpp je teď stejný jako v Nastavení – s názvy modelů a značkou ✓ stažený / ⬇ ke stažení (dřív jen technické zkratky jako „eurollm-9b“, takže EuroLLM 9B a Gemma 4 nebyly na první pohled poznat).
 - 🛠 llama.cpp s modelem Gemma 4 hlásil „HTTP 400 … Unexpected empty grammar stack after accepting piece: assistant“ a nic nenapsal. Šablona rozhovoru Gemmy 4 se nesnese s „gramatikou“, kterou program hlídá tvar odpovědi. Program teď při této chybě pošle dotaz bez gramatiky (tvar odpovědi jen v pokynech, bez přemýšlení modelu) a u tohoto modelu tak pokračuje.
