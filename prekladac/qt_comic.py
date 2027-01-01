@@ -19,6 +19,7 @@ import comic
 import image_ai as iai
 import film
 from i18n import tr
+import qt_power
 import qt_ribbon as rb
 from qt_common import GpuLine, bridge, label, run_bg
 from qt_film import THUMB, AiDraw, ItemEditMixin, PhotoFolderMixin, _pixmap
@@ -711,6 +712,8 @@ class ComicPage(AiDraw, ItemEditMixin, PhotoFolderMixin, QtWidgets.QWidget):
 
         def done(path, err):
             self._busy(False)
+            if qt_power.finished(self, not err, tr("Komiks"), self.log.appendPlainText):
+                return
             if err:
                 self.log.appendPlainText("✗ " + str(err))
                 return

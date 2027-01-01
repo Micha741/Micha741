@@ -22,6 +22,7 @@ from free_engines import ENGINE_LABELS, OCR_LABELS, EngineError, GeminiEngine, O
 from guides import GUIDES
 from qt_common import STYLESHEET, app_icon, ask_pdf_passwords, asset, bridge, emoji_icon, label, run_bg, set_status
 import i18n
+import qt_power
 import skins
 import updater
 from qt_editor import HScroll, RibbonGroup, vline
@@ -214,6 +215,7 @@ class WorkPanel(QtWidgets.QWidget):
         self.msg.hide()
         top.addWidget(self.msg)
         top.addWidget(self.hw)
+        top.addWidget(qt_power.ShutdownBox())
         bl.addLayout(top)
         bl.addWidget(self.logv)
         self._hw_timer = QtCore.QTimer(self)
@@ -807,6 +809,8 @@ class TranslatePage(QtWidgets.QWidget):
             self.start_btn.setEnabled(True)
             self.stop_btn.setEnabled(False)
             self.work.set_busy(False)
+            if qt_power.finished(self, not err and bool(res) and not self.cancel.is_set(), "Překlad", self.logv.log):
+                return
             if err:
                 self.logv.log(f"Neočekávaná chyba: {err}")
             elif res:
@@ -1267,9 +1271,12 @@ class BookPage(QtWidgets.QWidget):
             self.set_busy(False)
             self.logv.log(reviewer.cost_summary())
             if err:
+                qt_power.finished(self, False, "Redaktor", self.logv.log)
                 self.logv.log(f"✗ {err}")
                 return
             stats, files = res
+            if qt_power.finished(self, stats != "stopped", "Redaktor", self.logv.log):
+                return
             if stats == "stopped":
                 self.logv.log("Zastaveno. Zkontrolované kapitoly jsou uložené.")
                 return
@@ -1640,6 +1647,8 @@ class BookPage(QtWidgets.QWidget):
             self.logv.log(wr.backend.cost_summary())
             if wr.reviewer is not None:
                 self.logv.log("Redaktor – " + wr.reviewer.cost_summary())
+            if qt_power.finished(self, not err and files != "stopped", "Kniha", self.logv.log):
+                return  # hotová kniha je uložená – dotaz „Otevřít v editoru?“ by vypnutí jen zdržel
             if err:
                 self.logv.log(f"✗ {err}")
                 self.offer_partial(proj, path, formats, ebook_convert, err)
@@ -3047,6 +3056,11 @@ class SettingsPage(QtWidgets.QWidget):
                                     "při zavření programu")
         self.auto_update.setChecked(cfg.get("auto_update", True))
         upd.addWidget(self.auto_update)
+        self.shutdown_offer = QtWidgets.QCheckBox("U dlouhé práce nabízet „⏻ Po dokončení vypnout počítač“")
+        self.shutdown_offer.setToolTip("Psaní knihy, překlad, obrázky, komiks a video: zaškrtávátko u průběhu "
+                                       "práce. Po úspěšném dokončení se počítač po odpočtu vypne (jde zrušit).")
+        self.shutdown_offer.setChecked(cfg.get("shutdown_offer", True))
+        upd.addWidget(self.shutdown_offer)
 
         from qt_reader import SPREADS
 
@@ -3407,6 +3421,8 @@ class SettingsPage(QtWidgets.QWidget):
         cfg["autosave"] = {"mode": self.auto_mode.currentData(), "seconds": self.auto_seconds.value(),
                            "chars": self.auto_chars.value()}
         cfg["check_updates"] = self.check_updates.isChecked()
+        cfg["shutdown_offer"] = self.shutdown_offer.isChecked()
+        qt_power.set_enabled(cfg["shutdown_offer"])
         cfg["auto_update"] = self.auto_update.isChecked()
         cfg["translation_cache"] = self.tr_cache.isChecked()
         cfg["pages_per_chapter"] = self.pages_per_chapter.value() if self.page_chapters.isChecked() else 0
@@ -3522,6 +3538,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def __init__(self):
         super().__init__()
         self.cfg = core.load_config()
+        qt_power.set_enabled(self.cfg.get("shutdown_offer", True))
         import ebook
 
         ebook.PAGES_PER_CHAPTER = int(self.cfg.get("pages_per_chapter", 0) or 0)

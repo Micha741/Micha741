@@ -73,6 +73,11 @@
 # Historie verzí
 
 **Nová verze**
+- ⏻ **Po dokončení vypnout počítač:** u průběhu dlouhé práce (psaní knihy, redaktor, překlad, obrázky, komiks, obrázkový film, film z fotek, zkrácení textu) je zaškrtávátko „⏻ Po dokončení vypnout počítač“ – všechna jsou propojená.
+  - Počítač se vypne jen po **úspěšném** dokončení, kdy je všechno uložené; po chybě nebo Zastavit zůstane zapnutý, ať chybu uvidíte.
+  - Před vypnutím běží 60s odpočet s tlačítky **Nevypínat** a **Vypnout hned**.
+  - Volba platí pro jednu práci – potom se sama odškrtne.
+  - V Nastavení → Program jde zaškrtávátko úplně skrýt („U dlouhé práce nabízet…“).
 - 🔁 llama.cpp: když se model zacyklí („odpověď byla useknuta – model se nejspíš zacyklil“), píše další části přísněji – silnější ochrana proti opakovaným úsekům (DRY) a trest za opakování; po povedených odpovědích se zase povolí. Stejně jako u Ollamy.
 
 **1.0.400 (1. 1. 2027)**
