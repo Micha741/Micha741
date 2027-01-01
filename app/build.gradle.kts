@@ -16,8 +16,8 @@ android {
         applicationId = "com.micha741.skener"
         minSdk = 26
         targetSdk = 34
-        versionCode = 56
-        versionName = "4.26"
+        versionCode = 57
+        versionName = "4.27"
     }
 
     buildTypes {

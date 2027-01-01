@@ -124,6 +124,30 @@ natrénovaný **FastSAM** model (TFLite, AGPL-3.0 — viz sekce Funkce níže).
     zvednuté z 60 % na 75 % zvětší překryv mezi výřezy natolik, že by se
     takhle musel přeříznout kus širší než zhruba polovina šířky/výšky
     celé fotky, což žádný počítaný kus reálně není
+  - **Bug (opraveno)**: fotka volných šroubů položených uvnitř otevřené
+    nádoby (barevný kulatý kýbl) appka spočítala jako 0 ks, přestože
+    šrouby samy o sobě vůbec dotýkat nemusí. Příčina (ověřeno přímo na
+    modelu — vykreslení masky nejlíp skórující detekce i výpis syrových
+    kandidátů před sloučením): appka nenašla "slité šrouby", našla **samotný
+    kýbl** — barevný kulatý tvar s ostrým kontrastem proti plsti v pozadí je
+    pro model nápadnější objekt než jednotlivý šroub, takže vyhrál jako
+    nejjistější detekce. Mezi syrovými kandidáty přitom *byly* desítky
+    boxů tvarem odpovídajících jednotlivým šroubům — ale `overlapRatio()`
+    (containment: plocha překryvu / plocha menšího boxu) je všechny vyřadila
+    jako "duplicity" kýble, protože ležely celé uvnitř jeho boxu. Containment
+    bez ohledu na poměr velikostí ale neumí rozlišit "menší box uvnitř
+    staršího je stejný kus, jen hůř ohraničený" (protažený shluk banánů,
+    proč containment vůbec existuje) od "menší box uvnitř staršího je úplně
+    jiný, nesouvisející objekt" (šroub uvnitř nádoby, ve které leží).
+    `overlapRatio()` teď nad poměrem velikostí `MAX_CONTAINMENT_SIZE_RATIO`
+    (6×) přepne na klasické IoU (překryv/sjednocení) místo containmentu —
+    to u extrémně rozdílných boxů vyjde blízko nule bez ohledu na to, jak
+    moc je ten menší obsažený v tom větším, takže přežije jako vlastní
+    detekce místo aby zmizel jako "duplicita" nádoby. Ověřeno na reálné
+    fotce (0 → 14 rozumně ohraničených šroubů/matic/podložky) i na dvou
+    dřívějších problematických fotkách (kříž šroubů, dlažba) — beze změny,
+    tahle oprava se uplatní jen při extrémním rozdílu velikostí, ne při
+    běžném dotýkání kusů podobné velikosti
   - **Univerzální = počítá skutečně cokoliv, ne jen to, co má na fotce
     fotograf na mysli**: FastSAM nerozlišuje kategorie, takže v
     automatickém režimu (bez klepnutí na referenční kus) spočítá úplně

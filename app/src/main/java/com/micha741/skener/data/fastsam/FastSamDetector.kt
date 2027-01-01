@@ -226,11 +226,12 @@ class FastSamDetector(context: Context) {
      * Greedy NMS over one tile's raw candidates, in that tile's own
      * letterboxed 320x320 space. Uses containment (intersection relative
      * to the *smaller* box) rather than classic IoU (relative to their
-     * combined area) - a curved/elongated cluster (a bunch of bananas) can
-     * produce one candidate box around just one banana and another around
-     * several, and those two have low classic IoU (the bigger box's own
-     * area dominates the union) even though they clearly describe the same
-     * object.
+     * combined area) for a comparable-sized pair - a curved/elongated
+     * cluster (a bunch of bananas) can produce one candidate box around just
+     * one banana and another around several, and those two have low classic
+     * IoU (the bigger box's own area dominates the union) even though they
+     * clearly describe the same object. Falls back to classic IoU instead
+     * once the two boxes' sizes are wildly different - see [overlapRatio].
      */
     private fun nonMaxSuppression(candidates: List<Candidate>): List<Candidate> {
         val sorted = candidates.sortedByDescending { it.score }.toMutableList()
@@ -274,7 +275,22 @@ class FastSamDetector(context: Context) {
         return kept
     }
 
-    /** Intersection area relative to the *smaller* of the two boxes - see [nonMaxSuppression]. */
+    /**
+     * Intersection area relative to the *smaller* of the two boxes for a comparable-sized pair
+     * (see [nonMaxSuppression]) - but relative to their *combined* area (classic IoU) once one
+     * box is more than [MAX_CONTAINMENT_SIZE_RATIO] times the other's. Plain containment has no
+     * sense of scale: a tiny box sitting fully inside a vastly bigger one scores exactly the same
+     * (1.0) as two same-sized, near-identical boxes - which is right for a curved/elongated
+     * cluster (a big box around several bananas containing a smaller box around just one), but
+     * wrong the moment the bigger box isn't a cluster of the small one's own kind at all.
+     * Reported directly: a photo of loose bolts sitting *inside an open container* had FastSAM's
+     * single highest-confidence detection be the container itself (a plain, high-contrast round
+     * shape, more visually salient than any one bolt) - its box happened to contain dozens of
+     * genuine individual-bolt candidates, and plain containment discarded every one of them as
+     * "duplicates" of the container. Classic IoU doesn't have that failure mode: a small box
+     * inside a huge one has a tiny intersection-over-union no matter how completely it's
+     * contained, so it survives NMS as its own detection instead of being swallowed.
+     */
     private fun overlapRatio(
         aLeft: Float, aTop: Float, aRight: Float, aBottom: Float, aArea: Float,
         bLeft: Float, bTop: Float, bRight: Float, bBottom: Float, bArea: Float,
@@ -287,7 +303,13 @@ class FastSamDetector(context: Context) {
 
         val interArea = (interRight - interLeft) * (interBottom - interTop)
         val smallerArea = min(aArea, bArea)
-        return if (smallerArea <= 0f) 0f else interArea / smallerArea
+        if (smallerArea <= 0f) return 0f
+        val largerArea = max(aArea, bArea)
+        if (largerArea / smallerArea > MAX_CONTAINMENT_SIZE_RATIO) {
+            val unionArea = aArea + bArea - interArea
+            return if (unionArea <= 0f) 0f else interArea / unionArea
+        }
+        return interArea / smallerArea
     }
 
     private data class Letterbox(val bitmap: Bitmap, val scale: Float, val padX: Float, val padY: Float)
@@ -361,5 +383,6 @@ class FastSamDetector(context: Context) {
         const val MASK_THRESHOLD = 0.5f
         const val TILE_FRACTION = 0.75f
         const val MIN_DIMENSION_FOR_TILING = 400
+        const val MAX_CONTAINMENT_SIZE_RATIO = 6.0f
     }
 }
