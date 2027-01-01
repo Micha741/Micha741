@@ -1,4 +1,4 @@
-"""⏻ Po dokončení vypnout počítač – dlouhá práce (psaní knihy, překlad, obrázky, video) v noci nebo bez dozoru.
+"""⏻ Po dokončení vypnout počítač – dlouhá práce (psaní knihy, překlad, obrázky, video, audiokniha) v noci nebo bez dozoru.
 
 Zaškrtávátko „⏻ Po dokončení vypnout počítač“ je u průběhu každé dlouhé práce; všechna jsou propojená (jedna
 volba pro celý program) a platí pro jednu práci – po jejím konci se samo odškrtne. Počítač se vypne jen po
@@ -53,7 +53,7 @@ def _sync() -> None:
 class ShutdownBox(QtWidgets.QCheckBox):
     def __init__(self, parent=None):
         super().__init__("⏻ Po dokončení vypnout počítač", parent)
-        self.setToolTip("Až se tato práce (psaní knihy, překlad, obrázky, video) úspěšně dokončí, počítač se po "
+        self.setToolTip("Až se tato práce (psaní knihy, překlad, obrázky, video, audiokniha) úspěšně dokončí, počítač se po "
                         f"{COUNTDOWN_S} s odpočtu sám vypne – hotová práce je uložená. Po chybě nebo po Zastavit "
                         "zůstane zapnutý. Platí pro jednu práci. Skrýt jde v Nastavení → Program.")
         self.setChecked(_state["armed"])

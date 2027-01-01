@@ -15,6 +15,7 @@ import cast as cs
 from i18n import tr
 from qt_common import GpuLine, label, run_bg
 from qt_common import bridge
+import qt_power
 import qt_ribbon as rb
 
 
@@ -158,7 +159,7 @@ class AudiobookDialog(QtWidgets.QDialog):
         self.log = QtWidgets.QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumHeight(110)
-        outer.addWidget(rb.bottom(self.info, self.bar, GpuLine(self.bar), self.log))
+        outer.addWidget(rb.bottom(self.info, self.bar, GpuLine(self.bar), qt_power.ShutdownBox(), self.log))
         self.rate.valueChanged.connect(self.update_info)
         self._show_cache()
         self.update_info()
@@ -598,6 +599,8 @@ class AudiobookDialog(QtWidgets.QDialog):
             self.busy = False
             self.b_start.setEnabled(True)
             self._show_stop(False)
+            if qt_power.finished(self, not err, tr("Audiokniha"), self.log.appendPlainText):
+                return
             if err:
                 self.log.appendPlainText("✗ " + str(err))
                 return
