@@ -1631,6 +1631,10 @@ class LlamaCppEngine(OpenAICompatEngine):
                 "repeat_penalty": CREATIVE_SAMPLING["repeat_penalty"], "repeat_last_n": 256,
                 "dry_multiplier": 0.8, "dry_base": 1.75, "dry_allowed_length": 5,
                 "min_p": CREATIVE_SAMPLING["min_p"], "top_p": CREATIVE_SAMPLING["top_p"]}
+        boost = getattr(self, "_loop_boost", 0)  # model se nedávno zacyklil → přísnější trest (jako u Ollamy)
+        if boost:
+            body.update(repeat_penalty=round(CREATIVE_SAMPLING["repeat_penalty"] + 0.03 * boost, 2),
+                        dry_multiplier=round(0.8 + 0.2 * boost, 2), presence_penalty=round(0.2 * boost, 2))
         if temperature is not None:
             body["temperature"] = temperature
         url = f"{self.url}/chat/completions"
@@ -1671,8 +1675,12 @@ class LlamaCppEngine(OpenAICompatEngine):
             used = int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0)
             why = (f"došel kontext ({used} z {ctx} tokenů) – v Nastavení → llama.cpp → Kontext zvolte 16 000 tokenů"
                    if used >= ctx * 0.9 else "model se nejspíš zacyklil a opakoval stejný text")
+            if used < ctx * 0.9:
+                self._loop_boost = min(LOOP_BOOST_MAX, boost + 1)
             raise BadResponse(f"{self.name}: odpověď byla useknuta – {why}",
                               partial=partial_json_string((choice.get("message") or {}).get("content") or ""))
+        if boost:
+            self._loop_boost = boost - 1  # povedlo se – trest zase pomalu povolit
         content = (choice.get("message") or {}).get("content") or ""
         content = re.sub(r"<think>.*?</think>", "", content, flags=re.S)  # Qwen 3 „přemýšlí“ nahlas
         content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content.strip())

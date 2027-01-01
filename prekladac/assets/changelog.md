@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🔁 llama.cpp: když se model zacyklí („odpověď byla useknuta – model se nejspíš zacyklil“), píše další části přísněji – silnější ochrana proti opakovaným úsekům (DRY) a trest za opakování; po povedených odpovědích se zase povolí. Stejně jako u Ollamy.
 
 **1.0.400 (1. 1. 2027)**
 - 📊 Ukazatel průběhu psaní knihy: počítal podle pořadí kapitoly, ne podle toho, kolik je opravdu napsané – po přeskočené kapitole tak u poslední kapitoly ukázal přes 90 % a při dopisování přeskočené spadl zpátky na 50 %. Teď ukazuje hotové kapitoly + rozepsanou, takže jen roste a 100 % je, až je kniha celá.
