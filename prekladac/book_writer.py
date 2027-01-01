@@ -241,7 +241,8 @@ class ClaudeBackend:
         self.claude = ClaudeTranslator(api_key=api_key, model=model, target_lang=language, log=log,
                                        cancel_event=cancel_event, effort=effort)
 
-    def complete(self, system: str, user: str, schema: dict, max_tokens: int, cache: bool = False) -> dict:
+    def complete(self, system: str, user: str, schema: dict, max_tokens: int, cache: bool = False,
+                 temperature: float | None = None) -> dict:  # Claude přemýšlí – teplotu neposílá
         sys_blocks = [{"type": "text", "text": system, **({"cache_control": {"type": "ephemeral"}} if cache else {})}]
         return self.claude._call(sys_blocks, [{"type": "text", "text": user}], schema, max_tokens=max_tokens)
 
@@ -264,14 +265,15 @@ class EngineBackend:
         if hasattr(engine, "cancel_event"):
             engine.cancel_event = self.cancel_event  # Ollama: Zastavit přeruší i rozepsanou část kapitoly
 
-    def complete(self, system: str, user: str, schema: dict, max_tokens: int, cache: bool = False) -> dict:
+    def complete(self, system: str, user: str, schema: dict, max_tokens: int, cache: bool = False,
+                 temperature: float | None = None) -> dict:
         from free_engines import BadResponse
 
         if self.cancel_event.is_set():
             raise Cancelled()
         try:
             return self.engine._complete_json(system, [{"text": user}], schema, max_tokens=max_tokens,
-                                              temperature=self._temperature())
+                                              temperature=self._temperature() if temperature is None else temperature)
         except (BadResponse, json.JSONDecodeError, KeyError, TypeError) as e:
             err = ModelError(str(e))
             err.partial = getattr(e, "partial", "")  # co model stihl napsat, než se usekl / zacyklil
@@ -921,6 +923,14 @@ REVIEW_NOTES_SCHEMA = {
     "required": ["notes"], "additionalProperties": False}
 
 
+REVIEW_TEMPERATURE = 0.2  # redaktor opravuje, nevymýšlí – nízká teplota = méně zbytečných a smyšlených oprav
+
+
+def is_author_text(project: dict) -> bool:
+    """Kniha, kterou napsal člověk (načtená ze souboru), ne AI – redaktor je pak korektor: opravuje jen chyby."""
+    return bool(project.get("imported_from") or project.get("author_text"))
+
+
 def review_chapter(backend, project: dict, idx: int, mode: str = "fix", language: str = "") -> dict:
     """Druhý model jako redaktor: zkontroluje kapitolu podle osnovy, postav a předchozího děje.
     fix → {text, notes} (opravený text), notes → {notes}. Projekt nemění (viz apply_review)."""
@@ -946,9 +956,25 @@ def review_chapter(backend, project: dict, idx: int, mode: str = "fix", language
     if idx > 0 and project["chapters"][idx - 1].get("summary"):
         ctx.append(f"PŘEDCHOZÍ KAPITOLA: {project['chapters'][idx - 1].get('summary') or ''}")
     ctx.append(f"KAPITOLA {idx + 1} PODLE OSNOVY: {plan.get('title', '')} — {plan.get('summary') or ''}")
-    system = (f"Jsi pečlivý a zkušený redaktor knih v jazyce: {language}. Kapitolu napsal jiný autor (model AI); "
-              "tvým úkolem je ji zkontrolovat.")
-    if mode == "fix":
+    author = is_author_text(project)
+    if author:  # text člověka: korektor – jen skutečné chyby, styl autora je nedotknutelný, ale nic nepřehlédnout
+        system = (f"Jsi pečlivý korektor knih v jazyce: {language}. Text napsal autor – člověk, je to jeho dílo. "
+                  "Opravuj jen skutečné chyby: pravopis, gramatiku, interpunkci, shodu, překlepy, chybějící nebo "
+                  "zdvojená slova a zjevné rozpory (jména, časy, kdo kde je). Autorův styl, slovník, délku vět, "
+                  "hovorovou řeč a nářečí v dialozích ani záměrné obraty NEMĚŇ a nic nepřepisuj jen proto, že by "
+                  "to šlo říct jinak. Navrhuj jen to, čím si jsi jistý, že je chyba. Text ale projdi pečlivě větu "
+                  "po větě, aby ti žádná skutečná chyba neunikla.")
+    else:
+        system = (f"Jsi pečlivý a zkušený redaktor knih v jazyce: {language}. Kapitolu napsal jiný autor (model AI); "
+                  "tvým úkolem je ji zkontrolovat.")
+    if mode == "fix" and author:
+        task = ("Oprav v kapitole jen skutečné chyby (pravopis, gramatika, interpunkce, překlepy, shoda, zjevné "
+                "rozpory). Všechno ostatní nech přesně, jak to autor napsal – slova, pořadí, styl, odstavce. "
+                "Nic nezkracuj a nepřidávej. Text piš jako souvislou prózu v odstavcích oddělených prázdným "
+                "řádkem, bez nadpisu. Do notes napiš nejvýš 8 nejdůležitějších oprav (každou jednou krátkou větou).")
+        schema, words = REVIEW_FIX_SCHEMA, len(text.split())
+        max_tokens = min(64000, int(words * TOKENS_PER_WORD * 3) + 8000)
+    elif mode == "fix":
         task = ("Oprav kapitolu: gramatiku, pravopis, překlepy, opakování slov, nepřirozené a strojové obraty, "
                 "nelogičnosti a rozpory s osnovou, postavami a předchozím dějem. Děj, jména, styl autora a délku "
                 "zachovej – nic nezkracuj a nepřidávej nové scény. Text piš jako souvislou prózu v odstavcích "
@@ -965,6 +991,14 @@ def review_chapter(backend, project: dict, idx: int, mode: str = "fix", language
                 "věta, nejvýš 2 věty), replacement = čím ho nahradit (u rozporu bez jasné opravy může zůstat "
                 f"původní text), reason = krátké vysvětlení. Nejvýš {SUGGESTIONS_MAX} návrhů, nejdůležitější první; "
                 "když je kapitola v pořádku, vrať prázdný seznam. Styl autora neměň, jen to, co je opravdu lepší.")
+        if author:
+            task = ("Text nepřepisuj. Najdi jednotlivé skutečné chyby: překlepy, pravopis, gramatiku, interpunkci, "
+                    "shodu, chybějící nebo zdvojená slova, rozpory s postavami a předchozím dějem (jména, vzhled, "
+                    "kdo co ví), nesedící čas a data a paradoxy. Kind „styl“ použij jen pro slovo v chybném "
+                    "významu – ne pro obrat, který se ti jen nelíbí. U každého návrhu: kind, quote = PŘESNÁ kopie "
+                    "chybného úseku z textu (znak po znaku, co nejkratší – slovo nebo část věty, nejvýš 1 věta), "
+                    "replacement = opravený úsek, reason = krátce, v čem je chyba. Nejvýš "
+                    f"{SUGGESTIONS_MAX} návrhů; když v kapitole chyba není, vrať prázdný seznam.")
         schema, max_tokens = REVIEW_SUGGEST_SCHEMA, 12000
     else:
         task = ("Text nepřepisuj. Do notes vypiš nejvýš 10 konkrétních připomínek (chyby, rozpory s osnovou nebo "
@@ -972,7 +1006,10 @@ def review_chapter(backend, project: dict, idx: int, mode: str = "fix", language
                 "Když je kapitola v pořádku, vrať prázdný seznam.")
         schema, max_tokens = REVIEW_NOTES_SCHEMA, 4000
     user = "\n".join(ctx) + f"\n\nÚKOL: {task}\n\nTEXT KAPITOLY:\n{text}"
-    res = backend.complete(system, user, schema, max_tokens=max_tokens)
+    import inspect
+
+    kw = {"temperature": REVIEW_TEMPERATURE} if "temperature" in inspect.signature(backend.complete).parameters else {}
+    res = backend.complete(system, user, schema, max_tokens=max_tokens, **kw)
     if mode == "suggest":
         out, seen = [], set()
         for sg in res.get("suggestions") or []:
@@ -983,6 +1020,8 @@ def review_chapter(backend, project: dict, idx: int, mode: str = "fix", language
                 continue  # citace, která v textu není, by nešla ukázat ani použít
             seen.add(key)
             kind = sg.get("kind") if sg.get("kind") in SUGGESTION_KINDS else "styl"
+            if author and _norm_ws(quote) == _norm_ws(repl):
+                continue  # korektor: „oprava“ beze změny autorovi jen překáží
             out.append({"kind": kind, "quote": quote, "replacement": repl,
                         "reason": _norm_ws(sg.get("reason") or ""), "status": "open"})
         return {"suggestions": out[:SUGGESTIONS_MAX], "notes": []}
@@ -1157,6 +1196,8 @@ def review_book(reviewer, project: dict, project_path: Path | None, mode: str = 
     todo = [i for i, ch in enumerate(project["chapters"])
             if (ch.get("text") or "").strip() and not ch.get("pending") and (again or not ch.get("review"))]
     stats = {"fixed": 0, "notes": 0, "suggested": 0, "failed": 0, "chapters": len(todo)}
+    if todo and is_author_text(project):
+        log("📖 Text autora (načtený ze souboru) – korektor opravuje jen skutečné chyby, styl nechává.")
     for n, idx in enumerate(todo):
         if cancel is not None and cancel.is_set():
             raise Cancelled()

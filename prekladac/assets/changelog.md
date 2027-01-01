@@ -73,6 +73,10 @@
 # Historie verzí
 
 **Nová verze**
+- 🧑‍🏫 **Redaktor pozná, kdo knihu napsal:**
+  - Kniha načtená ze souboru (váš vlastní text) → redaktor pracuje jako **korektor**: opravuje jen skutečné chyby (pravopis, gramatika, interpunkce, překlepy, shoda, zjevné rozpory), váš styl, slovník, hovorovou řeč v dialozích ani záměrné obraty nemění a text projde větu po větě, aby chyba neunikla. „Opravy“, které nic nemění, se zahodí. V záznamu: „📖 Text autora – korektor opravuje jen skutečné chyby“.
+  - Kniha napsaná AI → redaktor jako dřív (opraví i strojové a nepřirozené obraty).
+  - Redaktor u Gemini, Ollamy, llama.cpp a dalších služeb teď pracuje s nízkou teplotou (0,2) – méně zbytečných a vymyšlených oprav.
 
 **1.0.395 (1. 1. 2027)**
 - 🔁 Psaní knihy v počítači (hlavně Gemma 4): model omílal stejnou větu v různých souvislostech („…, to byl nejhodnější popis, jaký jsem našla…“) a vymýšlel postavy, které v osnově nejsou.
