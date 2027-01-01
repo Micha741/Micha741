@@ -1622,17 +1622,34 @@ class LlamaCppEngine(OpenAICompatEngine):
                 "min_p": CREATIVE_SAMPLING["min_p"], "top_p": CREATIVE_SAMPLING["top_p"]}
         if temperature is not None:
             body["temperature"] = temperature
-        try:
-            data = http_json(f"{self.url}/chat/completions", data=body, service=self.name, timeout=1800, retries=2,
-                             backoff=(5, 15))
-        except EngineError as e:
-            if "HTTP 400" not in str(e):
-                raise
-            # schéma, které gramatika serveru neumí → jen „nějaký JSON“ a schéma do pokynů
-            body["response_format"] = {"type": "json_object"}
-            body["messages"][1]["content"] = user + ("\n\nOdpověz pouze platným JSON objektem přesně podle tohoto "
-                                                     "JSON Schema:\n" + json.dumps(schema, ensure_ascii=False))
-            data = http_json(f"{self.url}/chat/completions", data=body, service=self.name, timeout=1800, retries=1)
+        url = f"{self.url}/chat/completions"
+        with_schema = user + ("\n\nOdpověz pouze platným JSON objektem přesně podle tohoto JSON Schema:\n"
+                              + json.dumps(schema, ensure_ascii=False))
+        if getattr(self, "_no_grammar", False):
+            data = http_json(url, data=self._free_body(body, with_schema), service=self.name, timeout=1800,
+                             retries=1)
+        else:
+            try:
+                data = http_json(url, data=body, service=self.name, timeout=1800, retries=2, backoff=(5, 15))
+            except EngineError as e:
+                if "HTTP 400" not in str(e):
+                    raise
+                grammar = "grammar" in str(e).lower()
+                data = None
+                if not grammar:  # schéma, které gramatika serveru neumí → jen „nějaký JSON“ a schéma do pokynů
+                    body["response_format"] = {"type": "json_object"}
+                    body["messages"][1]["content"] = with_schema
+                    try:
+                        data = http_json(url, data=body, service=self.name, timeout=1800, retries=1)
+                    except EngineError as e2:
+                        if "HTTP 400" not in str(e2):
+                            raise
+                if data is None:
+                    # šablona modelu (např. Gemma 4) se s gramatikou llama.cpp nesnese („Unexpected empty grammar
+                    # stack“) → bez gramatiky, JSON jen podle pokynů; u tohoto modelu už napořád
+                    self._no_grammar = True
+                    data = http_json(url, data=self._free_body(body, with_schema), service=self.name,
+                                     timeout=1800, retries=1)
         usage = data.get("usage") or {}
         self._add_usage(usage.get("prompt_tokens"), usage.get("completion_tokens"))
         choice = (data.get("choices") or [{}])[0]
@@ -1648,7 +1665,19 @@ class LlamaCppEngine(OpenAICompatEngine):
         content = (choice.get("message") or {}).get("content") or ""
         content = re.sub(r"<think>.*?</think>", "", content, flags=re.S)  # Qwen 3 „přemýšlí“ nahlas
         content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content.strip())
+        if getattr(self, "_no_grammar", False) and not content.startswith("{"):
+            a, b = content.find("{"), content.rfind("}")  # bez gramatiky: JSON může mít před sebou text
+            if a >= 0 and b > a:
+                content = content[a:b + 1]
         return json.loads(content)
+
+    @staticmethod
+    def _free_body(body: dict, user_with_schema: str) -> dict:
+        """Dotaz bez gramatiky (response_format): JSON podle pokynů, bez „přemýšlení“ modelu."""
+        free = {k: v for k, v in body.items() if k != "response_format"}
+        free["messages"] = [body["messages"][0], {"role": "user", "content": user_with_schema}]
+        free["chat_template_kwargs"] = {"enable_thinking": False}
+        return free
 
 
 class OfflineEngine(Engine):

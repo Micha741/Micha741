@@ -220,3 +220,27 @@ def test_new_model_updates_old_llama_cpp(monkeypatch):
     assert all("Apache 2.0" in ll.MODELS[k][4] for k in ("gemma4-12b", "eurollm-9b"))
     names = [n for n, _s, _d in fe.OllamaEngine.RECOMMENDED]
     assert "gemma4:12b" in names and any("EuroLLM" in n for n in names)
+
+
+def test_template_grammar_error_falls_back_without_grammar(monkeypatch):
+    """Gemma 4 v llama.cpp: „Unexpected empty grammar stack“ (HTTP 400) → dotaz bez gramatiky, schéma v pokynech,
+    bez přemýšlení; JSON se najde i s textem okolo a další dotazy už gramatiku nezkoušejí."""
+    sent = []
+    err = ('HTTP 400: {"error":{"code":400,"message":"Failed to initialize samplers: Unexpected empty grammar stack '
+           'after accepting piece: assistant (58406)"}}')
+
+    def fake(url, data=None, **kw):
+        sent.append(data)
+        if "response_format" in data:
+            raise fe.EngineError(f"llama.cpp: chyba {err}")
+        return {"usage": {}, "choices": [{"finish_reason": "stop",
+                                          "message": {"content": 'Tady je:\n{"text": "Bylo nebylo."}\n'}}]}
+
+    monkeypatch.setattr(fe, "http_json", fake)
+    eng = fe.LlamaCppEngine("čeština", "", {})
+    assert eng._ask("sys", [{"text": "x"}], {"type": "object"}, 500, 0.7) == {"text": "Bylo nebylo."}
+    assert len(sent) == 2 and "response_format" not in sent[1]            # json_object by spadl stejně
+    assert sent[1]["chat_template_kwargs"] == {"enable_thinking": False} and "JSON Schema" in \
+        sent[1]["messages"][1]["content"]
+    eng._ask("sys", [{"text": "y"}], {"type": "object"}, 500, 0.7)
+    assert len(sent) == 3 and "response_format" not in sent[2]

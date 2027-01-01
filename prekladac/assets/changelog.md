@@ -73,6 +73,7 @@
 # Historie verzí
 
 **Nová verze**
+- 🛠 llama.cpp s modelem Gemma 4 hlásil „HTTP 400 … Unexpected empty grammar stack after accepting piece: assistant“ a nic nenapsal. Šablona rozhovoru Gemmy 4 se nesnese s „gramatikou“, kterou program hlídá tvar odpovědi. Program teď při této chybě pošle dotaz bez gramatiky (tvar odpovědi jen v pokynech, bez přemýšlení modelu) a u tohoto modelu tak pokračuje.
 
 **1.0.388 (31. 12. 2026)**
 - 🇨🇿 Psaní knihy: menší modely (např. Gemma 4 v Ollamě) občas sklouzly do slovenštiny („Koleso sa traslo po … ceste“). Zadání teď výslovně říká psát česky, ne slovensky, a program slovensky napsanou kapitolu (slova jako sa, ako, ktorý, keď, koncovky -ej, písmena ä ô ľ) pozná a napíše ji znovu česky.
