@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.402 (1. 1. 2027)**
 - ⏻ **Po dokončení vypnout počítač:** u průběhu dlouhé práce (psaní knihy, redaktor, překlad, obrázky, komiks, obrázkový film, film z fotek, zkrácení textu, audiokniha) je zaškrtávátko „⏻ Po dokončení vypnout počítač“ – všechna jsou propojená.
   - Počítač se vypne jen po **úspěšném** dokončení, kdy je všechno uložené; po chybě nebo Zastavit zůstane zapnutý, ať chybu uvidíte.
   - Před vypnutím běží 60s odpočet s tlačítky **Nevypínat** a **Vypnout hned**.
