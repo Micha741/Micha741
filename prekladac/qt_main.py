@@ -1384,9 +1384,18 @@ class BookPage(QtWidgets.QWidget):
                 self._ollama_installed = []
                 self._load_ollama_models()
                 installed = []
-        for m in dict.fromkeys(([model] if model else []) + installed + self.MODEL_SUGGESTIONS.get(svc, [])):
-            self.omodel.addItem(m)
-        self.omodel.setCurrentText(model)
+        import local_models as lm
+
+        if svc in lm.SERVICES:  # stejný seznam jako v Nastavení (✓ stažený, ⬇ ke stažení)
+            have = installed if svc == "ollama" else lm.installed(svc, self.win.cfg)
+            for e in lm.entries(svc, have, model):
+                self.omodel.addItem(lm.label(e), e["id"])
+                self.omodel.setItemData(self.omodel.count() - 1, e["note"], Qt.ToolTipRole)
+            self.omodel.setCurrentIndex(max(0, self.omodel.findData(model)))
+        else:
+            for m in dict.fromkeys(([model] if model else []) + installed + self.MODEL_SUGGESTIONS.get(svc, [])):
+                self.omodel.addItem(m)
+            self.omodel.setCurrentText(model)
         self.omodel.lineEdit().setPlaceholderText("název modelu, např. deepseek-chat" if svc == "openai" else "")
         self.omodel.setToolTip("Model této služby – stejné nastavení jako v Nastavení → Služby a klíče. "
                                "Můžete napsat i jiný název (Ollama: ollama list).")
@@ -1411,6 +1420,9 @@ class BookPage(QtWidgets.QWidget):
         if svc == "claude":
             return
         new = self.omodel.currentText().strip()
+        i = self.omodel.findText(new)
+        if i >= 0 and self.omodel.itemData(i):  # Ollama, llama.cpp: v seznamu je popis, uloží se název modelu
+            new = self.omodel.itemData(i)
         if not new or new == self.service_model(svc):
             return
         self.win.cfg["engines"].setdefault(svc, {})["model"] = new
