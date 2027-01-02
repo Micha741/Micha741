@@ -73,6 +73,8 @@
 # Historie verzí
 
 **Nová verze**
+
+**1.0.406 (2. 1. 2027)**
 - 🧭 Kontrola souvislostí s llama.cpp: už nespadne na „request exceeds the available context size“ – zadání se zkrátí podle kontextu z Nastavení (text kapitoly dostane nejvíc místa, přehled předchozích kapitol a fakta zbytek; u velmi dlouhé kapitoly se zkontroluje začátek a konec). Odpověď má u llama.cpp menší rezervu, ať zbude místo na text.
 
 **1.0.404 (1. 1. 2027)**
