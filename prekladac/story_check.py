@@ -46,12 +46,40 @@ def _title(project: dict, i: int) -> str:
     return (ch[i].get("title") if i < len(ch) else "") or f"Kapitola {i + 1}"
 
 
-def _chapter_text(project: dict, i: int) -> str:
+def _cut(text: str, limit: int, head: float = 0.5) -> str:
+    """Dlouhý text: začátek a konec (prostředek „[…]“)."""
+    if len(text) <= limit:
+        return text
+    a = int(limit * head)
+    return text[:a] + "\n\n[…]\n\n" + text[-(limit - a):]
+
+
+def _chapter_text(project: dict, i: int, limit: int = CHAPTER_CHARS) -> str:
     text = re.sub(r"\n*\[obrázek\]\n*", "\n\n", project["chapters"][i].get("text") or "").strip()
-    if len(text) > CHAPTER_CHARS:
-        half = CHAPTER_CHARS // 2
-        text = text[:half] + "\n\n[…]\n\n" + text[-half:]
-    return text
+    return _cut(text, limit)
+
+
+ANSWER_TOKENS = 8000  # mapa kapitoly (JSON) – u pevného kontextu llama.cpp méně, ať zbude místo na text
+ANSWER_TOKENS_SMALL = 3000
+
+
+def _ctx(backend) -> int | None:
+    """llama.cpp má pevný kontext (Nastavení → llama.cpp → Kontext) – zadání i odpověď se do něj musí vejít."""
+    from free_engines import LlamaCppEngine
+
+    if not isinstance(getattr(backend, "engine", None), LlamaCppEngine):
+        return None
+    import llama_local
+
+    return int(llama_local.SETTINGS.get("ctx") or 8192)
+
+
+def _room(backend, answer_tokens: int, system: str) -> int | None:
+    """Kolik znaků smí mít zadání (None = bez omezení)."""
+    ctx = _ctx(backend)
+    if ctx is None:
+        return None
+    return max(3000, int((ctx - answer_tokens - 400) * bw.CHARS_PER_TOKEN) - len(system))
 
 
 def story_map(project: dict) -> list[dict]:
@@ -73,7 +101,7 @@ def stale_from(project: dict) -> int:
     return len(project.get("chapters") or [])
 
 
-def _context(project: dict, entries: list[dict]) -> str:
+def _context(project: dict, entries: list[dict], limit: int = CONTEXT_CHARS) -> str:
     """Co se stalo dřív: časová osa (kdy, kde, kdo, co) a všechna zjištěná fakta."""
     lines, facts = [], []
     for i, e in enumerate(entries):
@@ -91,8 +119,8 @@ def _context(project: dict, entries: list[dict]) -> str:
         out += "\n\nOTEVŘENÉ DĚJOVÉ LINKY:\n" + "\n".join(opened)
         if closed:
             out += "\nUZAVŘENÉ:\n" + "\n".join(closed)
-    if len(out) > CONTEXT_CHARS:  # dlouhá kniha: fakta zůstanou, z časové osy se zkrátí nejstarší část
-        out = out[:CONTEXT_CHARS // 3] + "\n[…]\n" + out[-(CONTEXT_CHARS * 2 // 3):]
+    if len(out) > limit:  # dlouhá kniha: fakta zůstanou, z časové osy se zkrátí nejstarší část
+        out = _cut(out, limit, head=1 / 3).replace("\n\n[…]\n\n", "\n[…]\n", 1)
     return out
 
 
@@ -105,12 +133,22 @@ def _system(project: dict) -> str:
 def check_chapter(backend, project: dict, i: int, earlier: list[dict]) -> dict:
     facts = (project.get("facts") or "").strip()
     syn = ((project.get("outline") or {}).get("synopsis") or "").strip()
+    answer = ANSWER_TOKENS if _ctx(backend) is None else ANSWER_TOKENS_SMALL
+    room = _room(backend, answer, _system(project))
+    chapter_limit, context_limit = CHAPTER_CHARS, CONTEXT_CHARS
+    if room is not None:  # llama.cpp: text kapitoly dostane nejvíc místa, přehled a fakta zbytek
+        fixed = 2200 + len(syn[:1500])  # pokyny úkolu, nadpis, o čem kniha je
+        free = max(2000, room - fixed)
+        context_limit = min(CONTEXT_CHARS, int(free * 0.3))
+        facts = _cut(facts, int(free * 0.1))
+        chapter_limit = min(CHAPTER_CHARS, max(1500, free - context_limit - len(facts)))
+        syn = syn[:1500]
     prompt = "\n".join(filter(None, [
         f"O ČEM KNIHA JE: {syn}" if syn else "",
         f"SEZNAM POSTAV A FAKTŮ OD AUTORA:\n{facts}" if facts else "",
-        _context(project, earlier),
+        _context(project, earlier, context_limit),
         "",
-        f"KAPITOLA {i + 1}: „{_title(project, i)}“\n{_chapter_text(project, i)}",
+        f"KAPITOLA {i + 1}: „{_title(project, i)}“\n{_chapter_text(project, i, chapter_limit)}",
         "",
         "ÚKOL – zapiš tuto kapitolu do mapy děje a zkontroluj ji proti všemu výše:",
         "- when: kdy se kapitola odehrává (den, část dne, roční období, kolik času uběhlo od minulé kapitoly);",
@@ -126,7 +164,7 @@ def check_chapter(backend, project: dict, i: int, earlier: list[dict]) -> dict:
         "doslovná citace z této kapitoly, ať jde místo najít), problem (v čem je rozpor, s odkazem na kapitolu), "
         "fix (jak to opravit). Když žádný rozpor není, vrať prázdný seznam – nevymýšlej.",
     ]))
-    res = backend.complete(_system(project), prompt, ENTRY_SCHEMA, max_tokens=8000)
+    res = backend.complete(_system(project), prompt, ENTRY_SCHEMA, max_tokens=answer)
     e = {k: res.get(k) or ([] if k not in ("when", "place") else "") for k in ENTRY_SCHEMA["properties"]}
     e["issues"] = [dict(x, chapter=i) for x in e["issues"] if isinstance(x, dict) and x.get("problem")]
     for x in e["issues"]:
@@ -138,7 +176,9 @@ def check_chapter(backend, project: dict, i: int, earlier: list[dict]) -> dict:
 
 def check_threads(backend, project: dict, entries: list[dict]) -> list[dict]:
     """Celá kniha: nedotažené dějové linky a nevysvětlené věci (podle mapy, bez textu kapitol)."""
-    prompt = (_context(project, entries) + "\n\nKniha tímto končí. Najdi dějové linky, sliby, tajemství a postavy, "
+    room = _room(backend, 4000, _system(project))
+    prompt = (_context(project, entries, CONTEXT_CHARS if room is None else min(CONTEXT_CHARS * 2, room - 800))
+              + "\n\nKniha tímto končí. Najdi dějové linky, sliby, tajemství a postavy, "
               "které se ztratily nebo zůstaly nevyřešené (a nevypadá to jako záměr, např. pokračování), a velké skoky "
               "v čase bez vysvětlení. kind = děj nebo čas, quote = prázdné, problem = co zůstalo viset a od které "
               "kapitoly, fix = kde a jak to dotáhnout. Když nic, prázdný seznam.")

@@ -3,6 +3,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import pytest  # noqa: E402
+import book_writer as bw  # noqa: E402
 import story_check as sc  # noqa: E402
 
 
@@ -92,3 +94,39 @@ def test_empty_book_raises():
 
     with pytest.raises(bw.BookError):
         sc.run(Fake(), {"chapters": [{"text": " "}]})
+
+
+@pytest.mark.parametrize("ctx", [8192, 16384])
+def test_llamacpp_prompt_fits_context(ctx):
+    """llama.cpp (pevný kontext): dlouhá kapitola, fakta a časová osa se zkrátí, ať se zadání i odpověď vejdou
+    (dřív „request (19030 tokens) exceeds the available context size (16384 tokens)“)."""
+    import free_engines as fe
+    import llama_local
+
+    seen = []
+
+    class B:
+        engine = fe.LlamaCppEngine("čeština", "", {})
+
+        def complete(self, system, user, schema, max_tokens, cache=False):
+            seen.append((system, user, max_tokens))
+            return {"when": "", "place": "", "characters": [], "events": [], "details": [], "opened": [],
+                    "closed": [], "issues": []}
+
+    long = "Anna šla lesem a potkala Petra u staré studny. " * 1500
+    proj = {"outline": {"synopsis": "Příběh. " * 100, "chapters": [{"title": f"K{i}"} for i in range(12)]},
+            "facts": "- Anna Nováková: hrdinka, sestra Petra\n" * 400,
+            "chapters": [{"text": long} for _ in range(12)]}
+    earlier = [{"when": "ráno " * 20, "place": "les " * 20, "characters": ["Anna"] * 10, "events": ["děj " * 40] * 6,
+                "details": ["fakt " * 30] * 10, "opened": [], "closed": []} for _ in range(11)]
+    llama_local.SETTINGS["ctx"] = str(ctx)
+    try:
+        sc.check_chapter(B(), proj, 11, earlier)
+        system, user, answer = seen[-1]
+        assert (len(system) + len(user)) / bw.CHARS_PER_TOKEN + answer <= ctx
+        assert "KAPITOLA 12" in user and "Anna šla lesem" in user and "ÚKOL" in user
+        sc.check_threads(B(), proj, earlier)
+        system, user, answer = seen[-1]
+        assert (len(system) + len(user)) / bw.CHARS_PER_TOKEN + answer <= ctx
+    finally:
+        llama_local.SETTINGS["ctx"] = "8192"
